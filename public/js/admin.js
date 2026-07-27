@@ -1830,7 +1830,8 @@ async function loadLocalHttpsStatus() {
   const hostInput = document.getElementById('local-https-host');
   try {
     const s = await api('GET', '/api/security/local-https');
-    document.getElementById('local-https-port-hint').textContent = s.port;
+    document.getElementById('local-https-explain').innerHTML =
+      t('security.localHttpsExplain', { port: `<span class="mono">${s.port}</span>` });
     if (!hostInput.value) hostInput.value = s.host || s.suggestedHost || '';
     const result = document.getElementById('local-https-result');
     const downloadArea = document.getElementById('local-https-download-area');
@@ -4617,7 +4618,7 @@ let _vpnCurrentPeer = null;
 
 async function openVpnQr(name) {
   _vpnCurrentPeer = name;
-  document.getElementById('vpn-qr-title').textContent = `VPN Client: ${name}`;
+  document.getElementById('vpn-qr-title').textContent = `${t('vpn.clientTitle')}: ${name}`;
   document.getElementById('vpn-edit-name').value = name.replace(/^peer_/, '');
   document.getElementById('vpn-qr-png').src = `/api/vpn/peers/${encodeURIComponent(name)}/qr?t=${Date.now()}`;
   document.getElementById('vpn-qr-download').href = `/api/vpn/peers/${encodeURIComponent(name)}/conf`;
@@ -4626,7 +4627,7 @@ async function openVpnQr(name) {
 }
 
 document.getElementById('vpn-add-peer-btn')?.addEventListener('click', async function () {
-  const name = prompt('Name für den neuen VPN-Client (nur Buchstaben/Zahlen, z.B. iPhone, Laptop):');
+  const name = prompt(t('vpn.addClientPrompt'));
   if (!name) return;
   const btn = this;
   btn.disabled = true;
@@ -4912,7 +4913,7 @@ function renderStackGroups() {
     ).join('');
     return `
       <div class="stack-group" onclick="openStackModal('${esc(stack.id)}')">
-        <div class="stack-group-icon">${stack.icon}</div>
+        <div class="stack-group-icon">${esc(stack.icon)}</div>
         <div class="stack-group-info">
           <div class="stack-group-name">${esc(stack.name)}</div>
           <div class="stack-group-desc stack-pills" style="margin-top:6px">${pills}</div>
@@ -4938,7 +4939,7 @@ function openStackModal(stackId) {
   if (!stack) return;
   _stackModalId = stackId;
 
-  document.getElementById('stack-modal-title').innerHTML = `${stack.icon} ${esc(stack.name)}`;
+  document.getElementById('stack-modal-title').innerHTML = `${esc(stack.icon)} ${esc(stack.name)}`;
   document.getElementById('stack-modal-desc').textContent = stack.description;
 
   // Path inputs
@@ -5156,7 +5157,7 @@ renderStore = async function () {
     return `
       <div class="stack-store-card" onclick="openStackModal('${esc(stack.id)}')">
         <div class="stack-store-head">
-          <div class="stack-store-icon">${stack.icon}</div>
+          <div class="stack-store-icon">${esc(stack.icon)}</div>
           <div class="stack-store-title">${esc(stack.name)}${customBadge}</div>
         </div>
         <div class="stack-store-desc">${esc(stack.description)}</div>
@@ -5188,11 +5189,15 @@ document.querySelectorAll('[data-view]').forEach(btn => {
 // ── Community Tab ────────────────────────────────────────────────────────────
 
 let _communityLoaded = false;
+let _communityLoadedLang = null;
 
 async function loadCommunityTab(force = false) {
-  if (_communityLoaded && !force) return;
+  // Grid content is rendered with t() at build time, not live data-i18n —
+  // a language switch between hub opens needs a re-render, not just a cache hit.
+  if (_communityLoaded && !force && _communityLoadedLang === _lang) return;
   _communityLoaded = true;
-  await Promise.all([loadCommunityStacks(), loadCommunityThemes()]);
+  _communityLoadedLang = _lang;
+  await Promise.all([loadCommunityStacks(force), loadCommunityThemes(force)]);
 }
 
 async function loadCommunityStacks(force = false) {
@@ -5202,22 +5207,22 @@ async function loadCommunityStacks(force = false) {
     const url = force ? '/api/community/stacks?refresh=1' : '/api/community/stacks';
     const stacks = await api('GET', url);
     const existingIds = new Set(_stacksData.map(s => s.id));
-    if (!stacks.length) { grid.innerHTML = '<span style="font-size:13px;color:var(--text-faint)">Keine Community-Stacks gefunden.</span>'; return; }
+    if (!stacks.length) { grid.innerHTML = `<span style="font-size:13px;color:var(--text-faint)">${t('community.noStacks')}</span>`; return; }
     grid.innerHTML = stacks.map(stack => {
       const already = existingIds.has(stack.id);
       const chips = (stack.services || []).map(s =>
         `<span class="stack-svc-chip${s.optional ? ' optional' : ''}">${esc(s.name)}</span>`
       ).join('');
-      const tagBadges = (stack.tags || []).map(t =>
-        `<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--border);color:var(--text-faint)">${esc(t)}</span>`
+      const tagBadges = (stack.tags || []).map(tag =>
+        `<span style="font-size:10px;padding:2px 6px;border-radius:4px;background:var(--panel-2);border:1px solid var(--border);color:var(--text-faint)">${esc(tag)}</span>`
       ).join('');
       return `
         <div class="stack-store-card">
           <div class="stack-store-head">
-            <div class="stack-store-icon">${stack.icon || '📦'}</div>
+            <div class="stack-store-icon">${esc(stack.icon) || '📦'}</div>
             <div>
               <div class="stack-store-title">${esc(stack.name)}</div>
-              <div style="font-size:11px;color:var(--text-faint);margin-top:2px">by ${esc(stack.author || 'community')}</div>
+              <div style="font-size:11px;color:var(--text-faint);margin-top:2px">${esc(t('community.by', { author: stack.author || 'community' }))}</div>
             </div>
           </div>
           <div class="stack-store-desc">${esc(stack.description || '')}</div>
@@ -5225,8 +5230,8 @@ async function loadCommunityStacks(force = false) {
           <div class="stack-store-services">${chips}</div>
           <div style="margin-top:6px">
             ${already
-              ? `<span style="font-size:12px;color:var(--text-faint)">✓ Bereits importiert</span>`
-              : `<button class="btn sm primary" onclick="importCommunityStack(${esc(JSON.stringify(stack))})">Importieren</button>`}
+              ? `<span style="font-size:12px;color:var(--text-faint)">${t('community.alreadyImported')}</span>`
+              : `<button class="btn sm primary" onclick="importCommunityStack(${esc(JSON.stringify(stack))})">${t('community.import')}</button>`}
           </div>
         </div>`;
     }).join('');
@@ -5238,7 +5243,7 @@ async function loadCommunityStacks(force = false) {
 async function importCommunityStack(stackDef) {
   try {
     await api('POST', '/api/stacks/custom', { json: stackDef });
-    toast(`"${stackDef.name}" importiert`);
+    toast(t('community.stackImportedToast', { name: stackDef.name }));
     await refreshCustomStacksCache();
     _stacksData = await api('GET', '/api/stacks');
     renderStackGroups();
@@ -5249,11 +5254,11 @@ async function importCommunityStack(stackDef) {
 
 function _themePreviewHtml(theme) {
   const c = theme.colors || {};
-  const bg  = c.bg     || theme.preview || '#1e1e2e';
-  const pnl = c.panel  || '#333';
-  const acc = c.accent || '#888';
-  const txt = c.text   || '#eee';
-  const bdr = c.border || '#555';
+  const bg  = esc(c.bg     || theme.preview || '#1e1e2e');
+  const pnl = esc(c.panel  || '#333');
+  const acc = esc(c.accent || '#888');
+  const txt = esc(c.text   || '#eee');
+  const bdr = esc(c.border || '#555');
   return `<div style="width:84px;height:58px;border-radius:7px;overflow:hidden;border:1px solid ${bdr};flex-shrink:0">
     <div style="background:${bg};height:100%;display:flex">
       <div style="background:${pnl};width:23px;border-right:1px solid ${bdr};padding:5px 3px;display:flex;flex-direction:column;gap:4px">
@@ -5276,19 +5281,25 @@ async function loadCommunityThemes(force = false) {
   grid.innerHTML = hearthLoading();
   try {
     const url = force ? '/api/community/themes?refresh=1' : '/api/community/themes';
-    const themes = await api('GET', url);
-    if (!themes.length) { grid.innerHTML = '<span style="font-size:13px;color:var(--text-faint)">Keine Themes gefunden.</span>'; return; }
+    const [themes, activeTheme] = await Promise.all([
+      api('GET', url),
+      api('GET', '/api/theme').catch(() => null),
+    ]);
+    if (!themes.length) { grid.innerHTML = `<span style="font-size:13px;color:var(--text-faint)">${t('community.noThemes')}</span>`; return; }
+    const activeId = activeTheme?.id;
     grid.innerHTML = themes.map(theme => `
       <div style="background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:10px">
         <div style="display:flex;align-items:flex-start;gap:12px">
           ${_themePreviewHtml(theme)}
           <div style="min-width:0">
             <div style="font-size:13px;font-weight:600;margin-bottom:2px">${esc(theme.name)}</div>
-            <div style="font-size:11px;color:var(--text-faint);margin-bottom:6px">by ${esc(theme.author || 'community')}</div>
+            <div style="font-size:11px;color:var(--text-faint);margin-bottom:6px">${esc(t('community.by', { author: theme.author || 'community' }))}</div>
             <div style="font-size:12px;color:var(--text-dim);line-height:1.4">${esc(theme.description || '')}</div>
           </div>
         </div>
-        <button class="btn sm ghost" onclick="applyCommunityTheme(${esc(JSON.stringify(theme))})">Anwenden</button>
+        ${theme.id && theme.id === activeId
+          ? `<span style="font-size:12px;color:var(--ok,#2ecc71)">${t('community.active')}</span>`
+          : `<button class="btn sm ghost" onclick="applyCommunityTheme(${esc(JSON.stringify(theme))})">${t('community.apply')}</button>`}
       </div>`).join('');
   } catch (e) {
     grid.innerHTML = `<span style="font-size:13px;color:var(--danger,#e74c3c)">${esc(e.message)}</span>`;
@@ -5308,17 +5319,15 @@ function _applyThemeCss(css) {
 async function applyCommunityTheme(theme) {
   try {
     await api('POST', '/api/theme', { css: theme.css, id: theme.id, name: theme.name });
-    toast(`Theme "${theme.name}" angewendet`);
+    toast(t('community.themeAppliedToast', { name: theme.name }));
     loadThemeStatus();
     _applyThemeCss(theme.css);
+    loadCommunityThemes();
   } catch (e) { toast(e.message, 'error'); }
 }
 
 document.getElementById('community-refresh-btn').addEventListener('click', () => {
-  _communityLoaded = false;
   loadCommunityTab(true);
-  loadCommunityStacks(true);
-  loadCommunityThemes(true);
 });
 
 // ── Contribute Modal ──────────────────────────────────────────────────────────
@@ -5337,7 +5346,7 @@ document.getElementById('btn-contribute').addEventListener('click', () => {
   _contribType = 'stack';
   setContribType('stack');
   const sel = document.getElementById('contrib-stack-select');
-  sel.innerHTML = '<option value="">— Eigenen Stack auswählen (optional) —</option>';
+  sel.innerHTML = `<option value="">${esc(t('community.selectOwnStack'))}</option>`;
   (runtimeConfig_customStacks || []).forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
@@ -5365,25 +5374,32 @@ document.getElementById('btn-contrib-submit').addEventListener('click', () => {
     const name = document.getElementById('contrib-stack-name').value.trim();
     const desc = document.getElementById('contrib-stack-desc').value.trim();
     const json = document.getElementById('contrib-stack-json').value.trim();
-    if (!name || !json) { toast('Bitte Name und JSON ausfüllen', 'error'); return; }
+    if (!name || !json) { toast(t('community.fillNameJson'), 'error'); return; }
     let parsed;
-    try { parsed = JSON.parse(json); } catch { toast('Ungültiges JSON', 'error'); return; }
-    const body = `## Community Stack Submission\n\n**Name:** ${name}\n**Description:** ${desc}\n\n\`\`\`json\n${JSON.stringify(parsed, null, 2)}\n\`\`\`\n\n---\n*Submitted via Hearth*`;
-    window.open(
-      `https://github.com/MarioundMB/Hearth/issues/new?title=${encodeURIComponent('[Community Stack] ' + name)}&body=${encodeURIComponent(body)}&labels=community-stack`,
-      '_blank'
-    );
+    try { parsed = JSON.parse(json); } catch { toast(t('community.invalidJson'), 'error'); return; }
+    const params = new URLSearchParams({
+      template: 'community-stack.yml',
+      title: `[Community Stack] ${name}`,
+      'stack-name': name,
+      'stack-description': desc,
+      'stack-json': JSON.stringify(parsed, null, 2),
+    });
+    window.open(`https://github.com/MarioundMB/Hearth/issues/new?${params.toString()}`, '_blank');
   } else {
     const name   = document.getElementById('contrib-theme-name').value.trim();
     const desc   = document.getElementById('contrib-theme-desc').value.trim();
     const author = document.getElementById('contrib-theme-author').value.trim();
     const css    = document.getElementById('contrib-theme-css').value.trim();
-    if (!name || !css) { toast('Bitte Name und CSS ausfüllen', 'error'); return; }
-    const body = `## Community Theme Submission\n\n**Name:** ${name}\n**Description:** ${desc}\n**Author:** ${author || 'anonymous'}\n\n\`\`\`css\n${css}\n\`\`\`\n\n---\n*Submitted via Hearth*`;
-    window.open(
-      `https://github.com/MarioundMB/Hearth/issues/new?title=${encodeURIComponent('[Community Theme] ' + name)}&body=${encodeURIComponent(body)}&labels=community-theme`,
-      '_blank'
-    );
+    if (!name || !css) { toast(t('community.fillNameCss'), 'error'); return; }
+    const params = new URLSearchParams({
+      template: 'community-theme.yml',
+      title: `[Community Theme] ${name}`,
+      'theme-name': name,
+      'theme-description': desc,
+      'theme-css': css,
+    });
+    if (author) params.set('theme-author', author);
+    window.open(`https://github.com/MarioundMB/Hearth/issues/new?${params.toString()}`, '_blank');
   }
 });
 
@@ -5395,10 +5411,10 @@ async function loadThemeStatus() {
     const nameEl  = document.getElementById('theme-active-name');
     const resetBtn = document.getElementById('theme-reset-btn');
     if (theme) {
-      nameEl.textContent = theme.name + (theme.sourceUrl ? ' (via URL)' : '');
+      nameEl.textContent = theme.name + (theme.sourceUrl ? ' ' + t('theme.viaUrl') : '');
       resetBtn.style.display = '';
     } else {
-      nameEl.textContent = 'Standard (kein Custom Theme)';
+      nameEl.textContent = t('theme.default');
       resetBtn.style.display = 'none';
     }
   } catch (_) {}
@@ -5414,14 +5430,15 @@ async function loadSettingsThemePicker() {
         <span style="width:14px;height:14px;border-radius:3px;background:${esc(t.preview || '#333')};display:inline-block;flex-shrink:0;border:1px solid var(--border)"></span>
         ${esc(t.name)}
       </button>`).join('');
-  } catch (_) { list.innerHTML = '<span style="font-size:12px;color:var(--text-faint)">Nicht verfügbar</span>'; }
+  } catch (_) { list.innerHTML = `<span style="font-size:12px;color:var(--text-faint)">${t('theme.notAvailable')}</span>`; }
 }
 
 document.getElementById('theme-reset-btn').addEventListener('click', async () => {
   await api('DELETE', '/api/theme');
-  toast('Theme zurückgesetzt');
+  toast(t('theme.resetToast'));
   loadThemeStatus();
   _applyThemeCss('');
+  loadCommunityThemes();
 });
 
 document.getElementById('theme-css-toggle').addEventListener('click', () => {
@@ -5525,7 +5542,7 @@ let _editorLoadToken = 0;
 async function openFileEditor(filePath, name) {
   const token = ++_editorLoadToken;
   _editorPath = filePath;
-  document.getElementById('editor-title').textContent = 'Bearbeiten · ' + name;
+  document.getElementById('editor-title').textContent = t('files.editing') + ' · ' + name;
   const body = document.getElementById('editor-body');
   body.value = 'Lade…';
   body.disabled = true;
