@@ -4072,6 +4072,28 @@
       </div>
     </div>
 
+    <!-- ── Stack-Install-Fortschritts-Modal ──────────────────────────── -->
+    <div class="modal-backdrop" id="modal-stack-progress" style="display:none;align-items:center">
+      <div class="modal" style="max-width:420px">
+        <div class="modal-head">
+          <h3 id="stkp-head-title" style="display:flex;align-items:center;gap:10px">
+            <span id="stkp-head-icon"><svg class="hearth-spin" width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><polygon class="hs-bg" points="16,4 29,27 3,27"/><polygon class="hs-run" points="16,4 29,27 3,27"/></svg></span>
+            <span data-i18n="stack.installing">Stack wird installiert…</span>
+          </h3>
+        </div>
+        <div class="modal-body" style="padding:22px 24px 24px">
+          <div class="upd-bar-track">
+            <div class="upd-bar-fill" id="stkp-bar"></div>
+          </div>
+          <div id="stkp-status" style="font-size:12.5px;color:var(--text-faint);margin-top:12px;text-align:center"></div>
+          <div id="stkp-services" style="display:flex;flex-direction:column;gap:6px;margin-top:14px"></div>
+        </div>
+        <div class="modal-foot" style="display:flex;justify-content:flex-end;padding:14px 22px;border-top:1px solid var(--border)">
+          <button class="btn ghost" id="stkp-close-btn" data-i18n="misc.close">Schließen</button>
+        </div>
+      </div>
+    </div>
+
     <style>
       /* ── Stack-Gruppen im Container-Panel ── */
       #stack-groups:not(:empty) { margin-bottom: 16px; }
@@ -4179,6 +4201,15 @@
       .stack-svc-info { flex: 1; min-width: 0; }
       .stack-svc-name { font-size: 13px; font-weight: 600; }
       .stack-svc-meta { font-size: 11px; color: var(--text-faint); }
+
+      /* ── Stack-Install-Fortschritts-Modal ── */
+      .stkp-svc-row { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
+      .stkp-svc-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--text-faint); }
+      .stkp-svc-dot.active { background: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb, 10,132,255),.18); }
+      .stkp-svc-dot.done { background: #34c759; }
+      .stkp-svc-dot.error { background: var(--danger); }
+      .stkp-svc-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
+      .stkp-svc-pct { font-size: 11px; color: var(--text-faint); flex-shrink: 0; }
     </style>
 
     <!-- Community Hub Fullscreen Overlay -->

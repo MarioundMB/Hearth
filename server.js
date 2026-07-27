@@ -4022,6 +4022,65 @@ app.delete('/api/stacks/custom/:id', requireAdmin, (req, res) => {
 
 // ── Stack Deploy ─────────────────────────────────────────────────────────────
 
+// Pullt das Image (mit optionalem Fortschritts-Callback) und erstellt + startet
+// den Service-Container. Wird sowohl vom Einzel-Deploy-Endpoint als auch vom
+// SSE-Stream für "Fehlende installieren" verwendet.
+function deployStackService(preset, service, pathVars, onPullProgress) {
+  function resolvePath(p) {
+    return p.replace(/\{(\w+)\}/g, (_, k) => pathVars[k] || preset.paths[k]?.default || `/${k}`);
+  }
+
+  return new Promise((resolve, reject) => {
+    docker.pull(service.image, (err, stream) => {
+      if (err) return reject(err);
+      docker.modem.followProgress(
+        stream,
+        async (pullErr) => {
+          if (pullErr) return reject(pullErr);
+          try {
+            const portBindings = {}, exposedPorts = {};
+            (service.ports || []).forEach(p => {
+              const key = `${p.container}/tcp`;
+              exposedPorts[key] = {};
+              portBindings[key] = [{ HostPort: String(p.host || '') }];
+            });
+
+            const binds = (service.volumes || [])
+              .filter(v => v.host && v.container)
+              .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
+
+            const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
+
+            const labels = {
+              'hearth.stack':         preset.id,
+              'hearth.stack.service': service.key,
+            };
+
+            const extra = service.extra || {};
+            const newC = await docker.createContainer({
+              Image: service.image,
+              name:  service.key,
+              Env:   envArr,
+              Labels: labels,
+              ExposedPorts: exposedPorts,
+              HostConfig: {
+                PortBindings: portBindings,
+                Binds: binds,
+                RestartPolicy: { Name: 'unless-stopped' },
+                Privileged: !!extra.privileged,
+                NetworkMode: extra.network || 'bridge',
+              },
+            });
+            await newC.start();
+            resolve(newC.id);
+          } catch (createErr) { reject(createErr); }
+        },
+        onPullProgress ? (evt) => onPullProgress(evt) : undefined
+      );
+    });
+  });
+}
+
 app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyncHandler(async (req, res) => {
   const customStacks = runtimeConfig.customStacks || [];
   const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.presetId);
@@ -4030,55 +4089,65 @@ app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyn
   if (!service) return res.status(404).json({ error: 'Service not found' });
 
   const pathVars = req.body?.paths || {};
+  const id = await deployStackService(preset, service, pathVars);
+  res.json({ ok: true, id });
+}));
 
-  function resolvePath(p) {
-    return p.replace(/\{(\w+)\}/g, (_, k) => pathVars[k] || preset.paths[k]?.default || `/${k}`);
-  }
+// SSE-Stream: installiert alle fehlenden (nicht-optionalen) Services eines Stacks
+// nacheinander und meldet echten Docker-Pull-Fortschritt + Schritt-Status live.
+app.get('/api/stacks/:presetId/deploy-missing/stream', requireAdmin, (req, res) => {
+  const customStacks = runtimeConfig.customStacks || [];
+  const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.presetId);
+  if (!preset) return res.status(404).json({ error: 'Stack not found' });
 
-  // Pull image
-  await new Promise((resolve, reject) => {
-    docker.pull(service.image, (err, stream) => {
-      if (err) return reject(err);
-      docker.modem.followProgress(stream, (pullErr) => pullErr ? reject(pullErr) : resolve());
-    });
-  });
+  let pathVars = {};
+  try { pathVars = req.query.paths ? JSON.parse(req.query.paths) : {}; } catch (_) { pathVars = {}; }
 
-  const portBindings = {}, exposedPorts = {};
-  (service.ports || []).forEach(p => {
-    const key = `${p.container}/tcp`;
-    exposedPorts[key] = {};
-    portBindings[key] = [{ HostPort: String(p.host || '') }];
-  });
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
 
-  const binds = (service.volumes || [])
-    .filter(v => v.host && v.container)
-    .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
-
-  const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
-
-  const labels = {
-    'hearth.stack':         preset.id,
-    'hearth.stack.service': service.key,
+  const emit = (type, data = {}) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
   };
 
-  const extra = service.extra || {};
-  const newC = await docker.createContainer({
-    Image: service.image,
-    name:  service.key,
-    Env:   envArr,
-    Labels: labels,
-    ExposedPorts: exposedPorts,
-    HostConfig: {
-      PortBindings: portBindings,
-      Binds: binds,
-      RestartPolicy: { Name: 'unless-stopped' },
-      Privileged: !!extra.privileged,
-      NetworkMode: extra.network || 'bridge',
-    },
-  });
-  await newC.start();
-  res.json({ ok: true, id: newC.id });
-}));
+  (async () => {
+    const rawContainers = await docker.listContainers({ all: true }).catch(() => []);
+    const enriched = _enrichPreset(preset, rawContainers);
+    const missing = enriched.services.filter(s => s.status === 'missing' && !s.optional);
+
+    if (!missing.length) return emit('done', { done: 0, failed: 0, total: 0 });
+
+    emit('start', { total: missing.length });
+
+    let done = 0, failed = 0, index = 0;
+    for (const svcInfo of missing) {
+      const service = preset.services.find(s => s.key === svcInfo.key);
+      index++;
+      emit('service-start', { key: service.key, name: service.name, index, total: missing.length });
+      try {
+        await deployStackService(preset, service, pathVars, (evt) => {
+          if (evt.progressDetail && evt.progressDetail.total) {
+            const percent = Math.round((evt.progressDetail.current / evt.progressDetail.total) * 100);
+            emit('pull-progress', { key: service.key, layer: evt.id, status: evt.status, percent });
+          } else if (evt.status) {
+            emit('pull-progress', { key: service.key, layer: evt.id, status: evt.status });
+          }
+        });
+        done++;
+        emit('service-done', { key: service.key, name: service.name, done, failed, total: missing.length });
+      } catch (e) {
+        failed++;
+        emit('service-error', { key: service.key, name: service.name, message: e.message, done, failed, total: missing.length });
+      }
+    }
+
+    emit('done', { done, failed, total: missing.length });
+  })()
+    .catch(e => emit('error', { message: e.message }))
+    .finally(() => { if (!res.writableEnded) res.end(); });
+});
 
 // ── Stack Export ─────────────────────────────────────────────────────────────
 

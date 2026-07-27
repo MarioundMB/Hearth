@@ -5020,24 +5020,134 @@ document.getElementById('stack-export-btn').addEventListener('click', () => {
   if (_stackModalId) exportStack(_stackModalId);
 });
 
-document.getElementById('stack-deploy-missing-btn').addEventListener('click', async () => {
+document.getElementById('stack-deploy-missing-btn').addEventListener('click', () => {
   if (!_stackModalId) return;
   const stack = _stacksData.find(s => s.id === _stackModalId);
   if (!stack) return;
   const missing = stack.services.filter(s => s.status === 'missing' && !s.optional);
   if (!missing.length) return;
   const paths = getStackPaths(_stackModalId);
-  for (const svc of missing) {
-    try {
-      toast(`Installiere ${svc.name}…`, 'info');
-      await api('POST', `/api/stacks/${_stackModalId}/services/${svc.key}/deploy`, { paths });
-      toast(`${svc.name} installiert`);
-    } catch (e) { toast(`${svc.name}: ${e.message}`, 'error'); }
-  }
-  _stacksData = await api('GET', '/api/stacks');
-  renderStackGroups();
-  openStackModal(_stackModalId);
+  closeModal('modal-stack');
+  runStackDeployMissing(_stackModalId, missing, paths);
 });
+
+// Installiert alle fehlenden Services eines Stacks nacheinander im Hintergrund
+// (Server-seitig), zeigt dabei echten Docker-Pull-Fortschritt per SSE an —
+// statt wie zuvor blockierend im Client auf jeden Request zu warten.
+function runStackDeployMissing(stackId, missing, paths) {
+  const modal    = document.getElementById('modal-stack-progress');
+  const bar      = document.getElementById('stkp-bar');
+  const status   = document.getElementById('stkp-status');
+  const svcBox   = document.getElementById('stkp-services');
+  const icon     = document.getElementById('stkp-head-icon');
+  const closeBtn = document.getElementById('stkp-close-btn');
+
+  bar.style.width = '0%';
+  bar.style.background = '';
+  status.textContent = t('update.connecting');
+  icon.innerHTML = '<svg class="hearth-spin" width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><polygon class="hs-bg" points="16,4 29,27 3,27"/><polygon class="hs-run" points="16,4 29,27 3,27"/></svg>';
+
+  const rowsByKey = new Map();
+  svcBox.innerHTML = '';
+  missing.forEach(svc => {
+    const row = document.createElement('div');
+    row.className = 'stkp-svc-row';
+    row.innerHTML = `<span class="stkp-svc-dot"></span><span class="stkp-svc-name">${esc(svc.name)}</span><span class="stkp-svc-pct"></span>`;
+    svcBox.appendChild(row);
+    rowsByKey.set(svc.key, row);
+  });
+
+  modal.style.display = 'flex';
+
+  const total = missing.length;
+  let finished = false;
+  let currentLayers = {};
+
+  function setOverallProgress(doneCount, fraction) {
+    const pct = Math.min(100, ((doneCount + fraction) / total) * 100);
+    bar.style.width = pct.toFixed(1) + '%';
+  }
+
+  async function finish() {
+    finished = true;
+    try {
+      _stacksData = await api('GET', '/api/stacks');
+      renderStackGroups();
+    } catch (_) {}
+  }
+
+  const url = `/api/stacks/${encodeURIComponent(stackId)}/deploy-missing/stream?paths=${encodeURIComponent(JSON.stringify(paths))}`;
+  const es = new EventSource(url);
+
+  es.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    const row = msg.key ? rowsByKey.get(msg.key) : null;
+
+    if (msg.type === 'service-start') {
+      currentLayers = {};
+      if (row) row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot active';
+      status.textContent = t('stack.installingService', { name: msg.name, index: msg.index, total: msg.total });
+      setOverallProgress(msg.index - 1, 0);
+    } else if (msg.type === 'pull-progress') {
+      if (typeof msg.percent === 'number' && msg.layer) {
+        currentLayers[msg.layer] = msg.percent;
+        const values = Object.values(currentLayers);
+        const avg = values.reduce((a, b) => a + b, 0) / values.length;
+        if (row) row.querySelector('.stkp-svc-pct').textContent = Math.round(avg) + '%';
+        const idx = missing.findIndex(s => s.key === msg.key);
+        if (idx !== -1) setOverallProgress(idx, avg / 100);
+      }
+    } else if (msg.type === 'service-done') {
+      if (row) {
+        row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot done';
+        row.querySelector('.stkp-svc-pct').textContent = '✓';
+      }
+      setOverallProgress(msg.done + msg.failed, 0);
+    } else if (msg.type === 'service-error') {
+      if (row) {
+        row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot error';
+        row.querySelector('.stkp-svc-pct').textContent = '✕';
+        row.title = msg.message;
+      }
+      toast(`${msg.name}: ${msg.message}`, 'error');
+      setOverallProgress(msg.done + msg.failed, 0);
+    } else if (msg.type === 'done') {
+      es.close();
+      bar.style.width = '100%';
+      if (msg.failed) {
+        icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
+        bar.style.background = 'var(--danger)';
+        status.textContent = t('stack.installSummaryFailed', { done: msg.done, total: msg.total, failed: msg.failed });
+      } else {
+        icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--ok)">✓</span>';
+        status.textContent = t('stack.installSummaryOk', { done: msg.done, total: msg.total });
+      }
+      finish();
+    } else if (msg.type === 'error') {
+      es.close();
+      icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
+      bar.style.background = 'var(--danger)';
+      status.textContent = `Fehler: ${msg.message}`;
+      toast(msg.message, 'error');
+      finish();
+    }
+  };
+
+  es.onerror = () => {
+    es.close();
+    if (finished) return;
+    icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
+    bar.style.background = 'var(--danger)';
+    status.textContent = 'Fehler: Verbindung unterbrochen';
+    finish();
+  };
+
+  closeBtn.onclick = () => {
+    es.close();
+    modal.style.display = 'none';
+    if (_stackModalId === stackId) openStackModal(stackId);
+  };
+}
 
 // ── Custom Stack Import ──────────────────────────────────────────────────────
 
