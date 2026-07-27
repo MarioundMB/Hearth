@@ -6,13 +6,13 @@
       "name": "Nextcloud Suite",
       "icon": "☁️",
       "author": "community",
-      "description": "Vollständige Nextcloud-Installation mit MariaDB-Datenbank und Redis-Cache für optimale Performance.",
+      "description": "Full Nextcloud installation with a MariaDB database and Redis cache for optimal performance.",
       "tags": ["storage", "files", "cloud"],
       "services": [
         {
           "key": "nextcloud",
           "name": "Nextcloud",
-          "description": "Persönliche Cloud-Plattform",
+          "description": "Personal cloud platform",
           "image": "nextcloud:latest",
           "matchImages": ["nextcloud"],
           "matchNames": ["nextcloud"],
@@ -32,7 +32,7 @@
         {
           "key": "nextcloud-db",
           "name": "MariaDB",
-          "description": "Datenbank für Nextcloud",
+          "description": "Database for Nextcloud",
           "image": "mariadb:10.11",
           "matchImages": ["mariadb"],
           "matchNames": ["nextcloud-db", "nextcloud_db"],
@@ -48,7 +48,7 @@
         {
           "key": "nextcloud-redis",
           "name": "Redis",
-          "description": "Cache für Nextcloud",
+          "description": "Cache for Nextcloud",
           "image": "redis:alpine",
           "matchImages": ["redis"],
           "matchNames": ["nextcloud-redis", "nextcloud_redis"],
@@ -59,8 +59,8 @@
         }
       ],
       "paths": {
-        "config": { "label": "Konfigurationen", "default": "/opt/stacks/nextcloud", "description": "App-Configs und Datenbankdaten" },
-        "data":   { "label": "Datenspeicher",   "default": "/mnt/nextcloud-data",  "description": "Nutzer-Dateien und Uploads" }
+        "config": { "label": "Config", "default": "/opt/stacks/nextcloud", "description": "App configs and database data" },
+        "data":   { "label": "Storage",   "default": "/mnt/nextcloud-data",  "description": "User files and uploads" }
       }
     },
     {
@@ -68,13 +68,13 @@
       "name": "Gitea",
       "icon": "🐙",
       "author": "community",
-      "description": "Selbst gehosteter Git-Service – leichtgewichtige Alternative zu GitHub/GitLab mit Web-UI, Issues, Pull Requests und CI/CD.",
+      "description": "Self-hosted Git service — a lightweight alternative to GitHub/GitLab with web UI, issues, pull requests and CI/CD.",
       "tags": ["development", "git", "code"],
       "services": [
         {
           "key": "gitea",
           "name": "Gitea",
-          "description": "Selbst gehosteter Git-Dienst",
+          "description": "Self-hosted Git service",
           "image": "gitea/gitea:latest",
           "matchImages": ["gitea/gitea"],
           "matchNames": ["gitea"],
@@ -93,7 +93,7 @@
         }
       ],
       "paths": {
-        "config": { "label": "Datenpfad", "default": "/opt/stacks/gitea", "description": "Repos, Config und SQLite-Datenbank" }
+        "config": { "label": "Data path", "default": "/opt/stacks/gitea", "description": "Repos, config and SQLite database" }
       }
     },
     {
@@ -101,13 +101,13 @@
       "name": "Immich",
       "icon": "📸",
       "author": "community",
-      "description": "Hochperformante selbst gehostete Fotoverwaltung – Google Photos Alternative mit KI-Gesichtserkennung, automatischen Alben und mobilem Backup.",
+      "description": "High-performance self-hosted photo management — a Google Photos alternative with AI face recognition, automatic albums and mobile backup.",
       "tags": ["media", "photos", "ai"],
       "services": [
         {
           "key": "immich-server",
           "name": "Immich Server",
-          "description": "Haupt-API und Web-UI",
+          "description": "Main API and web UI",
           "image": "ghcr.io/immich-app/immich-server:release",
           "matchImages": ["immich-app/immich-server"],
           "matchNames": ["immich-server", "immich_server"],
@@ -126,7 +126,7 @@
         {
           "key": "immich-machine-learning",
           "name": "Immich ML",
-          "description": "KI-Bildanalyse und Erkennung",
+          "description": "AI image analysis and recognition",
           "image": "ghcr.io/immich-app/immich-machine-learning:release",
           "matchImages": ["immich-app/immich-machine-learning"],
           "matchNames": ["immich-machine-learning", "immich_machine_learning"],
@@ -138,7 +138,7 @@
         {
           "key": "immich-postgres",
           "name": "PostgreSQL",
-          "description": "Datenbank für Immich",
+          "description": "Database for Immich",
           "image": "tensorchord/pgvecto-rs:pg14-v0.2.0",
           "matchImages": ["pgvecto-rs", "postgres"],
           "matchNames": ["immich-postgres", "immich_postgres"],
@@ -153,7 +153,7 @@
         {
           "key": "immich-redis",
           "name": "Redis",
-          "description": "Cache für Immich",
+          "description": "Cache for Immich",
           "image": "redis:6.2-alpine",
           "matchImages": ["redis"],
           "matchNames": ["immich-redis", "immich_redis"],
@@ -164,8 +164,8 @@
         }
       ],
       "paths": {
-        "photos": { "label": "Foto-Bibliothek", "default": "/mnt/photos",         "description": "Upload- und Bibliotheks-Ordner" },
-        "config": { "label": "Konfigurationen", "default": "/opt/stacks/immich",  "description": "Datenbank und ML-Cache" }
+        "photos": { "label": "Photo library", "default": "/mnt/photos",         "description": "Upload and library folder" },
+        "config": { "label": "Config", "default": "/opt/stacks/immich",  "description": "Database and ML cache" }
       }
     },
     {
@@ -173,13 +173,13 @@
       "name": "Paperless-ngx",
       "icon": "📄",
       "author": "community",
-      "description": "Digitales Dokumenten-Management-System – scannt, OCR-verarbeitet und verwaltet deine Dokumente vollautomatisch.",
+      "description": "Digital document management system — scans, OCR-processes and manages your documents fully automatically.",
       "tags": ["documents", "ocr", "productivity"],
       "services": [
         {
           "key": "paperless-webserver",
           "name": "Paperless Web",
-          "description": "Weboberfläche und API",
+          "description": "Web UI and API",
           "image": "ghcr.io/paperless-ngx/paperless-ngx:latest",
           "matchImages": ["paperless-ngx/paperless-ngx"],
           "matchNames": ["paperless", "paperless-webserver"],
@@ -199,7 +199,7 @@
         {
           "key": "paperless-db",
           "name": "PostgreSQL",
-          "description": "Datenbank für Paperless",
+          "description": "Database for Paperless",
           "image": "postgres:15",
           "matchImages": ["postgres"],
           "matchNames": ["paperless-db", "paperless_db"],
@@ -214,7 +214,7 @@
         {
           "key": "paperless-redis",
           "name": "Redis",
-          "description": "Broker für Paperless",
+          "description": "Broker for Paperless",
           "image": "redis:7",
           "matchImages": ["redis"],
           "matchNames": ["paperless-redis"],
@@ -224,8 +224,8 @@
         }
       ],
       "paths": {
-        "config": { "label": "Konfigurationen", "default": "/opt/stacks/paperless", "description": "Daten und Medien" },
-        "inbox":  { "label": "Eingangsordner",  "default": "/mnt/paperless-inbox",  "description": "Dokumente hier ablegen zum automatischen Import" }
+        "config": { "label": "Config", "default": "/opt/stacks/paperless", "description": "Data and media" },
+        "inbox":  { "label": "Inbox folder",  "default": "/mnt/paperless-inbox",  "description": "Drop documents here for automatic import" }
       }
     }
   ]

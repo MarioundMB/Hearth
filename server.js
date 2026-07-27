@@ -3696,12 +3696,12 @@ app.patch('/api/users/:username', requireAuth, asyncHandler(async (req, res) => 
 const STACK_PRESETS = [
   {
     id: 'media',
-    name: 'Medien-Stack',
+    name: 'Media Stack',
     icon: '🎬',
-    description: 'Vollständiger Medienserver: Jellyfin zum Streamen, Sonarr für Serien, Radarr für Filme, SABnzbd zum Herunterladen und Prowlarr als Indexer-Manager.',
+    description: 'Complete media server: Jellyfin for streaming, Sonarr for TV shows, Radarr for movies, SABnzbd for downloads, and Prowlarr as indexer manager.',
     services: [
       {
-        key: 'jellyfin', name: 'Jellyfin', description: 'Open-Source Medienserver',
+        key: 'jellyfin', name: 'Jellyfin', description: 'Open-source media server',
         image: 'jellyfin/jellyfin', matchImages: ['jellyfin/jellyfin'], matchNames: ['jellyfin'],
         ports: [{ host: '8096', container: '8096' }],
         volumes: [
@@ -3711,7 +3711,7 @@ const STACK_PRESETS = [
         env: [{ key: 'TZ', value: 'Europe/Berlin' }],
       },
       {
-        key: 'sonarr', name: 'Sonarr', description: 'Automatischer Serien-Downloader',
+        key: 'sonarr', name: 'Sonarr', description: 'Automatic TV show downloader',
         image: 'linuxserver/sonarr', matchImages: ['linuxserver/sonarr'], matchNames: ['sonarr'],
         ports: [{ host: '8989', container: '8989' }],
         volumes: [
@@ -3722,7 +3722,7 @@ const STACK_PRESETS = [
         env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
       },
       {
-        key: 'radarr', name: 'Radarr', description: 'Automatischer Film-Downloader',
+        key: 'radarr', name: 'Radarr', description: 'Automatic movie downloader',
         image: 'linuxserver/radarr', matchImages: ['linuxserver/radarr'], matchNames: ['radarr'],
         ports: [{ host: '7878', container: '7878' }],
         volumes: [
@@ -3733,7 +3733,7 @@ const STACK_PRESETS = [
         env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
       },
       {
-        key: 'sabnzbd', name: 'SABnzbd', description: 'Usenet-Downloader',
+        key: 'sabnzbd', name: 'SABnzbd', description: 'Usenet downloader',
         image: 'linuxserver/sabnzbd', matchImages: ['linuxserver/sabnzbd'], matchNames: ['sabnzbd'],
         ports: [{ host: '8080', container: '8080' }],
         volumes: [
@@ -3743,7 +3743,7 @@ const STACK_PRESETS = [
         env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
       },
       {
-        key: 'prowlarr', name: 'Prowlarr', description: 'Indexer-Manager für Sonarr & Radarr',
+        key: 'prowlarr', name: 'Prowlarr', description: 'Indexer manager for Sonarr & Radarr',
         image: 'linuxserver/prowlarr', matchImages: ['linuxserver/prowlarr'], matchNames: ['prowlarr'],
         ports: [{ host: '9696', container: '9696' }],
         volumes: [{ host: '{config}/prowlarr', container: '/config' }],
@@ -3751,7 +3751,7 @@ const STACK_PRESETS = [
         optional: true,
       },
       {
-        key: 'bazarr', name: 'Bazarr', description: 'Automatische Untertitel-Downloads',
+        key: 'bazarr', name: 'Bazarr', description: 'Automatic subtitle downloads',
         image: 'linuxserver/bazarr', matchImages: ['linuxserver/bazarr'], matchNames: ['bazarr'],
         ports: [{ host: '6767', container: '6767' }],
         volumes: [
@@ -3764,19 +3764,19 @@ const STACK_PRESETS = [
       },
     ],
     paths: {
-      config:    { label: 'Konfigurationen', default: '/opt/stacks/media', description: 'App-Configs (Sonarr, Radarr, …)' },
-      media:     { label: 'Medienbibliothek', default: '/mnt/media',       description: 'Serien- und Film-Ordner' },
-      downloads: { label: 'Downloads',        default: '/mnt/downloads',   description: 'Temporärer Download-Ordner' },
+      config:    { label: 'Config',      default: '/opt/stacks/media', description: 'App configs (Sonarr, Radarr, …)' },
+      media:     { label: 'Media library', default: '/mnt/media',       description: 'TV shows and movies folder' },
+      downloads: { label: 'Downloads',    default: '/mnt/downloads',   description: 'Temporary downloads folder' },
     },
   },
   {
     id: 'home-automation',
-    name: 'Heimautomatisierung',
+    name: 'Home Automation',
     icon: '🏠',
-    description: 'Smart Home Zentrale: Home Assistant als Steuerzentrale, Mosquitto als MQTT-Broker und Node-RED für Automatisierungsregeln.',
+    description: 'Smart home hub: Home Assistant as the control center, Mosquitto as MQTT broker, and Node-RED for automation rules.',
     services: [
       {
-        key: 'homeassistant', name: 'Home Assistant', description: 'Open-Source Smart Home Plattform',
+        key: 'homeassistant', name: 'Home Assistant', description: 'Open-source smart home platform',
         image: 'ghcr.io/home-assistant/home-assistant:stable',
         matchImages: ['home-assistant/home-assistant', 'homeassistant/home-assistant'],
         matchNames: ['homeassistant', 'home-assistant', 'hass'],
@@ -3786,7 +3786,7 @@ const STACK_PRESETS = [
         extra: { privileged: true, network: 'host' },
       },
       {
-        key: 'mosquitto', name: 'Mosquitto', description: 'MQTT-Broker',
+        key: 'mosquitto', name: 'Mosquitto', description: 'MQTT broker',
         image: 'eclipse-mosquitto', matchImages: ['eclipse-mosquitto'], matchNames: ['mosquitto'],
         ports: [{ host: '1883', container: '1883' }, { host: '9001', container: '9001' }],
         volumes: [
@@ -3797,14 +3797,14 @@ const STACK_PRESETS = [
         env: [],
       },
       {
-        key: 'nodered', name: 'Node-RED', description: 'Visueller Automatisierungseditor',
+        key: 'nodered', name: 'Node-RED', description: 'Visual automation editor',
         image: 'nodered/node-red', matchImages: ['nodered/node-red'], matchNames: ['nodered', 'node-red'],
         ports: [{ host: '1880', container: '1880' }],
         volumes: [{ host: '{config}/nodered', container: '/data' }],
         env: [{ key: 'TZ', value: 'Europe/Berlin' }],
       },
       {
-        key: 'zigbee2mqtt', name: 'Zigbee2MQTT', description: 'Zigbee-Geräte ohne Herstellerbridge',
+        key: 'zigbee2mqtt', name: 'Zigbee2MQTT', description: 'Zigbee devices without a vendor bridge',
         image: 'koenkk/zigbee2mqtt', matchImages: ['koenkk/zigbee2mqtt'], matchNames: ['zigbee2mqtt'],
         ports: [{ host: '8088', container: '8080' }],
         volumes: [
@@ -3816,24 +3816,24 @@ const STACK_PRESETS = [
       },
     ],
     paths: {
-      config: { label: 'Konfigurationen', default: '/opt/stacks/home', description: 'Konfigurationsdaten aller Dienste' },
+      config: { label: 'Config', default: '/opt/stacks/home', description: 'Config data for all services' },
     },
   },
   {
     id: 'monitoring',
     name: 'Monitoring',
     icon: '📊',
-    description: 'Server-Überwachung: Grafana für Dashboards, Prometheus für Metriken, cAdvisor für Container-Stats und Node Exporter für Host-Metriken.',
+    description: 'Server monitoring: Grafana for dashboards, Prometheus for metrics, cAdvisor for container stats, and Node Exporter for host metrics.',
     services: [
       {
-        key: 'grafana', name: 'Grafana', description: 'Metriken-Dashboards',
+        key: 'grafana', name: 'Grafana', description: 'Metrics dashboards',
         image: 'grafana/grafana', matchImages: ['grafana/grafana'], matchNames: ['grafana'],
         ports: [{ host: '3000', container: '3000' }],
         volumes: [{ host: '{config}/grafana', container: '/var/lib/grafana' }],
         env: [{ key: 'GF_SECURITY_ADMIN_PASSWORD', value: 'changeme' }],
       },
       {
-        key: 'prometheus', name: 'Prometheus', description: 'Metriken-Datenbank',
+        key: 'prometheus', name: 'Prometheus', description: 'Metrics database',
         image: 'prom/prometheus', matchImages: ['prom/prometheus'], matchNames: ['prometheus'],
         ports: [{ host: '9090', container: '9090' }],
         volumes: [
@@ -3843,7 +3843,7 @@ const STACK_PRESETS = [
         env: [],
       },
       {
-        key: 'cadvisor', name: 'cAdvisor', description: 'Container-Ressourcen live',
+        key: 'cadvisor', name: 'cAdvisor', description: 'Live container resource usage',
         image: 'gcr.io/cadvisor/cadvisor:latest',
         matchImages: ['cadvisor/cadvisor', 'gcr.io/cadvisor'],
         matchNames: ['cadvisor'],
@@ -3858,7 +3858,7 @@ const STACK_PRESETS = [
         extra: { privileged: true },
       },
       {
-        key: 'node-exporter', name: 'Node Exporter', description: 'Host-System-Metriken',
+        key: 'node-exporter', name: 'Node Exporter', description: 'Host system metrics',
         image: 'prom/node-exporter', matchImages: ['prom/node-exporter'], matchNames: ['node-exporter', 'nodeexporter'],
         ports: [{ host: '9100', container: '9100' }],
         volumes: [
@@ -3872,24 +3872,24 @@ const STACK_PRESETS = [
       },
     ],
     paths: {
-      config: { label: 'Konfigurationen', default: '/opt/stacks/monitoring', description: 'Prometheus-Config und Grafana-Daten' },
+      config: { label: 'Config', default: '/opt/stacks/monitoring', description: 'Prometheus config and Grafana data' },
     },
   },
   {
     id: 'security',
-    name: 'Security & Passwörter',
+    name: 'Security & Passwords',
     icon: '🔐',
-    description: 'Passwort-Verwaltung und Zugriffskontrolle: Vaultwarden als Bitwarden-kompatibler Passwort-Manager und LLDAP als leichtgewichtiger LDAP-Server.',
+    description: 'Password management and access control: Vaultwarden as a Bitwarden-compatible password manager and LLDAP as a lightweight LDAP server.',
     services: [
       {
-        key: 'vaultwarden', name: 'Vaultwarden', description: 'Bitwarden-kompatibler Passwort-Manager',
+        key: 'vaultwarden', name: 'Vaultwarden', description: 'Bitwarden-compatible password manager',
         image: 'vaultwarden/server', matchImages: ['vaultwarden/server'], matchNames: ['vaultwarden', 'bitwarden'],
         ports: [{ host: '3012', container: '80' }],
         volumes: [{ host: '{config}/vaultwarden', container: '/data' }],
         env: [{ key: 'WEBSOCKET_ENABLED', value: 'true' }],
       },
       {
-        key: 'lldap', name: 'LLDAP', description: 'Leichtgewichtiger LDAP-Server',
+        key: 'lldap', name: 'LLDAP', description: 'Lightweight LDAP server',
         image: 'lldap/lldap', matchImages: ['lldap/lldap'], matchNames: ['lldap'],
         ports: [{ host: '17170', container: '17170' }, { host: '3890', container: '3890' }],
         volumes: [{ host: '{config}/lldap', container: '/data' }],
@@ -3901,7 +3901,7 @@ const STACK_PRESETS = [
         optional: true,
       },
       {
-        key: 'authelia', name: 'Authelia', description: 'Single Sign-On & 2FA-Gateway',
+        key: 'authelia', name: 'Authelia', description: 'Single sign-on & 2FA gateway',
         image: 'authelia/authelia', matchImages: ['authelia/authelia'], matchNames: ['authelia'],
         ports: [{ host: '9091', container: '9091' }],
         volumes: [{ host: '{config}/authelia', container: '/config' }],
@@ -3910,7 +3910,7 @@ const STACK_PRESETS = [
       },
     ],
     paths: {
-      config: { label: 'Konfigurationen', default: '/opt/stacks/security', description: 'Passwort- und Auth-Daten' },
+      config: { label: 'Config', default: '/opt/stacks/security', description: 'Password and auth data' },
     },
   },
 ];
