@@ -5193,7 +5193,7 @@ let _communityLoaded = false;
 async function loadCommunityTab(force = false) {
   if (_communityLoaded && !force) return;
   _communityLoaded = true;
-  await Promise.all([loadCommunityStacks(), loadCommunityThemes()]);
+  await Promise.all([loadCommunityStacks(force), loadCommunityThemes(force)]);
 }
 
 async function loadCommunityStacks(force = false) {
@@ -5316,10 +5316,7 @@ async function applyCommunityTheme(theme) {
 }
 
 document.getElementById('community-refresh-btn').addEventListener('click', () => {
-  _communityLoaded = false;
   loadCommunityTab(true);
-  loadCommunityStacks(true);
-  loadCommunityThemes(true);
 });
 
 // ── Contribute Modal ──────────────────────────────────────────────────────────
