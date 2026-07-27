@@ -5346,7 +5346,7 @@ document.getElementById('btn-contribute').addEventListener('click', () => {
   _contribType = 'stack';
   setContribType('stack');
   const sel = document.getElementById('contrib-stack-select');
-  sel.innerHTML = '<option value="">— Eigenen Stack auswählen (optional) —</option>';
+  sel.innerHTML = `<option value="">${esc(t('community.selectOwnStack'))}</option>`;
   (runtimeConfig_customStacks || []).forEach(s => {
     const opt = document.createElement('option');
     opt.value = s.id;
