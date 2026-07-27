@@ -4913,7 +4913,7 @@ function renderStackGroups() {
     ).join('');
     return `
       <div class="stack-group" onclick="openStackModal('${esc(stack.id)}')">
-        <div class="stack-group-icon">${stack.icon}</div>
+        <div class="stack-group-icon">${esc(stack.icon)}</div>
         <div class="stack-group-info">
           <div class="stack-group-name">${esc(stack.name)}</div>
           <div class="stack-group-desc stack-pills" style="margin-top:6px">${pills}</div>
@@ -4939,7 +4939,7 @@ function openStackModal(stackId) {
   if (!stack) return;
   _stackModalId = stackId;
 
-  document.getElementById('stack-modal-title').innerHTML = `${stack.icon} ${esc(stack.name)}`;
+  document.getElementById('stack-modal-title').innerHTML = `${esc(stack.icon)} ${esc(stack.name)}`;
   document.getElementById('stack-modal-desc').textContent = stack.description;
 
   // Path inputs
@@ -5157,7 +5157,7 @@ renderStore = async function () {
     return `
       <div class="stack-store-card" onclick="openStackModal('${esc(stack.id)}')">
         <div class="stack-store-head">
-          <div class="stack-store-icon">${stack.icon}</div>
+          <div class="stack-store-icon">${esc(stack.icon)}</div>
           <div class="stack-store-title">${esc(stack.name)}${customBadge}</div>
         </div>
         <div class="stack-store-desc">${esc(stack.description)}</div>
@@ -5219,7 +5219,7 @@ async function loadCommunityStacks(force = false) {
       return `
         <div class="stack-store-card">
           <div class="stack-store-head">
-            <div class="stack-store-icon">${stack.icon || '📦'}</div>
+            <div class="stack-store-icon">${esc(stack.icon) || '📦'}</div>
             <div>
               <div class="stack-store-title">${esc(stack.name)}</div>
               <div style="font-size:11px;color:var(--text-faint);margin-top:2px">${esc(t('community.by', { author: stack.author || 'community' }))}</div>
@@ -5254,11 +5254,11 @@ async function importCommunityStack(stackDef) {
 
 function _themePreviewHtml(theme) {
   const c = theme.colors || {};
-  const bg  = c.bg     || theme.preview || '#1e1e2e';
-  const pnl = c.panel  || '#333';
-  const acc = c.accent || '#888';
-  const txt = c.text   || '#eee';
-  const bdr = c.border || '#555';
+  const bg  = esc(c.bg     || theme.preview || '#1e1e2e');
+  const pnl = esc(c.panel  || '#333');
+  const acc = esc(c.accent || '#888');
+  const txt = esc(c.text   || '#eee');
+  const bdr = esc(c.border || '#555');
   return `<div style="width:84px;height:58px;border-radius:7px;overflow:hidden;border:1px solid ${bdr};flex-shrink:0">
     <div style="background:${bg};height:100%;display:flex">
       <div style="background:${pnl};width:23px;border-right:1px solid ${bdr};padding:5px 3px;display:flex;flex-direction:column;gap:4px">

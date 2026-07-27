@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { validateStackDefinition, validateThemeCss } = require('../../lib/community-validation');
+const { validateStackDefinition, validateThemeCss, extractCssColors } = require('../../lib/community-validation');
 const { parseIssueForm } = require('./parse-issue-form');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
@@ -59,20 +59,6 @@ function uniqueId(base, existingIds) {
   let n = 2;
   while (existingIds.has(id)) id = `${base}-${n++}`;
   return id;
-}
-
-function extractCssColors(css) {
-  const grab = (name) => {
-    const m = css.match(new RegExp(`--${name}\\s*:\\s*([^;]+);`, 'i'));
-    return m ? m[1].trim() : null;
-  };
-  return {
-    bg: grab('bg'),
-    panel: grab('panel'),
-    accent: grab('accent'),
-    text: grab('text'),
-    border: grab('border'),
-  };
 }
 
 function readIndex(relPath) {

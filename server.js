@@ -3972,7 +3972,7 @@ app.get('/api/stacks', requireAuth, asyncHandler(async (req, res) => {
 // ── Custom Stack CRUD ────────────────────────────────────────────────────────
 
 // Shared with the community-submission GitHub Action — see lib/community-validation.js
-const { assertValidStackDefinition: _validateCustomStack } = require('./lib/community-validation');
+const { assertValidStackDefinition: _validateCustomStack, validateThemeCss } = require('./lib/community-validation');
 
 app.get('/api/stacks/custom', requireAuth, (req, res) => {
   res.json(runtimeConfig.customStacks || []);
@@ -4149,6 +4149,8 @@ app.post('/api/theme', requireAdmin, asyncHandler(async (req, res) => {
     sourceUrl = url;
   }
   if (!finalCss.trim()) return res.status(400).json({ error: 'No CSS provided' });
+  const cssErrors = validateThemeCss(finalCss, { requireColorVars: false });
+  if (cssErrors.length) return res.status(400).json({ error: cssErrors[0] });
   saveConfig({ customTheme: { id: id || 'custom', name: name || 'Custom Theme', css: finalCss, sourceUrl } });
   res.json({ ok: true });
 }));
