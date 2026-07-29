@@ -4901,6 +4901,11 @@ function storeInstall(image) {
 
 let _stacksData = [];
 let _stackModalId = null;
+// stackId -> { jobId, missing } for a "Fehlende installieren" job that's still
+// running server-side. The job now outlives the progress modal (it's a
+// background job on the server, not tied to the SSE response), so this lets
+// openStackModal() reattach to it instead of showing a stale "missing" list.
+let _activeStackDeployJobs = new Map();
 
 async function loadStackGroups() {
   try {
@@ -4946,6 +4951,16 @@ function openStackModal(stackId) {
   const stack = _stacksData.find(s => s.id === stackId);
   if (!stack) return;
   _stackModalId = stackId;
+
+  // A "Fehlende installieren" job for this stack is still running (or just
+  // finished) in the background — reattach to its progress instead of
+  // rendering a service list that may already be stale.
+  const activeJob = _activeStackDeployJobs.get(stackId);
+  if (activeJob) {
+    closeModal('modal-stack');
+    runStackDeployMissing(stackId, activeJob.missing, null, activeJob.jobId);
+    return;
+  }
 
   document.getElementById('stack-modal-title').innerHTML = `${esc(stack.icon)} ${esc(stack.name)}`;
   document.getElementById('stack-modal-desc').textContent = stack.description;
@@ -5039,10 +5054,14 @@ document.getElementById('stack-deploy-missing-btn').addEventListener('click', ()
   runStackDeployMissing(_stackModalId, missing, paths);
 });
 
-// Installiert alle fehlenden Services eines Stacks nacheinander im Hintergrund
-// (Server-seitig), zeigt dabei echten Docker-Pull-Fortschritt per SSE an —
-// statt wie zuvor blockierend im Client auf jeden Request zu warten.
-function runStackDeployMissing(stackId, missing, paths) {
+// Installiert alle fehlenden Services eines Stacks nacheinander als
+// Hintergrund-Job auf dem Server, zeigt dabei echten Docker-Pull-Fortschritt
+// per SSE an — statt wie zuvor blockierend im Client auf jeden Request zu
+// warten. Der Job läuft serverseitig weiter, auch wenn das Fortschritts-Modal
+// geschlossen wird; reopenJobId lässt diese Funktion an einen bereits
+// laufenden (oder gerade fertiggewordenen) Job wieder andocken, statt einen
+// neuen zu starten — siehe openStackModal()'s _activeStackDeployJobs-Check.
+function runStackDeployMissing(stackId, missing, paths, reopenJobId) {
   const modal    = document.getElementById('modal-stack-progress');
   const bar      = document.getElementById('stkp-bar');
   const status   = document.getElementById('stkp-status');
@@ -5078,83 +5097,105 @@ function runStackDeployMissing(stackId, missing, paths) {
 
   async function finish() {
     finished = true;
+    _activeStackDeployJobs.delete(stackId);
     try {
       _stacksData = await api('GET', '/api/stacks');
       renderStackGroups();
     } catch (_) {}
   }
 
-  const url = `/api/stacks/${encodeURIComponent(stackId)}/deploy-missing/stream?paths=${encodeURIComponent(JSON.stringify(paths))}`;
-  const es = new EventSource(url);
+  function attach(jobId) {
+    _activeStackDeployJobs.set(stackId, { jobId, missing });
+    const es = new EventSource(`/api/stacks/deploy-missing/stream/${encodeURIComponent(jobId)}`);
 
-  es.onmessage = ({ data }) => {
-    const msg = JSON.parse(data);
-    const row = msg.key ? rowsByKey.get(msg.key) : null;
+    es.onmessage = ({ data }) => {
+      const msg = JSON.parse(data);
+      const row = msg.key ? rowsByKey.get(msg.key) : null;
 
-    if (msg.type === 'service-start') {
-      currentLayers = {};
-      if (row) row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot active';
-      status.textContent = t('stack.installingService', { name: msg.name, index: msg.index, total: msg.total });
-      setOverallProgress(msg.index - 1, 0);
-    } else if (msg.type === 'pull-progress') {
-      if (typeof msg.percent === 'number' && msg.layer) {
-        currentLayers[msg.layer] = msg.percent;
-        const values = Object.values(currentLayers);
-        const avg = values.reduce((a, b) => a + b, 0) / values.length;
-        if (row) row.querySelector('.stkp-svc-pct').textContent = Math.round(avg) + '%';
-        const idx = missing.findIndex(s => s.key === msg.key);
-        if (idx !== -1) setOverallProgress(idx, avg / 100);
-      }
-    } else if (msg.type === 'service-done') {
-      if (row) {
-        row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot done';
-        row.querySelector('.stkp-svc-pct').textContent = '✓';
-      }
-      setOverallProgress(msg.done + msg.failed, 0);
-    } else if (msg.type === 'service-error') {
-      if (row) {
-        row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot error';
-        row.querySelector('.stkp-svc-pct').textContent = '✕';
-        row.title = msg.message;
-      }
-      toast(`${msg.name}: ${msg.message}`, 'error');
-      setOverallProgress(msg.done + msg.failed, 0);
-    } else if (msg.type === 'done') {
-      es.close();
-      bar.style.width = '100%';
-      if (msg.failed) {
+      if (msg.type === 'service-start') {
+        currentLayers = {};
+        if (row) row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot active';
+        status.textContent = t('stack.installingService', { name: msg.name, index: msg.index, total: msg.total });
+        setOverallProgress(msg.index - 1, 0);
+      } else if (msg.type === 'pull-progress') {
+        if (typeof msg.percent === 'number' && msg.layer) {
+          currentLayers[msg.layer] = msg.percent;
+          const values = Object.values(currentLayers);
+          const avg = values.reduce((a, b) => a + b, 0) / values.length;
+          if (row) row.querySelector('.stkp-svc-pct').textContent = Math.round(avg) + '%';
+          const idx = missing.findIndex(s => s.key === msg.key);
+          if (idx !== -1) setOverallProgress(idx, avg / 100);
+        }
+      } else if (msg.type === 'service-done') {
+        if (row) {
+          row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot done';
+          row.querySelector('.stkp-svc-pct').textContent = '✓';
+        }
+        setOverallProgress(msg.done + msg.failed, 0);
+      } else if (msg.type === 'service-error') {
+        if (row) {
+          row.querySelector('.stkp-svc-dot').className = 'stkp-svc-dot error';
+          row.querySelector('.stkp-svc-pct').textContent = '✕';
+          row.title = msg.message;
+        }
+        toast(`${msg.name}: ${msg.message}`, 'error');
+        setOverallProgress(msg.done + msg.failed, 0);
+      } else if (msg.type === 'done') {
+        es.close();
+        bar.style.width = '100%';
+        if (msg.failed) {
+          icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
+          bar.style.background = 'var(--danger)';
+          status.textContent = t('stack.installSummaryFailed', { done: msg.done, total: msg.total, failed: msg.failed });
+        } else {
+          icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--ok)">✓</span>';
+          status.textContent = t('stack.installSummaryOk', { done: msg.done, total: msg.total });
+        }
+        finish();
+      } else if (msg.type === 'error') {
+        es.close();
         icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
         bar.style.background = 'var(--danger)';
-        status.textContent = t('stack.installSummaryFailed', { done: msg.done, total: msg.total, failed: msg.failed });
-      } else {
-        icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--ok)">✓</span>';
-        status.textContent = t('stack.installSummaryOk', { done: msg.done, total: msg.total });
+        status.textContent = t('stack.installError', { message: msg.message });
+        toast(msg.message, 'error');
+        finish();
       }
-      finish();
-    } else if (msg.type === 'error') {
+    };
+
+    es.onerror = () => {
       es.close();
+      if (finished) return;
       icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
       bar.style.background = 'var(--danger)';
-      status.textContent = `Fehler: ${msg.message}`;
-      toast(msg.message, 'error');
+      status.textContent = t('stack.installConnectionLost');
       finish();
-    }
-  };
+    };
 
-  es.onerror = () => {
-    es.close();
-    if (finished) return;
-    icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
-    bar.style.background = 'var(--danger)';
-    status.textContent = 'Fehler: Verbindung unterbrochen';
-    finish();
-  };
+    closeBtn.onclick = () => {
+      // Nur den Client-seitigen Stream trennen — der Job läuft serverseitig
+      // weiter. openStackModal() dockt beim nächsten Öffnen dieses Stacks
+      // wieder an (siehe _activeStackDeployJobs), statt einen veralteten
+      // "fehlend"-Status zu zeigen.
+      es.close();
+      modal.style.display = 'none';
+      if (_stackModalId === stackId) openStackModal(stackId);
+    };
+  }
 
-  closeBtn.onclick = () => {
-    es.close();
-    modal.style.display = 'none';
-    if (_stackModalId === stackId) openStackModal(stackId);
-  };
+  if (reopenJobId) {
+    attach(reopenJobId);
+    return;
+  }
+
+  api('POST', `/api/stacks/${encodeURIComponent(stackId)}/deploy-missing`, { paths })
+    .then(({ jobId }) => attach(jobId))
+    .catch((e) => {
+      finished = true;
+      icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--danger)">✕</span>';
+      bar.style.background = 'var(--danger)';
+      status.textContent = t('stack.installError', { message: e.message });
+      toast(e.message, 'error');
+    });
 }
 
 // ── Custom Stack Import ──────────────────────────────────────────────────────

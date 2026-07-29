@@ -4093,60 +4093,121 @@ app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyn
   res.json({ ok: true, id });
 }));
 
-// SSE-Stream: installiert alle fehlenden (nicht-optionalen) Services eines Stacks
-// nacheinander und meldet echten Docker-Pull-Fortschritt + Schritt-Status live.
-app.get('/api/stacks/:presetId/deploy-missing/stream', requireAdmin, (req, res) => {
+// Installiert alle fehlenden (nicht-optionalen) Services eines Stacks nacheinander
+// als Hintergrund-Job und meldet echten Docker-Pull-Fortschritt + Schritt-Status
+// über SSE. Job-basiert (statt direkt an die Response gebunden), damit die Aktion
+// per POST mit Body ausgelöst wird (nicht per GET mit Query-Param — ein GET wäre
+// per simplem Link/Redirect CSRF-auslösbar, siehe SameSite=Lax) und der Client
+// den Fortschritt nach einem Reload/erneuten Öffnen des Modals wieder anhängen
+// kann. Orientiert sich am _sysUpdateJobs-Muster oben.
+const _stackDeployJobs = new Map();
+let _stackDeployJobSeq = 1;
+
+function _emitStackDeployEvent(job, type, data = {}) {
+  const evt = { type, ...data };
+  job.events.push(evt);
+  for (const res of job.listeners) {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+  }
+}
+
+function _finishStackDeployJob(job) {
+  job.done = true;
+  for (const res of job.listeners) {
+    if (!res.writableEnded) res.end();
+  }
+  job.listeners.clear();
+}
+
+function _runStackDeployJob(job, preset, pathVars) {
+  (async () => {
+    const rawContainers = await docker.listContainers({ all: true }).catch(() => []);
+    const enriched = _enrichPreset(preset, rawContainers);
+    const missing = enriched.services.filter(s => s.status === 'missing' && !s.optional);
+
+    if (!missing.length) {
+      _emitStackDeployEvent(job, 'done', { done: 0, failed: 0, total: 0 });
+      job.status = 'done';
+      return;
+    }
+
+    _emitStackDeployEvent(job, 'start', { total: missing.length });
+
+    let done = 0, failed = 0, index = 0;
+    for (const svcInfo of missing) {
+      const service = preset.services.find(s => s.key === svcInfo.key);
+      index++;
+      _emitStackDeployEvent(job, 'service-start', { key: service.key, name: service.name, index, total: missing.length });
+      try {
+        await deployStackService(preset, service, pathVars, (evt) => {
+          if (evt.progressDetail && evt.progressDetail.total) {
+            const percent = Math.round((evt.progressDetail.current / evt.progressDetail.total) * 100);
+            _emitStackDeployEvent(job, 'pull-progress', { key: service.key, layer: evt.id, status: evt.status, percent });
+          } else if (evt.status) {
+            _emitStackDeployEvent(job, 'pull-progress', { key: service.key, layer: evt.id, status: evt.status });
+          }
+        });
+        done++;
+        _emitStackDeployEvent(job, 'service-done', { key: service.key, name: service.name, done, failed, total: missing.length });
+      } catch (e) {
+        failed++;
+        _emitStackDeployEvent(job, 'service-error', { key: service.key, name: service.name, message: e.message, done, failed, total: missing.length });
+      }
+    }
+
+    job.status = failed ? 'error' : 'done';
+    _emitStackDeployEvent(job, 'done', { done, failed, total: missing.length });
+  })()
+    .catch(e => {
+      job.status = 'error';
+      _emitStackDeployEvent(job, 'error', { message: e.message });
+    })
+    .finally(() => _finishStackDeployJob(job));
+}
+
+app.post('/api/stacks/:presetId/deploy-missing', requireAdmin, (req, res) => {
   const customStacks = runtimeConfig.customStacks || [];
   const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.presetId);
   if (!preset) return res.status(404).json({ error: 'Stack not found' });
 
   let pathVars = {};
-  try { pathVars = req.query.paths ? JSON.parse(req.query.paths) : {}; } catch (_) { pathVars = {}; }
+  if (req.body && req.body.paths !== undefined) {
+    const p = req.body.paths;
+    if (typeof p !== 'object' || p === null || Array.isArray(p)) {
+      return res.status(400).json({ error: 'paths muss ein Objekt sein' });
+    }
+    pathVars = p;
+  }
+
+  const running = [..._stackDeployJobs.values()].find(j => j.presetId === preset.id && !j.done);
+  if (running) return res.json({ jobId: running.id });
+
+  const jobId = String(_stackDeployJobSeq++);
+  const job = { id: jobId, presetId: preset.id, status: 'running', events: [], done: false, listeners: new Set() };
+  _stackDeployJobs.set(jobId, job);
+  if (_stackDeployJobs.size > 20) _stackDeployJobs.delete([..._stackDeployJobs.keys()][0]);
+  _runStackDeployJob(job, preset, pathVars);
+  res.json({ jobId });
+});
+
+app.get('/api/stacks/deploy-missing/stream/:jobId', requireAdmin, (req, res) => {
+  const job = _stackDeployJobs.get(req.params.jobId);
+  if (!job) return res.status(404).json({ error: 'Job nicht gefunden' });
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders();
 
-  const emit = (type, data = {}) => {
-    if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type, ...data })}\n\n`);
-  };
+  // Bereits aufgelaufene Events nachliefern (Client kann sich nach Reload /
+  // erneutem Öffnen des Modals wieder an einen laufenden Job anhängen), dann
+  // bei einem noch laufenden Job live weiterstreamen.
+  for (const evt of job.events) res.write(`data: ${JSON.stringify(evt)}\n\n`);
 
-  (async () => {
-    const rawContainers = await docker.listContainers({ all: true }).catch(() => []);
-    const enriched = _enrichPreset(preset, rawContainers);
-    const missing = enriched.services.filter(s => s.status === 'missing' && !s.optional);
+  if (job.done) { res.end(); return; }
 
-    if (!missing.length) return emit('done', { done: 0, failed: 0, total: 0 });
-
-    emit('start', { total: missing.length });
-
-    let done = 0, failed = 0, index = 0;
-    for (const svcInfo of missing) {
-      const service = preset.services.find(s => s.key === svcInfo.key);
-      index++;
-      emit('service-start', { key: service.key, name: service.name, index, total: missing.length });
-      try {
-        await deployStackService(preset, service, pathVars, (evt) => {
-          if (evt.progressDetail && evt.progressDetail.total) {
-            const percent = Math.round((evt.progressDetail.current / evt.progressDetail.total) * 100);
-            emit('pull-progress', { key: service.key, layer: evt.id, status: evt.status, percent });
-          } else if (evt.status) {
-            emit('pull-progress', { key: service.key, layer: evt.id, status: evt.status });
-          }
-        });
-        done++;
-        emit('service-done', { key: service.key, name: service.name, done, failed, total: missing.length });
-      } catch (e) {
-        failed++;
-        emit('service-error', { key: service.key, name: service.name, message: e.message, done, failed, total: missing.length });
-      }
-    }
-
-    emit('done', { done, failed, total: missing.length });
-  })()
-    .catch(e => emit('error', { message: e.message }))
-    .finally(() => { if (!res.writableEnded) res.end(); });
+  job.listeners.add(res);
+  req.on('close', () => job.listeners.delete(res));
 });
 
 // ── Stack Export ─────────────────────────────────────────────────────────────
