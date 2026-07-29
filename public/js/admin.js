@@ -5173,12 +5173,14 @@ function runStackDeployMissing(stackId, missing, paths, reopenJobId) {
 
     closeBtn.onclick = () => {
       // Nur den Client-seitigen Stream trennen — der Job läuft serverseitig
-      // weiter. openStackModal() dockt beim nächsten Öffnen dieses Stacks
-      // wieder an (siehe _activeStackDeployJobs), statt einen veralteten
-      // "fehlend"-Status zu zeigen.
+      // weiter. Absichtlich KEIN openStackModal() hier: solange der Job noch
+      // läuft, würde dessen _activeStackDeployJobs-Reattach sofort wieder
+      // dieses Progress-Modal öffnen und den Close-Button funktionslos
+      // machen. Der Nutzer sieht beim nächsten Klick auf den Stack (Karte)
+      // entweder den laufenden Fortschritt (Reattach) oder den fertigen
+      // Zustand — beides korrekt, ohne die Sofort-Wiederöffnen-Schleife.
       es.close();
       modal.style.display = 'none';
-      if (_stackModalId === stackId) openStackModal(stackId);
     };
   }
 
