@@ -1449,6 +1449,39 @@ function getDiskInfo() {
   });
 }
 
+// Perf: getDiskInfo() forkt bei jedem Aufruf `df` (Subprocess-Exec) — für den
+// 2-Sekunden-Monitor-Poll reicht ein kurzlebiger Cache, Disk-Belegung ändert
+// sich nicht im Sekundentakt.
+let _diskInfoCache = { data: [], ts: 0 };
+const DISK_INFO_CACHE_MS = 12000;
+async function getDiskInfoCached() {
+  const now = Date.now();
+  if (now - _diskInfoCache.ts < DISK_INFO_CACHE_MS) return _diskInfoCache.data;
+  const data = await getDiskInfo();
+  _diskInfoCache = { data, ts: now };
+  return data;
+}
+
+// Perf: docker.info() ist einer der teuersten Docker-Engine-Calls (kompletter
+// Daemon-Zustand). Für /api/monitor wird nur ServerVersion gebraucht, der sich
+// zur Laufzeit praktisch nie ändert — einmalig cachen, stündlich im Hintergrund
+// auffrischen statt bei jedem 2s-Tick neu abzufragen.
+let _dockerVersionCache = null;
+async function getDockerVersionCached() {
+  if (_dockerVersionCache === null) {
+    try {
+      const info = await docker.info();
+      _dockerVersionCache = info.ServerVersion || '';
+    } catch (_) {
+      _dockerVersionCache = '';
+    }
+  }
+  return _dockerVersionCache;
+}
+setInterval(() => {
+  docker.info().then((info) => { _dockerVersionCache = info.ServerVersion || ''; }).catch(() => {});
+}, 60 * 60 * 1000);
+
 // Netzwerk-Durchsatz via /proc/net/dev (Delta zwischen Abfragen)
 function getNetworkRate() {
   try {
@@ -1786,11 +1819,11 @@ app.get(
   '/api/monitor',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const [disks, allContainers] = await Promise.all([
-      getDiskInfo(),
+    const [disks, allContainers, dockerVersion] = await Promise.all([
+      getDiskInfoCached(),
       docker.listContainers({ all: true }).catch(() => []),
+      getDockerVersionCached(),
     ]);
-    const dockerInfo = await docker.info().catch(() => ({}));
     // Interne Hearth-Container aus der Zählung ausschließen
     const userContainers = allContainers.filter(
       (c) => String((c.Labels || {})['hearth.self']).toLowerCase() !== 'true'
@@ -1808,7 +1841,7 @@ app.get(
         loadavg: os.loadavg(),
         containers: userContainers.length,
         running: userContainers.filter((c) => c.State === 'running').length,
-        dockerVersion: dockerInfo.ServerVersion || null,
+        dockerVersion: dockerVersion || null,
         platform: os.platform(),
       },
       ts: Date.now(),

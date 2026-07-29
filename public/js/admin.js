@@ -4767,9 +4767,23 @@ function applyRefreshInterval(seconds) {
 }
 api('GET', '/api/settings').then((s) => applyRefreshInterval(s.refreshInterval ?? 15)).catch(() => {});
 
-// Monitoring: immer alle 2s aktualisieren (für Echtzeitgraphen)
-updateMonitor();
-setInterval(updateMonitor, 2000);
+// Monitoring: alle 2s aktualisieren (für Echtzeitgraphen), aber pausieren
+// wenn der Tab im Hintergrund ist – erspart unnötige Docker-Calls/Requests.
+let monitorTimer = null;
+function startMonitorTimer() {
+  if (monitorTimer) return;
+  updateMonitor();
+  monitorTimer = setInterval(updateMonitor, 2000);
+}
+function stopMonitorTimer() {
+  clearInterval(monitorTimer);
+  monitorTimer = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopMonitorTimer();
+  else startMonitorTimer();
+});
+startMonitorTimer();
 
 // ── App Store ─────────────────────────────────────────────────────────────────
 
