@@ -3074,6 +3074,16 @@ function parsePort(value) {
   return (p >= 1 && p <= 65535) ? p : undefined;
 }
 
+// Klemmt Stunde/Minute einer Zeit-Konfiguration (Auto-Update-Zeitpläne) auf
+// gültige Bereiche. Genutzt von /api/settings (autoUpdate + containerAutoUpdates)
+// und scheduleNightlyUpdate().
+function clampHourMinute({ hour, minute } = {}) {
+  return {
+    hour:   Math.max(0, Math.min(23, parseInt(hour, 10)   || 0)),
+    minute: Math.max(0, Math.min(59, parseInt(minute, 10) || 0)),
+  };
+}
+
 app.get('/api/settings', requireAuth, (req, res) => {
   const sysHostname = _readHostHostname();
   const isAdmin = req.session?.role === 'admin';
@@ -3134,11 +3144,7 @@ app.post(
     if (refreshInterval !== undefined) updates.refreshInterval = Number(refreshInterval) || 0;
 
     if (autoUpdate && typeof autoUpdate === 'object') {
-      updates.autoUpdate = {
-        enabled: autoUpdate.enabled !== false,
-        hour:    Math.max(0, Math.min(23, parseInt(autoUpdate.hour)   || 0)),
-        minute:  Math.max(0, Math.min(59, parseInt(autoUpdate.minute) || 0)),
-      };
+      updates.autoUpdate = { enabled: autoUpdate.enabled !== false, ...clampHourMinute(autoUpdate) };
     }
     if (updateBranch && typeof updateBranch === 'string') {
       updates.updateBranch = updateBranch.trim().replace(/[^a-zA-Z0-9/_.-]/g, '') || 'main';
@@ -3173,11 +3179,7 @@ app.post(
       const cleaned = {};
       for (const [name, cfg] of Object.entries(containerAutoUpdates)) {
         if (typeof name === 'string' && name.length < 256 && cfg && typeof cfg === 'object') {
-          cleaned[name] = {
-            enabled: !!cfg.enabled,
-            hour:    Math.max(0, Math.min(23, parseInt(cfg.hour)   || 0)),
-            minute:  Math.max(0, Math.min(59, parseInt(cfg.minute) || 0)),
-          };
+          cleaned[name] = { enabled: !!cfg.enabled, ...clampHourMinute(cfg) };
         }
       }
       updates.containerAutoUpdates = cleaned;
@@ -5503,8 +5505,7 @@ function scheduleNightlyUpdate() {
   const cfg = runtimeConfig.autoUpdate ?? { enabled: true, hour: 0, minute: 0 };
   if (!cfg.enabled) { console.log('[UPDATE] Auto-update disabled.'); return; }
 
-  const hour   = Math.max(0, Math.min(23, cfg.hour   ?? 0));
-  const minute = Math.max(0, Math.min(59, cfg.minute ?? 0));
+  const { hour, minute } = clampHourMinute(cfg);
   const now    = new Date();
   let   next   = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0);
   if (next <= now) next.setDate(next.getDate() + 1);
