@@ -1396,36 +1396,10 @@
         /* Container-Zeilen: Hover-Buttons immer sichtbar */
         .row-open-btn { opacity: 1; }
 
-        /* Dateimanager: Sidebar horizontal oben als Scroller */
+        /* Dateimanager: Sidebar durch natives Volume-Dropdown ersetzt */
         .fm-layout { flex-direction: column; height: auto; min-height: auto; }
-        .fm-sidebar {
-          width: 100%;
-          border-right: none;
-          border-bottom: 1px solid var(--border);
-          display: flex;
-          flex-direction: row;
-          overflow-x: auto;
-          padding: 8px 8px;
-          gap: 4px;
-          scrollbar-width: none;
-        }
-        .fm-sidebar::-webkit-scrollbar { display: none; }
-        .fm-sidebar-section { display: contents; }
-        .fm-sidebar-label { display: none; }
-        .fm-vol-item {
-          flex-direction: column;
-          align-items: center;
-          gap: 4px;
-          padding: 8px 12px;
-          border-left: none;
-          border-bottom: 2px solid transparent;
-          white-space: nowrap;
-          border-radius: var(--radius-sm);
-          min-width: 80px;
-        }
-        .fm-vol-item.active { border-bottom-color: var(--accent); border-left-color: transparent; }
-        .fm-vol-info { text-align: center; }
-        .fm-vol-bar, .fm-vol-usage { display: none; }
+        .fm-sidebar { display: none; }
+        .fm-vol-select { display: block; margin: 10px 10px 0; width: calc(100% - 20px); }
         .fm-main { min-height: 50vh; }
 
         /* 4-Spalten-Grid auf 2 Spalten reduzieren (Port/Vol/Env-Builder im Modal) */
@@ -1806,6 +1780,7 @@
               <button class="btn primary sm" id="fm-upload-btn" data-i18n="files.upload">&#8679; Hochladen</button>
             </div>
             <div class="fm-layout">
+              <select class="input fm-vol-select" id="fm-vol-select"></select>
               <aside class="fm-sidebar">
                 <div class="fm-sidebar-section">
                   <div class="fm-sidebar-label" data-i18n="files.volumes">Volumes</div>

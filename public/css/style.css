@@ -455,6 +455,9 @@ textarea.input {
   background: var(--bg-soft);
 }
 
+/* Mobile volume picker — hidden on desktop, shown instead of .fm-sidebar below 768px */
+.fm-vol-select { display: none; }
+
 .fm-sidebar-section {
   margin-bottom: 8px;
 }

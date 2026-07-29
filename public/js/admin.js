@@ -840,14 +840,21 @@ function updateSidebarActive() {
     const vp = item.dataset.volPath;
     item.classList.toggle('active', vp && (currentPath === vp || currentPath.startsWith(vp + '/')));
   });
+  const select = document.getElementById('fm-vol-select');
+  if (select) {
+    const match = [...select.options].find((o) => o.value && (currentPath === o.value || currentPath.startsWith(o.value + '/')));
+    if (match) select.value = match.value;
+  }
 }
 
 async function loadVolumes() {
-  const box = document.getElementById('fm-volumes');
+  const box    = document.getElementById('fm-volumes');
+  const select = document.getElementById('fm-vol-select');
   try {
     const data = await api('GET', '/api/files/volumes');
     if (!data.volumes || !data.volumes.length) {
       box.innerHTML = '';
+      if (select) select.innerHTML = '';
       return;
     }
     box.innerHTML = data.volumes.map((v) => {
@@ -866,8 +873,17 @@ async function loadVolumes() {
         </div>
       </div>`;
     }).join('');
+    // Mobile volume picker — same data, plain <option>s (with usage where known)
+    if (select) {
+      select.innerHTML = data.volumes.map((v) => {
+        const usedStr = v.total > 0 ? ` (${fmtBytes(v.used)} / ${fmtBytes(v.total)})` : '';
+        const isActive = currentPath === v.path || currentPath.startsWith(v.path + '/');
+        return `<option value="${esc(v.path)}"${isActive ? ' selected' : ''}>${esc(v.name)}${usedStr}</option>`;
+      }).join('');
+    }
   } catch (_) {
     document.getElementById('fm-volumes').innerHTML = '';
+    if (select) select.innerHTML = '';
   }
 }
 
@@ -875,6 +891,10 @@ document.getElementById('fm-volumes').addEventListener('click', (e) => {
   const item = e.target.closest('[data-vol-path]');
   if (!item) return;
   navigate(item.dataset.volPath);
+});
+
+document.getElementById('fm-vol-select')?.addEventListener('change', (e) => {
+  if (e.target.value) navigate(e.target.value);
 });
 
 function getFileIconClass(name, isDir) {
