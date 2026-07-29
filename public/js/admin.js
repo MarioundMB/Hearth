@@ -1698,6 +1698,11 @@ async function loadUserList() {
   try {
     const users = await api('GET', '/api/users');
     const me    = (await api('GET', '/api/me')).user;
+    const badge = document.getElementById('sec-users-badge');
+    if (badge) {
+      badge.textContent = users.length;
+      badge.className   = `cf-settings-status ${users.length ? 'configured' : 'unconfigured'}`;
+    }
     const list  = document.getElementById('sec-user-list');
     list.innerHTML = users.map(u => `
       <div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)">
@@ -1843,6 +1848,12 @@ async function loadTotpStatus() {
     badge.style.cssText = enabled
       ? 'font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;background:rgba(52,199,89,.15);color:#34c759;border:1px solid rgba(52,199,89,.3)'
       : 'font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;background:var(--panel-2);color:var(--text-faint);border:1px solid var(--border)';
+    // Mirror the same status onto the collapsed accordion header badge
+    const summaryBadge = document.getElementById('sec-2fa-summary-badge');
+    if (summaryBadge) {
+      summaryBadge.textContent = enabled ? 'Aktiviert' : 'Deaktiviert';
+      summaryBadge.className   = `cf-settings-status ${enabled ? 'configured' : 'unconfigured'}`;
+    }
     actions.innerHTML = enabled
       ? `<button class="btn sm ghost" id="totp-disable-open-btn" style="color:var(--danger,#e74c3c);border-color:var(--danger,#e74c3c)">2FA deaktivieren</button>`
       : `<button class="btn sm ghost" id="totp-setup-open-btn">2FA einrichten</button>`;
@@ -1959,6 +1970,13 @@ document.getElementById('passkey-goto-https-btn').addEventListener('click', () =
 });
 
 // ── Passkeys ────────────────────────────────────────────────────────────────
+function _secSetPasskeysBadge(count) {
+  const badge = document.getElementById('sec-passkeys-badge');
+  if (!badge) return;
+  badge.textContent = count;
+  badge.className   = `cf-settings-status ${count ? 'configured' : 'unconfigured'}`;
+}
+
 async function loadPasskeys() {
   const isSecure = window.isSecureContext && window.PublicKeyCredential;
   const hint = document.getElementById('passkey-unavail-hint');
@@ -1967,12 +1985,14 @@ async function loadPasskeys() {
     hint.style.display = 'flex';
     addArea.style.display = 'none';
     document.getElementById('passkey-list').innerHTML = '';
+    _secSetPasskeysBadge(0);
     return;
   }
   hint.style.display = 'none';
   addArea.style.display = '';
   try {
     const keys = await api('GET', '/api/passkeys');
+    _secSetPasskeysBadge(keys.length);
     const list = document.getElementById('passkey-list');
     if (!keys.length) {
       list.innerHTML = '<div style="font-size:12px;color:var(--text-faint)">Noch keine Passkeys registriert.</div>';
