@@ -1539,6 +1539,49 @@ async function resolvePortConflicts(ports) {
 }
 
 // ---------------------------------------------------------------------------
+// Container-Spec-Aufbau — von POST/PUT /api/containers UND deployStackService
+// gemeinsam genutzt, damit Port/Volume/Env-Handling nicht mehr auseinanderdriftet.
+// `resolvePath` ist optional: nur der Stack-Deploy braucht ihn, um {platzhalter}
+// in Volume-Pfaden gegen preset.paths aufzulösen — die Container-Routen bekommen
+// bereits konkrete, vom User eingegebene Pfade und lassen ihn weg.
+// ---------------------------------------------------------------------------
+function buildContainerSpec({ ports, volumes, env, labels, resolvePath } = {}) {
+  const resolve = resolvePath || ((p) => p);
+
+  const portBindings = {}, exposedPorts = {};
+  (ports || []).forEach((p) => {
+    if (!p.container) return;
+    const proto = (p.proto || 'tcp').toLowerCase();
+    const key = `${p.container}/${proto}`;
+    exposedPorts[key] = {};
+    portBindings[key] = [{ HostPort: String(p.host || '') }];
+  });
+
+  const binds = (volumes || [])
+    .filter((v) => v.host && v.container)
+    .map((v) => {
+      // `extra` (Stack-Presets, z.B. ":ro") hat Vorrang vor dem `ro`-Flag
+      // (Container-Routen), damit beide Eingabeformen korrekt bedient werden.
+      const suffix = v.extra !== undefined ? (v.extra || '') : (v.ro ? ':ro' : '');
+      return `${resolve(v.host)}:${v.container}${suffix}`;
+    });
+
+  const envArr = (env || [])
+    .filter((e) => e.key)
+    .map((e) => `${e.key}=${e.value ?? ''}`);
+
+  let labelsObj;
+  if (Array.isArray(labels)) {
+    labelsObj = {};
+    labels.forEach((l) => { if (l.key) labelsObj[l.key] = String(l.value ?? ''); });
+  } else {
+    labelsObj = labels || {};
+  }
+
+  return { portBindings, exposedPorts, binds, env: envArr, labels: labelsObj };
+}
+
+// ---------------------------------------------------------------------------
 // Docker Registry Manifest API — holt ExposedPorts, Volumes, Env ohne Pull
 // ---------------------------------------------------------------------------
 async function getRegistryImageConfig(ns, name, tag = 'latest') {
@@ -4038,18 +4081,12 @@ function deployStackService(preset, service, pathVars, onPullProgress) {
         async (pullErr) => {
           if (pullErr) return reject(pullErr);
           try {
-            const portBindings = {}, exposedPorts = {};
-            (service.ports || []).forEach(p => {
-              const key = `${p.container}/tcp`;
-              exposedPorts[key] = {};
-              portBindings[key] = [{ HostPort: String(p.host || '') }];
+            const { portBindings, exposedPorts, binds, env: envArr } = buildContainerSpec({
+              ports: service.ports,
+              volumes: service.volumes,
+              env: service.env,
+              resolvePath,
             });
-
-            const binds = (service.volumes || [])
-              .filter(v => v.host && v.container)
-              .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
-
-            const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
 
             const labels = {
               'hearth.stack':         preset.id,
@@ -5597,23 +5634,12 @@ app.put(
 
     // Port-Bindings aufbauen (mit automatischer Konflikt-Auflösung)
     const resolvedPorts = await resolvePortConflicts(b.ports);
-    const portBindings = {}, exposedPorts = {};
-    resolvedPorts.forEach((p) => {
-      if (!p.container) return;
-      const proto = (p.proto || 'tcp').toLowerCase();
-      const key = `${p.container}/${proto}`;
-      exposedPorts[key] = {};
-      portBindings[key] = [{ HostPort: String(p.host || '') }];
+    const { portBindings, exposedPorts, binds, env, labels } = buildContainerSpec({
+      ports: resolvedPorts,
+      volumes: b.volumes,
+      env: b.env,
+      labels: b.labels,
     });
-
-    const binds = (b.volumes || [])
-      .filter((v) => v.host && v.container)
-      .map((v) => `${v.host}:${v.container}${v.ro ? ':ro' : ''}`);
-
-    const env = (b.env || []).filter((e) => e.key).map((e) => `${e.key}=${e.value ?? ''}`);
-
-    const labels = {};
-    (b.labels || []).forEach((l) => { if (l.key) labels[l.key] = String(l.value ?? ''); });
 
     const createOpts = {
       Image: b.image,
@@ -5687,27 +5713,11 @@ app.post(
 
     // Port-Bindings aufbauen (mit automatischer Konflikt-Auflösung)
     const resolvedPorts = await resolvePortConflicts(b.ports);
-    const portBindings = {};
-    const exposedPorts = {};
-    resolvedPorts.forEach((p) => {
-      if (!p.container) return;
-      const proto = (p.proto || 'tcp').toLowerCase();
-      const key = `${p.container}/${proto}`;
-      exposedPorts[key] = {};
-      portBindings[key] = [{ HostPort: String(p.host || '') }];
-    });
-
-    const binds = (b.volumes || [])
-      .filter((v) => v.host && v.container)
-      .map((v) => `${v.host}:${v.container}${v.ro ? ':ro' : ''}`);
-
-    const env = (b.env || [])
-      .filter((e) => e.key)
-      .map((e) => `${e.key}=${e.value ?? ''}`);
-
-    const labels = {};
-    (b.labels || []).forEach((l) => {
-      if (l.key) labels[l.key] = String(l.value ?? '');
+    const { portBindings, exposedPorts, binds, env, labels } = buildContainerSpec({
+      ports: resolvedPorts,
+      volumes: b.volumes,
+      env: b.env,
+      labels: b.labels,
     });
 
     const createOpts = {
