@@ -3067,6 +3067,13 @@ function _readHostHostname() {
   return os.hostname();
 }
 
+// Parst einen Port-Wert aus /api/settings; gibt undefined zurück statt eines
+// ungültigen Werts, wenn außerhalb 1–65535 oder nicht parsbar.
+function parsePort(value) {
+  const p = parseInt(value, 10);
+  return (p >= 1 && p <= 65535) ? p : undefined;
+}
+
 app.get('/api/settings', requireAuth, (req, res) => {
   const sysHostname = _readHostHostname();
   const isAdmin = req.session?.role === 'admin';
@@ -3136,21 +3143,15 @@ app.post(
     if (updateBranch && typeof updateBranch === 'string') {
       updates.updateBranch = updateBranch.trim().replace(/[^a-zA-Z0-9/_.-]/g, '') || 'main';
     }
-    if (configPort !== undefined) {
-      const p = parseInt(configPort, 10);
-      if (p >= 1 && p <= 65535) updates.configPort = p;
-    }
-    if (configGuestPort !== undefined) {
-      const p = parseInt(configGuestPort, 10);
-      if (p >= 1 && p <= 65535) updates.configGuestPort = p;
-    }
-    if (configHttpPort !== undefined) {
-      const p = parseInt(configHttpPort, 10);
-      if (p >= 1 && p <= 65535) updates.configHttpPort = p;
-    }
-    if (configProxyPort !== undefined) {
-      const p = parseInt(configProxyPort, 10);
-      if (p >= 1 && p <= 65535) updates.configProxyPort = p;
+    for (const [field, raw] of [
+      ['configPort', configPort],
+      ['configGuestPort', configGuestPort],
+      ['configHttpPort', configHttpPort],
+      ['configProxyPort', configProxyPort],
+    ]) {
+      if (raw === undefined) continue;
+      const p = parsePort(raw);
+      if (p !== undefined) updates[field] = p;
     }
     // Only ever toggles between the two paths docker-compose.yml actually
     // mounts (/mnt/data is always available; /host requires the `- /:/host`
