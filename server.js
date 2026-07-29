@@ -1573,6 +1573,49 @@ async function resolvePortConflicts(ports) {
 }
 
 // ---------------------------------------------------------------------------
+// Container-Spec-Aufbau — von POST/PUT /api/containers UND deployStackService
+// gemeinsam genutzt, damit Port/Volume/Env-Handling nicht mehr auseinanderdriftet.
+// `resolvePath` ist optional: nur der Stack-Deploy braucht ihn, um {platzhalter}
+// in Volume-Pfaden gegen preset.paths aufzulösen — die Container-Routen bekommen
+// bereits konkrete, vom User eingegebene Pfade und lassen ihn weg.
+// ---------------------------------------------------------------------------
+function buildContainerSpec({ ports, volumes, env, labels, resolvePath } = {}) {
+  const resolve = resolvePath || ((p) => p);
+
+  const portBindings = {}, exposedPorts = {};
+  (ports || []).forEach((p) => {
+    if (!p.container) return;
+    const proto = (p.proto || 'tcp').toLowerCase();
+    const key = `${p.container}/${proto}`;
+    exposedPorts[key] = {};
+    portBindings[key] = [{ HostPort: String(p.host || '') }];
+  });
+
+  const binds = (volumes || [])
+    .filter((v) => v.host && v.container)
+    .map((v) => {
+      // `extra` (Stack-Presets, z.B. ":ro") hat Vorrang vor dem `ro`-Flag
+      // (Container-Routen), damit beide Eingabeformen korrekt bedient werden.
+      const suffix = v.extra !== undefined ? (v.extra || '') : (v.ro ? ':ro' : '');
+      return `${resolve(v.host)}:${v.container}${suffix}`;
+    });
+
+  const envArr = (env || [])
+    .filter((e) => e.key)
+    .map((e) => `${e.key}=${e.value ?? ''}`);
+
+  let labelsObj;
+  if (Array.isArray(labels)) {
+    labelsObj = {};
+    labels.forEach((l) => { if (l.key) labelsObj[l.key] = String(l.value ?? ''); });
+  } else {
+    labelsObj = labels || {};
+  }
+
+  return { portBindings, exposedPorts, binds, env: envArr, labels: labelsObj };
+}
+
+// ---------------------------------------------------------------------------
 // Docker Registry Manifest API — holt ExposedPorts, Volumes, Env ohne Pull
 // ---------------------------------------------------------------------------
 async function getRegistryImageConfig(ns, name, tag = 'latest') {
@@ -3101,6 +3144,23 @@ function _readHostHostname() {
   return os.hostname();
 }
 
+// Parst einen Port-Wert aus /api/settings; gibt undefined zurück statt eines
+// ungültigen Werts, wenn außerhalb 1–65535 oder nicht parsbar.
+function parsePort(value) {
+  const p = parseInt(value, 10);
+  return (p >= 1 && p <= 65535) ? p : undefined;
+}
+
+// Klemmt Stunde/Minute einer Zeit-Konfiguration (Auto-Update-Zeitpläne) auf
+// gültige Bereiche. Genutzt von /api/settings (autoUpdate + containerAutoUpdates)
+// und scheduleNightlyUpdate().
+function clampHourMinute({ hour, minute } = {}) {
+  return {
+    hour:   Math.max(0, Math.min(23, parseInt(hour, 10)   || 0)),
+    minute: Math.max(0, Math.min(59, parseInt(minute, 10) || 0)),
+  };
+}
+
 app.get('/api/settings', requireAuth, (req, res) => {
   const sysHostname = _readHostHostname();
   const isAdmin = req.session?.role === 'admin';
@@ -3161,30 +3221,20 @@ app.post(
     if (refreshInterval !== undefined) updates.refreshInterval = Number(refreshInterval) || 0;
 
     if (autoUpdate && typeof autoUpdate === 'object') {
-      updates.autoUpdate = {
-        enabled: autoUpdate.enabled !== false,
-        hour:    Math.max(0, Math.min(23, parseInt(autoUpdate.hour)   || 0)),
-        minute:  Math.max(0, Math.min(59, parseInt(autoUpdate.minute) || 0)),
-      };
+      updates.autoUpdate = { enabled: autoUpdate.enabled !== false, ...clampHourMinute(autoUpdate) };
     }
     if (updateBranch && typeof updateBranch === 'string') {
       updates.updateBranch = updateBranch.trim().replace(/[^a-zA-Z0-9/_.-]/g, '') || 'main';
     }
-    if (configPort !== undefined) {
-      const p = parseInt(configPort, 10);
-      if (p >= 1 && p <= 65535) updates.configPort = p;
-    }
-    if (configGuestPort !== undefined) {
-      const p = parseInt(configGuestPort, 10);
-      if (p >= 1 && p <= 65535) updates.configGuestPort = p;
-    }
-    if (configHttpPort !== undefined) {
-      const p = parseInt(configHttpPort, 10);
-      if (p >= 1 && p <= 65535) updates.configHttpPort = p;
-    }
-    if (configProxyPort !== undefined) {
-      const p = parseInt(configProxyPort, 10);
-      if (p >= 1 && p <= 65535) updates.configProxyPort = p;
+    for (const [field, raw] of [
+      ['configPort', configPort],
+      ['configGuestPort', configGuestPort],
+      ['configHttpPort', configHttpPort],
+      ['configProxyPort', configProxyPort],
+    ]) {
+      if (raw === undefined) continue;
+      const p = parsePort(raw);
+      if (p !== undefined) updates[field] = p;
     }
     // Only ever toggles between the two paths docker-compose.yml actually
     // mounts (/mnt/data is always available; /host requires the `- /:/host`
@@ -3206,11 +3256,7 @@ app.post(
       const cleaned = {};
       for (const [name, cfg] of Object.entries(containerAutoUpdates)) {
         if (typeof name === 'string' && name.length < 256 && cfg && typeof cfg === 'object') {
-          cleaned[name] = {
-            enabled: !!cfg.enabled,
-            hour:    Math.max(0, Math.min(23, parseInt(cfg.hour)   || 0)),
-            minute:  Math.max(0, Math.min(59, parseInt(cfg.minute) || 0)),
-          };
+          cleaned[name] = { enabled: !!cfg.enabled, ...clampHourMinute(cfg) };
         }
       }
       updates.containerAutoUpdates = cleaned;
@@ -3698,11 +3744,11 @@ app.get('/api/me', (req, res) => {
 // ---------------------------------------------------------------------------
 // User management (admin only)
 // ---------------------------------------------------------------------------
-app.get('/api/users', requireAuth, requireAdmin, (req, res) => {
+app.get('/api/users', requireAdmin, (req, res) => {
   res.json((runtimeConfig.users || []).map(u => ({ username: u.username, role: u.role })));
 });
 
-app.post('/api/users', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+app.post('/api/users', requireAdmin, asyncHandler(async (req, res) => {
   const { username, password, role = 'viewer' } = req.body || {};
   if (!username?.trim() || !password) return res.status(400).json({ error: 'username and password required' });
   if (!['admin', 'viewer'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
@@ -3715,7 +3761,7 @@ app.post('/api/users', requireAuth, requireAdmin, asyncHandler(async (req, res) 
   res.json({ ok: true });
 }));
 
-app.delete('/api/users/:username', requireAuth, requireAdmin, (req, res) => {
+app.delete('/api/users/:username', requireAdmin, (req, res) => {
   const { username } = req.params;
   if (username === req.session.user) return res.status(400).json({ error: "Cannot delete your own account" });
   const users = runtimeConfig.users || [];
@@ -4115,18 +4161,12 @@ function deployStackService(preset, service, pathVars, onPullProgress) {
         async (pullErr) => {
           if (pullErr) return reject(pullErr);
           try {
-            const portBindings = {}, exposedPorts = {};
-            (service.ports || []).forEach(p => {
-              const key = `${p.container}/tcp`;
-              exposedPorts[key] = {};
-              portBindings[key] = [{ HostPort: String(p.host || '') }];
+            const { portBindings, exposedPorts, binds, env: envArr } = buildContainerSpec({
+              ports: service.ports,
+              volumes: service.volumes,
+              env: service.env,
+              resolvePath,
             });
-
-            const binds = (service.volumes || [])
-              .filter(v => v.host && v.container)
-              .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
-
-            const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
 
             const labels = {
               'hearth.stack':         preset.id,
@@ -4289,9 +4329,9 @@ app.get('/api/stacks/deploy-missing/stream/:jobId', requireAdmin, (req, res) => 
 
 // ── Stack Export ─────────────────────────────────────────────────────────────
 
-app.get('/api/stacks/:id/export', requireAuth, (req, res) => {
+app.get('/api/stacks/:presetId/export', requireAuth, (req, res) => {
   const customStacks = runtimeConfig.customStacks || [];
-  const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.id);
+  const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.presetId);
   if (!preset) return res.status(404).json({ error: 'Stack not found' });
   const exportable = { ...preset };
   delete exportable._custom;
@@ -5293,11 +5333,109 @@ async function resolveUpdateBranch(branch, emit = () => {}) {
   }
 }
 
+// ── PATH A: Bind-Mount vorhanden — Update in-place direkt im Host-Checkout,
+// den docker-compose.yml über `.:/app/repo` mountet.
+async function updateInPlace(repoHostPath, branch, spawnUpdater, emit) {
+  console.log('[UPDATE] Volume mounted — updating in-place');
+  emit('log', 'Änderungen von GitHub laden…');
+  await gitExec(repoHostPath, ['fetch', '--quiet']).catch(() => {});
+  const remote = await gitExec(repoHostPath, ['rev-parse', '--short', `origin/${branch}`]);
+  const local  = await gitExec(repoHostPath, ['rev-parse', '--short', 'HEAD']);
+  emit('log', `Lokal: ${local} → Remote: ${remote}`);
+  if (local !== remote) {
+    emit('log', 'Code wird aktualisiert…');
+    await gitExec(repoHostPath, ['reset', '--hard', `origin/${branch}`]);
+    await gitExec(repoHostPath, ['clean', '-fd']).catch(() => {});
+  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(_REPO, 'package.json'), 'utf8'));
+  if (pkg.version === VERSION) {
+    emit('upToDate', VERSION);
+    return { upToDate: true, version: VERSION };
+  }
+  emit('log', `v${VERSION} → v${pkg.version}`);
+  _updateCache = { ts: 0, data: null };
+  emit('restarting', pkg.version);
+  spawnUpdater(repoHostPath);
+  return { upToDate: false, version: pkg.version };
+}
+
+// ── PATH B: Kein Bind-Mount — Klont per Named-Volume-Fallback statt direkt im
+// Host-Dateisystem zu arbeiten. Nutzt bewusst ein dediziertes alpine/git-Image
+// statt selfImage — selfImage ist das Image des aktuell laufenden Containers,
+// das (wie in PATH A) ein veraltetes Image aus einem unterbrochenen vorherigen
+// Update sein könnte.
+async function updateViaClone(branch, selfImage, spawnUpdater, emit) {
+  const GITHUB_REPO = 'https://github.com/MarioundMB/Hearth.git';
+  const UPDATE_VOL  = 'hearth-update-src';
+
+  console.log('[UPDATE] No bind-mount — using named-volume fallback');
+  emit('log', 'Kein Volume-Mount — klone Repository…');
+  await pullImage('alpine/git:latest').catch(() => {});
+
+  // Ensure named volume exists
+  await new Promise((resolve, reject) => {
+    const p = _spawn('docker', ['volume', 'create', UPDATE_VOL], { stdio: 'ignore' });
+    p.on('close', code => code === 0 ? resolve() : reject(new Error(`docker volume create fehlgeschlagen (code ${code})`)));
+  });
+
+  // Clean up any leftover clone container from a previous failed run
+  _spawn('docker', ['rm', '-f', 'hearth-git-clone'], { stdio: 'ignore' });
+
+  // Clone into named volume
+  emit('log', `Klone Branch '${branch}' von GitHub…`);
+  const cloneLog = await new Promise((resolve, reject) => {
+    let out = '';
+    const p = _spawn('docker', [
+      'run', '--rm', '--name', 'hearth-git-clone',
+      '--label', 'hearth.hide=true',
+      '--label', 'hearth.ephemeral=true',
+      '-v', `${UPDATE_VOL}:/dst`,
+      '--entrypoint', 'sh',
+      'alpine/git:latest',
+      '-c',
+      `git config --global --add safe.directory /dst 2>/dev/null; rm -rf /dst/* /dst/.[^.]* 2>/dev/null; git clone --depth=1 --branch ${branch} ${GITHUB_REPO} /dst 2>&1`,
+    ], { stdio: 'pipe' });
+    p.stdout?.on('data', d => { out += d; });
+    p.stderr?.on('data', d => { out += d; });
+    p.on('close', code => code === 0
+      ? resolve(out)
+      : reject(new Error(`git clone fehlgeschlagen (code ${code}): ${out.slice(-400)}`))
+    );
+  });
+  console.log('[UPDATE] Clone:', cloneLog.slice(-120));
+  emit('log', 'Repository geklont');
+
+  // Read version from cloned repo (use selfImage — already local)
+  const pkgJson = await new Promise(resolve => {
+    let out = '';
+    const p = _spawn('docker', [
+      'run', '--rm', '--label', 'hearth.hide=true', '--label', 'hearth.ephemeral=true',
+      '-v', `${UPDATE_VOL}:/src`, selfImage, 'cat', '/src/package.json',
+    ], { stdio: 'pipe' });
+    p.stdout?.on('data', d => { out += d; });
+    p.on('close', () => resolve(out));
+  }).catch(() => '{}');
+
+  let newVersion = null;
+  try { newVersion = JSON.parse(pkgJson).version; } catch (_) {}
+  if (newVersion && newVersion === VERSION) {
+    emit('upToDate', newVersion);
+    return { upToDate: true, version: newVersion };
+  }
+  emit('log', `v${VERSION} → v${newVersion}`);
+  _updateCache = { ts: 0, data: null };
+  emit('restarting', newVersion);
+  spawnUpdater(UPDATE_VOL);
+  return { upToDate: false, version: newVersion };
+}
+
+// Dünner Dispatcher: ermittelt Branch, Self-Container und ob /app/repo per
+// Bind-Mount vom Host verfügbar ist, und delegiert dann an PATH A
+// (updateInPlace) oder PATH B (updateViaClone) — Verzweigungslogik selbst
+// unverändert gegenüber vorher, nur strukturell in eigene Funktionen aufgeteilt.
 async function runHearthSelfUpdate(emit = () => {}) {
   emit('log', 'Branch wird geprüft…');
   const branch      = await resolveUpdateBranch((runtimeConfig.updateBranch || 'main').trim(), emit);
-  const GITHUB_REPO = 'https://github.com/MarioundMB/Hearth.git';
-  const UPDATE_VOL  = 'hearth-update-src';
 
   // Find self container
   const allC = await docker.listContainers({ all: true }).catch(() => []);
@@ -5383,94 +5521,9 @@ async function runHearthSelfUpdate(emit = () => {}) {
     ], { detached: true, stdio: 'ignore' }).unref();
   }
 
-  // ── PATH A: bind-mount present — update in-place ──────────────────────────
-  if (hasVolume) {
-    console.log('[UPDATE] Volume mounted — updating in-place');
-    emit('log', 'Änderungen von GitHub laden…');
-    await gitExec(repoHostPath, ['fetch', '--quiet']).catch(() => {});
-    const remote = await gitExec(repoHostPath, ['rev-parse', '--short', `origin/${branch}`]);
-    const local  = await gitExec(repoHostPath, ['rev-parse', '--short', 'HEAD']);
-    emit('log', `Lokal: ${local} → Remote: ${remote}`);
-    if (local !== remote) {
-      emit('log', 'Code wird aktualisiert…');
-      await gitExec(repoHostPath, ['reset', '--hard', `origin/${branch}`]);
-      await gitExec(repoHostPath, ['clean', '-fd']).catch(() => {});
-    }
-    const pkg = JSON.parse(fs.readFileSync(path.join(_REPO, 'package.json'), 'utf8'));
-    if (pkg.version === VERSION) {
-      emit('upToDate', VERSION);
-      return { upToDate: true, version: VERSION };
-    }
-    emit('log', `v${VERSION} → v${pkg.version}`);
-    _updateCache = { ts: 0, data: null };
-    emit('restarting', pkg.version);
-    spawnUpdater(repoHostPath);
-    return { upToDate: false, version: pkg.version };
-  }
-
-  // ── PATH B: no bind-mount — clone via named volume ─────────────────────────
-  // Uses a dedicated alpine/git image rather than selfImage — selfImage is
-  // whatever the currently-running container happens to be, which (same as
-  // PATH A) could be a stale image from an interrupted previous update.
-  console.log('[UPDATE] No bind-mount — using named-volume fallback');
-  emit('log', 'Kein Volume-Mount — klone Repository…');
-  await pullImage('alpine/git:latest').catch(() => {});
-
-  // Ensure named volume exists
-  await new Promise((resolve, reject) => {
-    const p = _spawn('docker', ['volume', 'create', UPDATE_VOL], { stdio: 'ignore' });
-    p.on('close', code => code === 0 ? resolve() : reject(new Error(`docker volume create fehlgeschlagen (code ${code})`)));
-  });
-
-  // Clean up any leftover clone container from a previous failed run
-  _spawn('docker', ['rm', '-f', 'hearth-git-clone'], { stdio: 'ignore' });
-
-  // Clone into named volume
-  emit('log', `Klone Branch '${branch}' von GitHub…`);
-  const cloneLog = await new Promise((resolve, reject) => {
-    let out = '';
-    const p = _spawn('docker', [
-      'run', '--rm', '--name', 'hearth-git-clone',
-      '--label', 'hearth.hide=true',
-      '--label', 'hearth.ephemeral=true',
-      '-v', `${UPDATE_VOL}:/dst`,
-      '--entrypoint', 'sh',
-      'alpine/git:latest',
-      '-c',
-      `git config --global --add safe.directory /dst 2>/dev/null; rm -rf /dst/* /dst/.[^.]* 2>/dev/null; git clone --depth=1 --branch ${branch} ${GITHUB_REPO} /dst 2>&1`,
-    ], { stdio: 'pipe' });
-    p.stdout?.on('data', d => { out += d; });
-    p.stderr?.on('data', d => { out += d; });
-    p.on('close', code => code === 0
-      ? resolve(out)
-      : reject(new Error(`git clone fehlgeschlagen (code ${code}): ${out.slice(-400)}`))
-    );
-  });
-  console.log('[UPDATE] Clone:', cloneLog.slice(-120));
-  emit('log', 'Repository geklont');
-
-  // Read version from cloned repo (use selfImage — already local)
-  const pkgJson = await new Promise(resolve => {
-    let out = '';
-    const p = _spawn('docker', [
-      'run', '--rm', '--label', 'hearth.hide=true', '--label', 'hearth.ephemeral=true',
-      '-v', `${UPDATE_VOL}:/src`, selfImage, 'cat', '/src/package.json',
-    ], { stdio: 'pipe' });
-    p.stdout?.on('data', d => { out += d; });
-    p.on('close', () => resolve(out));
-  }).catch(() => '{}');
-
-  let newVersion = null;
-  try { newVersion = JSON.parse(pkgJson).version; } catch (_) {}
-  if (newVersion && newVersion === VERSION) {
-    emit('upToDate', newVersion);
-    return { upToDate: true, version: newVersion };
-  }
-  emit('log', `v${VERSION} → v${newVersion}`);
-  _updateCache = { ts: 0, data: null };
-  emit('restarting', newVersion);
-  spawnUpdater(UPDATE_VOL);
-  return { upToDate: false, version: newVersion };
+  return hasVolume
+    ? updateInPlace(repoHostPath, branch, spawnUpdater, emit)
+    : updateViaClone(branch, selfImage, spawnUpdater, emit);
 }
 
 // Recreating a container (stop → remove → create) to apply an edit, image
@@ -5603,8 +5656,7 @@ function scheduleNightlyUpdate() {
   const cfg = runtimeConfig.autoUpdate ?? { enabled: true, hour: 0, minute: 0 };
   if (!cfg.enabled) { console.log('[UPDATE] Auto-update disabled.'); return; }
 
-  const hour   = Math.max(0, Math.min(23, cfg.hour   ?? 0));
-  const minute = Math.max(0, Math.min(59, cfg.minute ?? 0));
+  const { hour, minute } = clampHourMinute(cfg);
   const now    = new Date();
   let   next   = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0);
   if (next <= now) next.setDate(next.getDate() + 1);
@@ -5735,23 +5787,12 @@ app.put(
 
     // Port-Bindings aufbauen (mit automatischer Konflikt-Auflösung)
     const resolvedPorts = await resolvePortConflicts(b.ports);
-    const portBindings = {}, exposedPorts = {};
-    resolvedPorts.forEach((p) => {
-      if (!p.container) return;
-      const proto = (p.proto || 'tcp').toLowerCase();
-      const key = `${p.container}/${proto}`;
-      exposedPorts[key] = {};
-      portBindings[key] = [{ HostPort: String(p.host || '') }];
+    const { portBindings, exposedPorts, binds, env, labels } = buildContainerSpec({
+      ports: resolvedPorts,
+      volumes: b.volumes,
+      env: b.env,
+      labels: b.labels,
     });
-
-    const binds = (b.volumes || [])
-      .filter((v) => v.host && v.container)
-      .map((v) => `${v.host}:${v.container}${v.ro ? ':ro' : ''}`);
-
-    const env = (b.env || []).filter((e) => e.key).map((e) => `${e.key}=${e.value ?? ''}`);
-
-    const labels = {};
-    (b.labels || []).forEach((l) => { if (l.key) labels[l.key] = String(l.value ?? ''); });
 
     const createOpts = {
       Image: b.image,
@@ -5825,27 +5866,11 @@ app.post(
 
     // Port-Bindings aufbauen (mit automatischer Konflikt-Auflösung)
     const resolvedPorts = await resolvePortConflicts(b.ports);
-    const portBindings = {};
-    const exposedPorts = {};
-    resolvedPorts.forEach((p) => {
-      if (!p.container) return;
-      const proto = (p.proto || 'tcp').toLowerCase();
-      const key = `${p.container}/${proto}`;
-      exposedPorts[key] = {};
-      portBindings[key] = [{ HostPort: String(p.host || '') }];
-    });
-
-    const binds = (b.volumes || [])
-      .filter((v) => v.host && v.container)
-      .map((v) => `${v.host}:${v.container}${v.ro ? ':ro' : ''}`);
-
-    const env = (b.env || [])
-      .filter((e) => e.key)
-      .map((e) => `${e.key}=${e.value ?? ''}`);
-
-    const labels = {};
-    (b.labels || []).forEach((l) => {
-      if (l.key) labels[l.key] = String(l.value ?? '');
+    const { portBindings, exposedPorts, binds, env, labels } = buildContainerSpec({
+      ports: resolvedPorts,
+      volumes: b.volumes,
+      env: b.env,
+      labels: b.labels,
     });
 
     const createOpts = {
