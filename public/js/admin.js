@@ -731,22 +731,35 @@ document.getElementById('images').addEventListener('click', async (e) => {
   }
 });
 
-document.getElementById('pull-image').addEventListener('click', async () => {
-  const image = prompt(t('images.pullPrompt'));
+document.getElementById('pull-image').addEventListener('click', () => {
+  const nameInput = document.getElementById('img-pull-name');
+  nameInput.value = '';
+  document.getElementById('img-pull-form').style.display     = '';
+  document.getElementById('img-pull-foot').style.display     = '';
+  document.getElementById('img-pull-progress').style.display = 'none';
+  openModal('modal-image-pull');
+  setTimeout(() => nameInput.focus(), 50);
+});
+
+document.getElementById('img-pull-name').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('img-pull-submit').click();
+});
+
+document.getElementById('img-pull-submit').addEventListener('click', async () => {
+  const image = document.getElementById('img-pull-name').value.trim();
   if (!image) return;
-  const btn = document.getElementById('pull-image');
-  btn.disabled = true;
-  btn.textContent = t('images.pulling');
-  toast(t('toast.imagePulling', { image }), 'info');
+  document.getElementById('img-pull-form').style.display     = 'none';
+  document.getElementById('img-pull-foot').style.display     = 'none';
+  document.getElementById('img-pull-progress').style.display = '';
+  document.getElementById('img-pull-status').textContent     = t('toast.imagePulling', { image });
   try {
     await api('POST', '/api/images/pull', { image });
+    closeModal('modal-image-pull');
     toast(t('toast.imagePulled', { image }));
     loadImages();
   } catch (err) {
+    closeModal('modal-image-pull');
     showDockerError(err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = t('images.pull');
   }
 });
 
