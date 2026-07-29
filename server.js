@@ -4457,11 +4457,11 @@ app.post('/api/me/mode', requireAuth, (req, res) => {
 // ---------------------------------------------------------------------------
 // User management (admin only)
 // ---------------------------------------------------------------------------
-app.get('/api/users', requireAuth, requireAdmin, (req, res) => {
+app.get('/api/users', requireAdmin, (req, res) => {
   res.json((runtimeConfig.users || []).map(u => ({ username: u.username, role: u.role })));
 });
 
-app.post('/api/users', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+app.post('/api/users', requireAdmin, asyncHandler(async (req, res) => {
   const { username, password, role = 'viewer' } = req.body || {};
   if (!username?.trim() || !password) return res.status(400).json({ error: 'username and password required' });
   if (!['admin', 'viewer'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
@@ -4474,7 +4474,7 @@ app.post('/api/users', requireAuth, requireAdmin, asyncHandler(async (req, res) 
   res.json({ ok: true });
 }));
 
-app.delete('/api/users/:username', requireAuth, requireAdmin, (req, res) => {
+app.delete('/api/users/:username', requireAdmin, (req, res) => {
   const { username } = req.params;
   if (username === req.session.user) return res.status(400).json({ error: "Cannot delete your own account" });
   const users = runtimeConfig.users || [];
