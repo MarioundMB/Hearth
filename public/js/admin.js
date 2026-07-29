@@ -153,6 +153,15 @@ function renderDisks() {
   }).join('');
 }
 
+// Monitoring-Karten (Network/Storage/Temperature/System): Auf-/Zu-Zustand
+// pro Karte in localStorage merken, damit er einen Reload übersteht.
+document.querySelectorAll('.mon-card-collapsible[data-mon-key]').forEach((el) => {
+  const storageKey = `hearth-mon-card-${el.dataset.monKey}`;
+  const stored = localStorage.getItem(storageKey);
+  if (stored !== null) el.open = stored === '1';
+  el.addEventListener('toggle', () => localStorage.setItem(storageKey, el.open ? '1' : '0'));
+});
+
 // Disk-Tab-Wechsel
 document.querySelectorAll('[data-disktab]').forEach((btn) => {
   btn.addEventListener('click', () => {

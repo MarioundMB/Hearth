@@ -933,6 +933,15 @@
       }
       .mon-section-divider { height: 1px; background: var(--border); margin: 8px 0; }
       .mon-row2 .mon-card { margin-bottom: 0; }
+      /* Collapsible monitoring cards (Network/Storage/Temperature/System) */
+      .mon-card-summary {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 9px; gap: 4px; cursor: pointer; list-style: none;
+      }
+      .mon-card-summary::-webkit-details-marker { display: none; }
+      .mon-card-chevron { color: var(--text-faint); font-size: 10px; transition: transform .15s; flex-shrink: 0; margin-left: 6px; }
+      details.mon-card[open] .mon-card-chevron { transform: rotate(90deg); }
+      details.mon-card:not([open]) .mon-card-summary { margin-bottom: 0; }
       .mon-head {
         display: flex;
         align-items: center;
@@ -2197,15 +2206,18 @@
 
           <div class="mon-section-divider"></div>
           <!-- Network -->
-          <div class="mon-card">
-            <div class="mon-head">
+          <details class="mon-card mon-card-collapsible" data-mon-key="network" open>
+            <summary class="mon-card-summary">
               <span class="mon-title" data-i18n="mon.network">Network</span>
-              <div class="mon-net-badges">
-                <span class="mon-net-rx" id="mon-rx">↓ 0.00</span>
-                <span class="mon-net-tx" id="mon-tx">↑ 0.00</span>
-                <span class="mon-net-unit">Mbit/s</span>
+              <div style="display:flex;align-items:center">
+                <div class="mon-net-badges">
+                  <span class="mon-net-rx" id="mon-rx">↓ 0.00</span>
+                  <span class="mon-net-tx" id="mon-tx">↑ 0.00</span>
+                  <span class="mon-net-unit">Mbit/s</span>
+                </div>
+                <span class="mon-card-chevron">▶</span>
               </div>
-            </div>
+            </summary>
             <svg class="mon-chart-svg" id="mon-net-svg" viewBox="0 0 248 52" preserveAspectRatio="none">
               <defs>
                 <linearGradient id="rxGrad" x1="0" y1="0" x2="0" y2="1">
@@ -2226,37 +2238,42 @@
               <span style="color:var(--accent)">▬</span> <span data-i18n="mon.download">Download</span> &nbsp;
               <span style="color:var(--warn)">▬</span> <span data-i18n="mon.upload">Upload</span>
             </div>
-          </div>
+          </details>
 
           <div class="mon-section-divider"></div>
           <!-- Storage -->
-          <div class="mon-card">
-            <div class="mon-head">
+          <details class="mon-card mon-card-collapsible" data-mon-key="storage" open>
+            <summary class="mon-card-summary">
               <span class="mon-title" data-i18n="mon.storage">Storage</span>
-              <div class="mon-tabs">
-                <button class="mon-tab active" data-disktab="total" data-i18n="mon.diskTotal">Total</button>
-                <button class="mon-tab" data-disktab="each" data-i18n="mon.diskEach">Each</button>
-              </div>
+              <span class="mon-card-chevron">▶</span>
+            </summary>
+            <div class="mon-tabs" style="margin-bottom:9px" onclick="event.stopPropagation()">
+              <button class="mon-tab active" data-disktab="total" data-i18n="mon.diskTotal">Total</button>
+              <button class="mon-tab" data-disktab="each" data-i18n="mon.diskEach">Each</button>
             </div>
             <div id="mon-disk-total"><div class="mon-sub">Loading…</div></div>
             <div id="mon-disk-each" style="display:none"></div>
-          </div>
+          </details>
 
           <div class="mon-section-divider"></div>
           <!-- Temperatures -->
-          <div class="mon-card" id="mon-temps-card">
-            <div class="mon-head">
+          <details class="mon-card mon-card-collapsible" id="mon-temps-card" data-mon-key="temperature">
+            <summary class="mon-card-summary">
               <span class="mon-title" data-i18n="mon.temperature">Temperature</span>
-            </div>
+              <span class="mon-card-chevron">▶</span>
+            </summary>
             <div id="mon-temps-body">
               <div class="mon-sub">Reading sensors…</div>
             </div>
-          </div>
+          </details>
 
-          <!-- System -->
-          <div class="mon-card">
           <div class="mon-section-divider"></div>
-            <div class="mon-title" style="margin-bottom:10px" data-i18n="mon.system">System</div>
+          <!-- System -->
+          <details class="mon-card mon-card-collapsible" data-mon-key="system">
+            <summary class="mon-card-summary">
+              <span class="mon-title" data-i18n="mon.system">System</span>
+              <span class="mon-card-chevron">▶</span>
+            </summary>
             <div class="mon-info-grid">
               <span class="mon-info-key" data-i18n="mon.host">Host</span>
               <span class="mon-info-val" id="mon-hostname">–</span>
@@ -2269,7 +2286,7 @@
               <span class="mon-info-key" data-i18n="mon.docker">Docker</span>
               <span class="mon-info-val" id="mon-docker-ver">–</span>
             </div>
-          </div>
+          </details>
 
         </aside><!-- /.monitor-panel -->
 
