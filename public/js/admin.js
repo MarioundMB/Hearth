@@ -218,6 +218,14 @@ async function updateMonitor() {
   document.getElementById('mon-docker-ver').textContent = sys.dockerVersion || '–';
 }
 
+// hearth.icon is an attacker-controlled Docker label (any image can set it) — only
+// allow http(s) URLs or same-origin paths before using it as an <img src>, mirroring
+// safeUrl() / appIcon()'s allowlist in guest.js. Anything else falls back to the
+// Docker Hub logo lookup instead of being trusted directly.
+function safeIconLabel(ic) {
+  return (/^https?:\/\//.test(ic) || ic.startsWith('/')) ? ic : null;
+}
+
 // ---------- Container ----------
 async function loadContainers() {
   const box = document.getElementById('containers');
@@ -260,7 +268,7 @@ function containerRow(c) {
     ? `<span class="update-dot" title="Update available" data-update-id="${esc(c.id)}" data-update-name="${esc(c.name)}">↑</span>`
     : '';
   // Icon: hearth.icon label takes priority; fallback to Docker Hub logo
-  const iconSrc = (c.labels || {})['hearth.icon']
+  const iconSrc = safeIconLabel((c.labels || {})['hearth.icon'] || '')
     || `/api/dockerhub/logo?image=${encodeURIComponent(c.image.split(':')[0])}`;
   const iconEl = `<div class="c-row-icon" data-cid-icon="${esc(c.id)}">
     <img src="${esc(iconSrc)}" alt="" loading="lazy"
