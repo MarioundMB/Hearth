@@ -436,6 +436,8 @@ function populateEditForm(ins) {
   document.getElementById('cd-hearth-name').value = l['hearth.name'] || '';
   document.getElementById('cd-hearth-icon').value = l['hearth.icon'] || '';
   document.getElementById('cd-hearth-url').value  = l['hearth.url']  || '';
+  // Appearance-Section: bereits offen anzeigen, wenn schon Hearth-Labels gesetzt sind
+  document.getElementById('cd-sec-appearance').open = !!(l['hearth.name'] || l['hearth.icon'] || l['hearth.url']);
 
   // Web UI port dropdown — one option per published TCP port, auto-detected
   // port pre-selected unless hearth.port already pins a specific one.
@@ -474,6 +476,8 @@ function populateEditForm(ins) {
     const host = m.Type === 'volume' ? m.Name : m.Source;
     volsBox.appendChild(edVolRow(host, m.Destination));
   }
+  // Storage-Section: bereits offen anzeigen, wenn schon Volumes gemountet sind
+  document.getElementById('cd-sec-storage').open = volsBox.children.length > 0;
 
   // Env
   const envBox = document.getElementById('cd-envs');
@@ -482,6 +486,8 @@ function populateEditForm(ins) {
     const idx = e.indexOf('=');
     envBox.appendChild(edKvRow(idx >= 0 ? e.slice(0, idx) : e, idx >= 0 ? e.slice(idx + 1) : ''));
   }
+  // Env-Section: bereits offen anzeigen, wenn schon Variablen gesetzt sind
+  document.getElementById('cd-sec-env').open = envBox.children.length > 0;
 
   // Custom labels (skip internal Docker/hearth ones)
   const labelsBox = document.getElementById('cd-labels');
@@ -491,6 +497,11 @@ function populateEditForm(ins) {
     if (skipPrefixes.some((p) => k.startsWith(p))) continue;
     labelsBox.appendChild(edKvRow(k, v, 'label key', 'value'));
   }
+
+  // Advanced-Section: bereits offen anzeigen, wenn sie von der Default-Konfiguration abweicht
+  const restartVal = ins.HostConfig?.RestartPolicy?.Name || 'unless-stopped';
+  document.getElementById('cd-sec-advanced').open =
+    !!ins.Config?.Hostname || !!ins.HostConfig?.Privileged || restartVal !== 'unless-stopped' || labelsBox.children.length > 0;
 }
 
 // Add-Buttons im Edit-Formular

@@ -778,6 +778,15 @@
         font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em;
         text-transform: uppercase; color: var(--text-faint); margin-bottom: 12px;
       }
+      /* cd-section as <details> — same title look, plus rotating chevron */
+      .cd-section > summary.cd-section-title {
+        cursor: pointer; list-style: none;
+        display: flex; align-items: center; gap: 7px;
+      }
+      .cd-section > summary.cd-section-title::-webkit-details-marker { display: none; }
+      .cd-section > summary.cd-section-title::after { content: '▶'; font-size: 9px; transition: transform .15s; }
+      .cd-section[open] > summary.cd-section-title::after { transform: rotate(90deg); }
+      .cd-section:not([open]) > summary.cd-section-title { margin-bottom: 0; }
       .cd-recreate-note {
         font-size: 12px; color: var(--text-faint);
         display: flex; align-items: center; gap: 6px;
@@ -3060,24 +3069,24 @@
         <div id="cd-edit-view" style="display:none">
           <div class="modal-body cd-edit-body">
 
-            <div class="cd-section">
-              <div class="cd-section-title" data-i18n="cd.sectionImage">Image</div>
+            <details class="cd-section" id="cd-sec-image" open>
+              <summary class="cd-section-title" data-i18n="cd.sectionImage">Image</summary>
               <div style="display:grid;grid-template-columns:1fr 110px;gap:8px">
                 <div class="field" style="margin:0"><label data-i18n="cd.dockerImage">Docker Image *</label><input class="input" id="cd-image" placeholder="nginx" /></div>
                 <div class="field" style="margin:0"><label data-i18n="cd.tag">Tag</label><input class="input" id="cd-tag" placeholder="latest" /></div>
               </div>
-            </div>
+            </details>
 
-            <div class="cd-section">
-              <div class="cd-section-title" data-i18n="cd.sectionAppearance">Appearance (Hearth-Labels)</div>
+            <details class="cd-section" id="cd-sec-appearance">
+              <summary class="cd-section-title" data-i18n="cd.sectionAppearance">Appearance (Hearth-Labels)</summary>
               <div class="field"><label data-i18n="cd.displayName">Display Name</label><input class="input" id="cd-hearth-name" placeholder="My App" /></div>
               <div class="field"><label data-i18n="cd.iconLabel">Icon (Emoji or image URL)</label><input class="input" id="cd-hearth-icon" placeholder="🚀 or https://…" /></div>
               <div class="field"><label data-i18n="cd.webPort">Web UI Port</label><select class="input" id="cd-hearth-port"><option value="" data-i18n="cd.webPortAuto">Auto-detect</option></select></div>
               <div class="field" style="margin-bottom:0"><label data-i18n="cd.webUrl">Web URL (overrides auto-detection)</label><input class="input" id="cd-hearth-url" placeholder="http://server:port" /></div>
-            </div>
+            </details>
 
-            <div class="cd-section">
-              <div class="cd-section-title" data-i18n="cd.sectionNetwork">Network</div>
+            <details class="cd-section" id="cd-sec-network" open>
+              <summary class="cd-section-title" data-i18n="cd.sectionNetwork">Network</summary>
               <div class="field">
                 <label data-i18n="cd.networkMode">Network Mode</label>
                 <select class="input" id="cd-network">
@@ -3091,22 +3100,22 @@
                 <div class="port-builder" id="cd-ports"></div>
                 <span class="addrow" id="cd-add-port" data-i18n="cd.addPort">+ Add port</span>
               </div>
-            </div>
+            </details>
 
-            <div class="cd-section">
-              <div class="cd-section-title" data-i18n="cd.sectionStorage">Storage (Volumes)</div>
+            <details class="cd-section" id="cd-sec-storage">
+              <summary class="cd-section-title" data-i18n="cd.sectionStorage">Storage (Volumes)</summary>
               <div class="vol-builder" id="cd-vols"></div>
               <span class="addrow" id="cd-add-vol" data-i18n="cd.addVolume">+ Add volume</span>
-            </div>
+            </details>
 
-            <div class="cd-section">
-              <div class="cd-section-title" data-i18n="cd.sectionEnv">Environment Variables</div>
+            <details class="cd-section" id="cd-sec-env">
+              <summary class="cd-section-title" data-i18n="cd.sectionEnv">Environment Variables</summary>
               <div class="env-builder" id="cd-envs"></div>
               <span class="addrow" id="cd-add-env" data-i18n="cd.addEnv">+ Add variable</span>
-            </div>
+            </details>
 
-            <div class="cd-section">
-              <div class="cd-section-title" data-i18n="cd.sectionAdvanced">Advanced</div>
+            <details class="cd-section" id="cd-sec-advanced">
+              <summary class="cd-section-title" data-i18n="cd.sectionAdvanced">Advanced</summary>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
                 <div class="field" style="margin:0">
                   <label data-i18n="cd.restartPolicy">Restart Policy</label>
@@ -3135,7 +3144,7 @@
                 <div class="env-builder" id="cd-labels"></div>
                 <span class="addrow" id="cd-add-label" data-i18n="cd.addLabel">+ Add label</span>
               </div>
-            </div>
+            </details>
 
           </div>
           <div class="modal-foot" style="justify-content:space-between;align-items:center">
