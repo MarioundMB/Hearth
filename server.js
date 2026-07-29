@@ -4191,9 +4191,9 @@ app.get('/api/stacks/:presetId/deploy-missing/stream', requireAdmin, (req, res) 
 
 // ── Stack Export ─────────────────────────────────────────────────────────────
 
-app.get('/api/stacks/:id/export', requireAuth, (req, res) => {
+app.get('/api/stacks/:presetId/export', requireAuth, (req, res) => {
   const customStacks = runtimeConfig.customStacks || [];
-  const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.id);
+  const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.presetId);
   if (!preset) return res.status(404).json({ error: 'Stack not found' });
   const exportable = { ...preset };
   delete exportable._custom;
