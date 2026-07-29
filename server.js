@@ -4360,7 +4360,7 @@ app.post('/api/system-updates/install', requireAdmin, asyncHandler(async (req, r
   res.json({ jobId, status: 'started' });
 }));
 
-app.get('/api/system-updates/job/:id', requireAuth, (req, res) => {
+app.get('/api/system-updates/job/:id', requireAdmin, (req, res) => {
   const job = _sysUpdateJobs.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job nicht gefunden' });
   res.json({ status: job.status, output: job.output, done: job.done, rebootRequired: job.rebootRequired });
@@ -5510,7 +5510,7 @@ app.post(
 );
 
 // SSE streaming endpoint — runs update and streams progress to the client
-app.get('/api/updates/hearth/stream', requireAuth, (req, res) => {
+app.get('/api/updates/hearth/stream', requireAdmin, (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
@@ -6368,7 +6368,7 @@ app.delete('/api/vpn/peers/:name', requireAdmin, asyncHandler(async (req, res) =
 // Render a peer's QR code as PNG, generated from its .conf (not the
 // linuxserver-baked PNG, which is a fixed ~207x207px and looks blurry
 // once the browser scales it up to the QR modal's display size).
-app.get('/api/vpn/peers/:name/qr', requireAuth, asyncHandler(async (req, res) => {
+app.get('/api/vpn/peers/:name/qr', requireAdmin, asyncHandler(async (req, res) => {
   // `name` is the exact /config directory name (e.g. "peer1" or "peer_phone"),
   // which also doubles as the file basename inside it — see /api/vpn/status.
   const name = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -6384,7 +6384,7 @@ app.get('/api/vpn/peers/:name/qr', requireAuth, asyncHandler(async (req, res) =>
 }));
 
 // Download a peer's .conf file
-app.get('/api/vpn/peers/:name/conf', requireAuth, asyncHandler(async (req, res) => {
+app.get('/api/vpn/peers/:name/conf', requireAdmin, asyncHandler(async (req, res) => {
   const name = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
   try {
     const conf = await vpnExec(`cat /config/${name}/${name}.conf 2>/dev/null`);
