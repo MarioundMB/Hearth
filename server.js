@@ -20,6 +20,7 @@ const dns = require('dns').promises;
 const path = require('path');
 const fs = require('fs');
 const fsp = require('fs/promises');
+const readline = require('readline');
 const { PassThrough } = require('stream');
 const crypto = require('crypto');
 const os = require('os');
@@ -2412,12 +2413,44 @@ app.delete('/api/proxy/streams/:id', requireAdmin, asyncHandler(async (req, res)
 // ---------------------------------------------------------------------------
 // Proxy – Traffic Logs
 // ---------------------------------------------------------------------------
+
+// Perf: liest nur die letzten `maxBytes` einer Logdatei statt sie komplett
+// synchron einzulesen (readFileSync über eine groß gewachsene nginx-Access-Log
+// blockiert sonst den Event-Loop). Für die Log-Anzeige (letzte 200 Zeilen)
+// reicht ein Tail-Fenster deutlich aus.
+function readLogTail(filePath, maxBytes = 256 * 1024) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const { size } = fs.fstatSync(fd);
+    if (size === 0) return [];
+    const start = Math.max(0, size - maxBytes);
+    const len = size - start;
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, start);
+    let text = buf.toString('utf8');
+    // Wenn nicht am Dateianfang gestartet wurde, kann die erste Zeile
+    // abgeschnitten sein — bis zum ersten Newline verwerfen.
+    if (start > 0) {
+      const nl = text.indexOf('\n');
+      text = nl === -1 ? '' : text.slice(nl + 1);
+    }
+    return text.trim().split('\n').filter(Boolean);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 app.get('/api/proxy/rules/:id/logs', requireAuth, asyncHandler(async (req, res) => {
   const rule = (runtimeConfig.proxyRules || []).find(r => r.id === req.params.id);
   if (!rule) return res.status(404).json({ ok: false });
   const logFile = path.join(NGINX_LOG_DIR, `hearth-${rule.id}.log`);
   if (!fs.existsSync(logFile)) return res.json({ ok: true, entries: [] });
-  const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).slice(-200).reverse();
+  let lines;
+  try {
+    lines = readLogTail(logFile).slice(-200).reverse();
+  } catch (_) {
+    return res.json({ ok: true, entries: [] });
+  }
   const entries = lines.map(l => {
     const [time, status, method, uri, bytes, ip, ua] = l.split('|');
     return { time, status: parseInt(status) || 0, method, uri, bytes: parseInt(bytes) || 0, ip, ua };
@@ -2430,16 +2463,27 @@ app.get('/api/proxy/rules/:id/stats', requireAuth, asyncHandler(async (req, res)
   if (!rule) return res.status(404).json({ ok: false });
   const logFile = path.join(NGINX_LOG_DIR, `hearth-${rule.id}.log`);
   if (!fs.existsSync(logFile)) return res.json({ ok: true, total: 0, s2xx: 0, s3xx: 0, s4xx: 0, s5xx: 0 });
-  const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean);
-  let s2xx = 0, s3xx = 0, s4xx = 0, s5xx = 0;
-  lines.forEach(l => {
-    const status = parseInt(l.split('|')[1]) || 0;
-    if (status >= 200 && status < 300) s2xx++;
-    else if (status >= 300 && status < 400) s3xx++;
-    else if (status >= 400 && status < 500) s4xx++;
-    else if (status >= 500) s5xx++;
-  });
-  res.json({ ok: true, total: lines.length, s2xx, s3xx, s4xx, s5xx });
+  // Statistik zählt die gesamte Log-Historie seit Rule-Erstellung, daher hier
+  // kein Tail-Read (würde die Zahlen verfälschen) — stattdessen zeilenweises
+  // Streaming statt readFileSync, damit die Datei nicht komplett synchron in
+  // den Speicher geladen und der Event-Loop blockiert wird.
+  let s2xx = 0, s3xx = 0, s4xx = 0, s5xx = 0, total = 0;
+  await new Promise((resolve, reject) => {
+    const stream = fs.createReadStream(logFile, { encoding: 'utf8' });
+    const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+    rl.on('line', (l) => {
+      if (!l) return;
+      total++;
+      const status = parseInt(l.split('|')[1]) || 0;
+      if (status >= 200 && status < 300) s2xx++;
+      else if (status >= 300 && status < 400) s3xx++;
+      else if (status >= 400 && status < 500) s4xx++;
+      else if (status >= 500) s5xx++;
+    });
+    rl.on('close', resolve);
+    stream.on('error', reject);
+  }).catch(() => {});
+  res.json({ ok: true, total, s2xx, s3xx, s4xx, s5xx });
 }));
 
 // ---------------------------------------------------------------------------
