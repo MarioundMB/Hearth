@@ -633,6 +633,25 @@
       .proxy-test-err { color: var(--danger) !important; }
       .proxy-copy-btn { opacity: .5; transition: opacity .15s; }
       .proxy-copy-btn:hover { opacity: 1; }
+      /* Generic row overflow menu ("⋯") — reusable wherever a row has more actions than fit inline */
+      .row-menu { position: relative; }
+      .row-menu-list {
+        display: none;
+        position: absolute; top: calc(100% + 4px); right: 0; z-index: 20;
+        min-width: 170px; padding: 4px;
+        background: var(--panel); border: 1px solid var(--border-bright);
+        border-radius: var(--radius-sm); box-shadow: var(--shadow);
+      }
+      .row-menu-list.open { display: block; }
+      .row-menu-item {
+        display: flex; align-items: center; gap: 8px; width: 100%;
+        padding: 8px 10px; font-size: 12.5px; font-weight: 500;
+        background: none; border: none; border-radius: 6px;
+        color: var(--text); text-align: left; cursor: pointer;
+      }
+      .row-menu-item:hover { background: var(--panel-2); }
+      .row-menu-item.danger { color: var(--danger); }
+      .row-menu-item .row-menu-icon { flex-shrink: 0; width: 16px; text-align: center; }
       .cf-badge { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; letter-spacing: .3px; }
       .cf-badge.synced { background: rgba(249,130,52,.15); color: #f98234; border: 1px solid rgba(249,130,52,.3); }
       .cf-badge.unsynced { background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }

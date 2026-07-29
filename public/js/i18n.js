@@ -555,6 +555,7 @@ const I18N = {
     'theme.resetToast': 'Theme zurückgesetzt',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Nicht verfügbar',
+    'proxy.testConnection': 'Verbindung testen', 'proxy.trafficLogs': 'Traffic-Logs', 'proxy.copyDomain': 'Domain kopieren',
   },
 
   en: {
@@ -1061,6 +1062,7 @@ const I18N = {
     'theme.resetToast': 'Theme reset',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Not available',
+    'proxy.testConnection': 'Test connection', 'proxy.trafficLogs': 'Traffic logs', 'proxy.copyDomain': 'Copy domain',
   },
 
   ro: {
@@ -1525,6 +1527,7 @@ const I18N = {
     'theme.resetToast': 'Temă resetată',
     'theme.viaUrl': '(prin URL)',
     'theme.notAvailable': 'Indisponibil',
+    'proxy.testConnection': 'Testează conexiunea', 'proxy.trafficLogs': 'Jurnal trafic', 'proxy.copyDomain': 'Copiază domeniul',
   },
 
   fr: {
@@ -1989,6 +1992,7 @@ const I18N = {
     'theme.resetToast': 'Thème réinitialisé',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Non disponible',
+    'proxy.testConnection': 'Tester la connexion', 'proxy.trafficLogs': 'Journaux de trafic', 'proxy.copyDomain': 'Copier le domaine',
   },
 
   es: {
@@ -2453,6 +2457,7 @@ const I18N = {
     'theme.resetToast': 'Tema restablecido',
     'theme.viaUrl': '(vía URL)',
     'theme.notAvailable': 'No disponible',
+    'proxy.testConnection': 'Probar conexión', 'proxy.trafficLogs': 'Registros de tráfico', 'proxy.copyDomain': 'Copiar dominio',
   },
 
   it: {
@@ -2918,6 +2923,7 @@ const I18N = {
     'theme.resetToast': 'Tema ripristinato',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Non disponibile',
+    'proxy.testConnection': 'Testa connessione', 'proxy.trafficLogs': 'Log del traffico', 'proxy.copyDomain': 'Copia dominio',
   },
 
   pl: {
@@ -3382,6 +3388,7 @@ const I18N = {
     'theme.resetToast': 'Zresetowano motyw',
     'theme.viaUrl': '(przez URL)',
     'theme.notAvailable': 'Niedostępne',
+    'proxy.testConnection': 'Testuj połączenie', 'proxy.trafficLogs': 'Dziennik ruchu', 'proxy.copyDomain': 'Kopiuj domenę',
   },
 
   nl: {
@@ -3846,6 +3853,7 @@ const I18N = {
     'theme.resetToast': 'Thema gereset',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Niet beschikbaar',
+    'proxy.testConnection': 'Verbinding testen', 'proxy.trafficLogs': 'Verkeerslogboek', 'proxy.copyDomain': 'Domein kopiëren',
   },
 
   pt: {
@@ -4311,6 +4319,7 @@ const I18N = {
     'theme.resetToast': 'Tema reposto',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Não disponível',
+    'proxy.testConnection': 'Testar ligação', 'proxy.trafficLogs': 'Registos de tráfego', 'proxy.copyDomain': 'Copiar domínio',
   },
 };
 

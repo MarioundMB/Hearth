@@ -3156,15 +3156,20 @@ async function loadProxyRules() {
         </div>
       </div>
       <div class="proxy-actions">
-        <button class="btn sm ghost proxy-test-btn" data-proxy-test="${esc(r.id)}" title="Test connection">⚡</button>
-        <button class="btn sm ghost" data-proxy-logs="${esc(r.id)}" title="Traffic logs">📊</button>
-        <button class="btn sm ghost proxy-copy-btn" data-proxy-copy="${esc(r.domain)}" title="Copy domain">⎘</button>
         <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
           <input type="checkbox" ${r.enabled ? 'checked' : ''} data-proxy-toggle="${esc(r.id)}" />
           <span class="toggle-track"></span>
         </label>
-        <button class="btn sm ghost" data-proxy-edit="${esc(r.id)}">✎</button>
-        <button class="btn sm danger" data-proxy-del="${esc(r.id)}">🗑</button>
+        <button class="btn sm ghost" data-proxy-edit="${esc(r.id)}" title="Edit">✎</button>
+        <div class="row-menu">
+          <button class="btn sm ghost row-menu-btn" data-row-menu-toggle title="More actions">⋯</button>
+          <div class="row-menu-list">
+            <button class="row-menu-item proxy-test-btn" data-proxy-test="${esc(r.id)}"><span class="row-menu-icon">⚡</span>${t('proxy.testConnection')}</button>
+            <button class="row-menu-item" data-proxy-logs="${esc(r.id)}"><span class="row-menu-icon">📊</span>${t('proxy.trafficLogs')}</button>
+            <button class="row-menu-item proxy-copy-btn" data-proxy-copy="${esc(r.domain)}"><span class="row-menu-icon">⎘</span>${t('proxy.copyDomain')}</button>
+            <button class="row-menu-item danger" data-proxy-del="${esc(r.id)}"><span class="row-menu-icon">🗑</span>${t('files.delete')}</button>
+          </div>
+        </div>
       </div>
     </div>`;
   }).join('');
