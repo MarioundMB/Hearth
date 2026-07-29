@@ -219,17 +219,38 @@ async function updateMonitor() {
 }
 
 // ---------- Container ----------
+// Change-Guard: überspringt das komplette innerHTML-Rebuild (inkl. Icon-<img>-
+// Neuerzeugung) wenn sich seit dem letzten Render nichts an den dargestellten
+// Feldern geändert hat. Signatur deckt alles ab, was containerRow() tatsächlich
+// rendert, plus Update-Badge-Status und aktuelle Sprache (t()-Strings werden
+// beim Render fest eingebacken, nicht live per data-i18n aktualisiert).
+let _containersRenderSig = null;
+function containersSignature(list) {
+  return JSON.stringify(list.map((c) => [
+    c.id, c.name, c.state, c.image, c.status,
+    (c.ports || []).map((p) => [p.publicPort, p.privatePort, p.type]),
+    c.labels,
+    _updateMap[c.id]?.hasUpdate || false,
+  ])) + '|' + _lang;
+}
 async function loadContainers() {
   const box = document.getElementById('containers');
   try {
     const list = await api('GET', '/api/containers');
     _cdListData = list;
     if (!list.length) {
+      const sig = 'empty|' + _lang;
+      if (sig === _containersRenderSig) return;
+      _containersRenderSig = sig;
       box.innerHTML = `<div class="empty"><div class="big">▣</div>${t('containers.empty')}<br><span class="muted">${t('containers.emptyHint')}</span></div>`;
       return;
     }
+    const sig = containersSignature(list);
+    if (sig === _containersRenderSig) return;
+    _containersRenderSig = sig;
     box.innerHTML = list.map(containerRow).join('');
   } catch (e) {
+    _containersRenderSig = null; // Fehleranzeige erzwingt beim nächsten Erfolg wieder ein Render
     box.innerHTML = `<div class="empty"><div class="big">⚠</div>${esc(e.message)}</div>`;
   }
 }
