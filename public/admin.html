@@ -1177,6 +1177,11 @@
       }
       .s-group:last-child { border-bottom: none; }
       .s-group + .s-cat-title { padding-top: 4px; }
+      /* Danger Zone — collapsed by default, keeps destructive actions out of the main scroll */
+      .s-danger-zone-summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; color: var(--danger); }
+      .s-danger-zone-summary::-webkit-details-marker { display: none; }
+      .s-danger-zone-summary::after { content: '▶'; font-size: 9px; transition: transform .15s; margin-left: 2px; }
+      .s-danger-zone[open] > .s-danger-zone-summary::after { transform: rotate(90deg); }
       .s-group-title {
         font-family: var(--font-mono);
         font-size: 10px;
@@ -2902,42 +2907,45 @@
                 <button class="btn ghost sm" id="s-restart" style="color:var(--danger);border-color:var(--danger);flex-shrink:0" data-i18n="settings.hearthRestartBtn">Neu starten</button>
               </div>
             </div>
-            <div class="s-cat-title" data-i18n="settings.serverHardware">Server-Hardware</div>
-            <div class="s-group">
-              <div class="s-row">
-                <div class="s-row-l">
-                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-rotate"/></svg></span>
-                  <div>
-                    <div class="s-label" data-i18n="settings.serverRebootLabel">Server neu starten</div>
-                    <div class="s-sub" data-i18n="settings.serverRebootSub">Hardware-Neustart (Reboot)</div>
+            <details class="s-danger-zone">
+              <summary class="s-cat-title s-danger-zone-summary" data-i18n="settings.dangerZone">⚠ Danger Zone</summary>
+              <div class="s-cat-title" data-i18n="settings.serverHardware">Server-Hardware</div>
+              <div class="s-group">
+                <div class="s-row">
+                  <div class="s-row-l">
+                    <span class="s-icon"><svg class="icon icon-md"><use href="#icon-rotate"/></svg></span>
+                    <div>
+                      <div class="s-label" data-i18n="settings.serverRebootLabel">Server neu starten</div>
+                      <div class="s-sub" data-i18n="settings.serverRebootSub">Hardware-Neustart (Reboot)</div>
+                    </div>
                   </div>
+                  <button class="btn ghost sm" id="s-reboot" style="color:var(--warning);border-color:var(--warning);flex-shrink:0" onclick="systemReboot()" data-i18n="settings.serverRebootBtn">Neustart</button>
                 </div>
-                <button class="btn ghost sm" id="s-reboot" style="color:var(--warning);border-color:var(--warning);flex-shrink:0" onclick="systemReboot()" data-i18n="settings.serverRebootBtn">Neustart</button>
-              </div>
-              <div class="s-row">
-                <div class="s-row-l">
-                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-stop"/></svg></span>
-                  <div>
-                    <div class="s-label" data-i18n="settings.serverShutdownLabel">Server herunterfahren</div>
-                    <div class="s-sub" data-i18n="settings.serverShutdownSub">Server vollständig ausschalten</div>
+                <div class="s-row">
+                  <div class="s-row-l">
+                    <span class="s-icon"><svg class="icon icon-md"><use href="#icon-stop"/></svg></span>
+                    <div>
+                      <div class="s-label" data-i18n="settings.serverShutdownLabel">Server herunterfahren</div>
+                      <div class="s-sub" data-i18n="settings.serverShutdownSub">Server vollständig ausschalten</div>
+                    </div>
                   </div>
+                  <button class="btn ghost sm" id="s-shutdown" style="color:var(--danger);border-color:var(--danger);flex-shrink:0" onclick="systemShutdown()" data-i18n="settings.serverShutdownBtn">Ausschalten</button>
                 </div>
-                <button class="btn ghost sm" id="s-shutdown" style="color:var(--danger);border-color:var(--danger);flex-shrink:0" onclick="systemShutdown()" data-i18n="settings.serverShutdownBtn">Ausschalten</button>
               </div>
-            </div>
-            <div class="s-cat-title" data-i18n="settings.terminalSection">Terminal</div>
-            <div class="s-group">
-              <div class="s-row">
-                <div class="s-row-l">
-                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-log"/></svg></span>
-                  <div>
-                    <div class="s-label" data-i18n="settings.terminalLabel">Linux-Konsole</div>
-                    <div class="s-sub" data-i18n="settings.terminalSub">Bash-Session auf dem Host-System</div>
+              <div class="s-cat-title" data-i18n="settings.terminalSection">Terminal</div>
+              <div class="s-group">
+                <div class="s-row">
+                  <div class="s-row-l">
+                    <span class="s-icon"><svg class="icon icon-md"><use href="#icon-log"/></svg></span>
+                    <div>
+                      <div class="s-label" data-i18n="settings.terminalLabel">Linux-Konsole</div>
+                      <div class="s-sub" data-i18n="settings.terminalSub">Bash-Session auf dem Host-System</div>
+                    </div>
                   </div>
+                  <button class="btn ghost sm" style="flex-shrink:0" onclick="openTerminalLogin()" data-i18n="settings.terminalBtn">Öffnen</button>
                 </div>
-                <button class="btn ghost sm" style="flex-shrink:0" onclick="openTerminalLogin()" data-i18n="settings.terminalBtn">Öffnen</button>
               </div>
-            </div>
+            </details>
           </div><!-- /#s-cat-system -->
 
           <!-- ── Notifications ──────────────────────────────────── -->
