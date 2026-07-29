@@ -646,6 +646,8 @@
       .cf-settings-status.configured { background: rgba(249,130,52,.15); color: #f98234; border: 1px solid rgba(249,130,52,.3); }
       .cf-settings-status.unconfigured { background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }
       .cf-settings-body { padding: 16px; background: var(--panel-2); border-top: 1px solid var(--border); }
+      /* Hides an accordion body regardless of its own display value (block/flex/…) when shown */
+      .acc-hidden { display: none !important; }
       .cf-settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
       .cf-field label.cf-field-label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 3px; }
       .cf-field-sub { font-size: 11px; color: var(--text-faint); margin-bottom: 6px; }
@@ -684,7 +686,7 @@
       .fw-preset-pill.active .fw-preset-dot { background:var(--ok); box-shadow:0 0 5px rgba(88,214,141,.5); }
       .fw-preset-port { font-family:var(--font-mono); font-size:10px; color:var(--text-faint); margin-left:2px; }
       /* Rules table */
-      .fw-rules-wrap { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; margin-top:6px; }
+      .fw-rules-wrap { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; overflow-x:auto; margin-top:6px; }
       .fw-rules-head { display:flex; align-items:center; justify-content:space-between; padding:9px 14px; border-bottom:1px solid var(--border); background:var(--panel-2); }
       .fw-table { width:100%; border-collapse:collapse; }
       .fw-table th { text-align:left; padding:7px 10px; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-faint); background:var(--panel-2); border-bottom:1px solid var(--border); white-space:nowrap; }
@@ -1903,23 +1905,32 @@
               </div>
 
               <!-- Aliases -->
-              <div class="fw-rules-wrap" id="fw-aliases-wrap">
-                <div class="fw-rules-head">
-                  <span style="font-size:13px;font-weight:700" data-i18n="firewall.aliases">Aliases</span>
-                  <button class="btn sm ghost" id="fw-add-alias-btn" data-i18n="firewall.addAlias">+ Add Alias</button>
+              <div class="cf-settings-panel">
+                <button type="button" class="cf-settings-header" onclick="toggleAccordion('fw-aliases-body','fw-aliases-chevron')">
+                  <span style="flex:1;text-align:left" data-i18n="firewall.aliases">Aliases</span>
+                  <span class="cf-settings-status unconfigured" id="fw-aliases-badge">0</span>
+                  <span class="cf-settings-chevron" id="fw-aliases-chevron">›</span>
+                </button>
+                <div class="cf-settings-body acc-hidden" id="fw-aliases-body">
+                  <div class="fw-rules-wrap" id="fw-aliases-wrap" style="margin-top:0">
+                    <div class="fw-rules-head">
+                      <span style="font-size:13px;font-weight:700" data-i18n="firewall.aliases">Aliases</span>
+                      <button class="btn sm ghost" id="fw-add-alias-btn" data-i18n="firewall.addAlias">+ Add Alias</button>
+                    </div>
+                    <table class="fw-table">
+                      <thead>
+                        <tr>
+                          <th data-i18n="firewall.aliasName">Name</th>
+                          <th data-i18n="firewall.aliasKind">Kind</th>
+                          <th style="width:99%" data-i18n="firewall.aliasMembers">Members</th>
+                          <th style="width:64px"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="fw-aliases-tbody"></tbody>
+                    </table>
+                    <div id="fw-aliases-empty" style="display:none;padding:20px 14px;color:var(--text-faint);font-size:13px;text-align:center" data-i18n="firewall.aliasesEmpty">No aliases configured.</div>
+                  </div>
                 </div>
-                <table class="fw-table">
-                  <thead>
-                    <tr>
-                      <th data-i18n="firewall.aliasName">Name</th>
-                      <th data-i18n="firewall.aliasKind">Kind</th>
-                      <th style="width:99%" data-i18n="firewall.aliasMembers">Members</th>
-                      <th style="width:64px"></th>
-                    </tr>
-                  </thead>
-                  <tbody id="fw-aliases-tbody"></tbody>
-                </table>
-                <div id="fw-aliases-empty" style="display:none;padding:20px 14px;color:var(--text-faint);font-size:13px;text-align:center" data-i18n="firewall.aliasesEmpty">No aliases configured.</div>
               </div>
 
               <!-- Managed rules table -->
@@ -1952,36 +1963,53 @@
               </div>
 
               <!-- External / unmanaged UFW rules -->
-              <div class="fw-rules-wrap" id="fw-external-wrap" style="display:none">
-                <div class="fw-rules-head">
-                  <span style="font-size:13px;font-weight:700">External UFW Rules</span>
-                  <span style="font-size:11px;color:var(--text-faint)">not managed by Hearth</span>
+              <div class="cf-settings-panel">
+                <button type="button" class="cf-settings-header" onclick="toggleAccordion('fw-external-body','fw-external-chevron')">
+                  <span style="flex:1;text-align:left" data-i18n="firewall.externalRules">External UFW Rules</span>
+                  <span class="cf-settings-status unconfigured" id="fw-external-badge">0</span>
+                  <span class="cf-settings-chevron" id="fw-external-chevron">›</span>
+                </button>
+                <div class="cf-settings-body acc-hidden" id="fw-external-body">
+                  <div class="fw-rules-wrap" id="fw-external-wrap" style="margin-top:0;display:none">
+                    <div class="fw-rules-head">
+                      <span style="font-size:13px;font-weight:700" data-i18n="firewall.externalRules">External UFW Rules</span>
+                      <span style="font-size:11px;color:var(--text-faint)" data-i18n="firewall.externalRulesHint">not managed by Hearth</span>
+                    </div>
+                    <table class="fw-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Action</th>
+                          <th>Dir</th>
+                          <th>To</th>
+                          <th>From</th>
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody id="fw-ext-tbody"></tbody>
+                    </table>
+                  </div>
                 </div>
-                <table class="fw-table">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>Action</th>
-                      <th>Dir</th>
-                      <th>To</th>
-                      <th>From</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody id="fw-ext-tbody"></tbody>
-                </table>
               </div>
 
               <!-- Live log -->
-              <div class="fw-log-panel" id="fw-log-panel">
-                <div class="fw-log-header">
-                  <span class="fw-log-dot" id="fw-log-dot"></span>
-                  <span class="fw-log-title" data-i18n="firewall.liveLog">Live Firewall Log</span>
-                  <input type="text" id="fw-log-filter" placeholder="Filter IP…" class="input" style="height:26px;font-size:11px;padding:0 8px;width:120px" oninput="fwRenderLogs()">
-                  <button class="btn sm ghost" id="fw-log-toggle-btn" onclick="fwToggleLiveLog()" data-i18n="firewall.logStart">Start</button>
-                </div>
-                <div class="fw-log-body" id="fw-log-body">
-                  <div style="padding:14px;color:var(--text-faint);font-size:12px" data-i18n="firewall.logHint">Press "Start" to begin monitoring firewall events.</div>
+              <div class="cf-settings-panel">
+                <button type="button" class="cf-settings-header" onclick="toggleAccordion('fw-log-body-wrap','fw-log-chevron')">
+                  <span style="flex:1;text-align:left" data-i18n="firewall.liveLog">Live Firewall Log</span>
+                  <span class="cf-settings-chevron" id="fw-log-chevron">›</span>
+                </button>
+                <div class="cf-settings-body acc-hidden" id="fw-log-body-wrap">
+                  <div class="fw-log-panel" id="fw-log-panel" style="margin-top:0">
+                    <div class="fw-log-header">
+                      <span class="fw-log-dot" id="fw-log-dot"></span>
+                      <span class="fw-log-title" data-i18n="firewall.liveLog">Live Firewall Log</span>
+                      <input type="text" id="fw-log-filter" placeholder="Filter IP…" class="input" style="height:26px;font-size:11px;padding:0 8px;width:120px" oninput="fwRenderLogs()">
+                      <button class="btn sm ghost" id="fw-log-toggle-btn" onclick="fwToggleLiveLog()" data-i18n="firewall.logStart">Start</button>
+                    </div>
+                    <div class="fw-log-body" id="fw-log-body">
+                      <div style="padding:14px;color:var(--text-faint);font-size:12px" data-i18n="firewall.logHint">Press "Start" to begin monitoring firewall events.</div>
+                    </div>
+                  </div>
                 </div>
               </div>
 

@@ -1076,6 +1076,39 @@ function openModal(id) {
 function closeModal(id) {
   document.getElementById(id).classList.remove('open');
 }
+
+// ---------- Generic disclosure accordion (Pattern 3: header + status badge + chevron) ----------
+// Reused across Firewall (Aliases/External Rules/Live Log) and Settings → Security (2FA/Passkeys/Users).
+// Hiding toggles a class (acc-hidden, display:none!important) rather than writing style.display
+// directly — some bodies need display:flex when shown (e.g. the 2FA/Passkeys panels), and clearing
+// style.display would fall back to the browser default of display:block instead of restoring that.
+function setAccordionOpen(bodyId, chevronId, open) {
+  const body = document.getElementById(bodyId);
+  if (!body) return;
+  body.classList.toggle('acc-hidden', !open);
+  document.getElementById(chevronId)?.classList.toggle('open', open);
+}
+function toggleAccordion(bodyId, chevronId) {
+  const body = document.getElementById(bodyId);
+  setAccordionOpen(bodyId, chevronId, !!body && body.classList.contains('acc-hidden'));
+}
+
+// ---------- Generic row overflow menu ("⋯") ----------
+// Reusable "more actions" dropdown for table/list rows that have more actions
+// than fit inline (currently: Reverse Proxy rule rows). One delegated listener
+// handles every instance: click the trigger to toggle its menu (closing any
+// other open one), click anywhere else to close.
+document.addEventListener('click', (e) => {
+  const trigger = e.target.closest('[data-row-menu-toggle]');
+  document.querySelectorAll('.row-menu-list.open').forEach((list) => {
+    if (!trigger || list !== trigger.nextElementSibling) list.classList.remove('open');
+  });
+  if (trigger) {
+    e.stopPropagation();
+    trigger.nextElementSibling?.classList.toggle('open');
+  }
+});
+
 document.querySelectorAll('[data-close]').forEach((b) =>
   b.addEventListener('click', () => b.closest('.modal-backdrop').classList.remove('open'))
 );
@@ -4170,6 +4203,16 @@ async function loadFirewall() {
   fwRenderAliases();
   fwPopulateAliasDatalists();
 
+  // Aliases accordion — status badge always reflects the count; auto-open only
+  // if aliases already exist, so returning users don't have to hunt for them
+  // while an empty setup stays out of the way.
+  const aliasBadge = document.getElementById('fw-aliases-badge');
+  if (aliasBadge) {
+    aliasBadge.textContent = _fwAliases.length;
+    aliasBadge.className   = `cf-settings-status ${_fwAliases.length ? 'configured' : 'unconfigured'}`;
+  }
+  setAccordionOpen('fw-aliases-body', 'fw-aliases-chevron', _fwAliases.length > 0);
+
   // External rules table
   const extWrap  = document.getElementById('fw-external-wrap');
   const extTbody = document.getElementById('fw-ext-tbody');
@@ -4186,6 +4229,11 @@ async function loadFirewall() {
       </tr>`).join('');
   } else {
     extWrap.style.display = 'none';
+  }
+  const extBadge = document.getElementById('fw-external-badge');
+  if (extBadge) {
+    extBadge.textContent = unmanaged.length;
+    extBadge.className   = `cf-settings-status ${unmanaged.length ? 'configured' : 'unconfigured'}`;
   }
 }
 
