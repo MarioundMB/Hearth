@@ -5195,11 +5195,109 @@ async function resolveUpdateBranch(branch, emit = () => {}) {
   }
 }
 
+// ── PATH A: Bind-Mount vorhanden — Update in-place direkt im Host-Checkout,
+// den docker-compose.yml über `.:/app/repo` mountet.
+async function updateInPlace(repoHostPath, branch, spawnUpdater, emit) {
+  console.log('[UPDATE] Volume mounted — updating in-place');
+  emit('log', 'Änderungen von GitHub laden…');
+  await gitExec(repoHostPath, ['fetch', '--quiet']).catch(() => {});
+  const remote = await gitExec(repoHostPath, ['rev-parse', '--short', `origin/${branch}`]);
+  const local  = await gitExec(repoHostPath, ['rev-parse', '--short', 'HEAD']);
+  emit('log', `Lokal: ${local} → Remote: ${remote}`);
+  if (local !== remote) {
+    emit('log', 'Code wird aktualisiert…');
+    await gitExec(repoHostPath, ['reset', '--hard', `origin/${branch}`]);
+    await gitExec(repoHostPath, ['clean', '-fd']).catch(() => {});
+  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(_REPO, 'package.json'), 'utf8'));
+  if (pkg.version === VERSION) {
+    emit('upToDate', VERSION);
+    return { upToDate: true, version: VERSION };
+  }
+  emit('log', `v${VERSION} → v${pkg.version}`);
+  _updateCache = { ts: 0, data: null };
+  emit('restarting', pkg.version);
+  spawnUpdater(repoHostPath);
+  return { upToDate: false, version: pkg.version };
+}
+
+// ── PATH B: Kein Bind-Mount — Klont per Named-Volume-Fallback statt direkt im
+// Host-Dateisystem zu arbeiten. Nutzt bewusst ein dediziertes alpine/git-Image
+// statt selfImage — selfImage ist das Image des aktuell laufenden Containers,
+// das (wie in PATH A) ein veraltetes Image aus einem unterbrochenen vorherigen
+// Update sein könnte.
+async function updateViaClone(branch, selfImage, spawnUpdater, emit) {
+  const GITHUB_REPO = 'https://github.com/MarioundMB/Hearth.git';
+  const UPDATE_VOL  = 'hearth-update-src';
+
+  console.log('[UPDATE] No bind-mount — using named-volume fallback');
+  emit('log', 'Kein Volume-Mount — klone Repository…');
+  await pullImage('alpine/git:latest').catch(() => {});
+
+  // Ensure named volume exists
+  await new Promise((resolve, reject) => {
+    const p = _spawn('docker', ['volume', 'create', UPDATE_VOL], { stdio: 'ignore' });
+    p.on('close', code => code === 0 ? resolve() : reject(new Error(`docker volume create fehlgeschlagen (code ${code})`)));
+  });
+
+  // Clean up any leftover clone container from a previous failed run
+  _spawn('docker', ['rm', '-f', 'hearth-git-clone'], { stdio: 'ignore' });
+
+  // Clone into named volume
+  emit('log', `Klone Branch '${branch}' von GitHub…`);
+  const cloneLog = await new Promise((resolve, reject) => {
+    let out = '';
+    const p = _spawn('docker', [
+      'run', '--rm', '--name', 'hearth-git-clone',
+      '--label', 'hearth.hide=true',
+      '--label', 'hearth.ephemeral=true',
+      '-v', `${UPDATE_VOL}:/dst`,
+      '--entrypoint', 'sh',
+      'alpine/git:latest',
+      '-c',
+      `git config --global --add safe.directory /dst 2>/dev/null; rm -rf /dst/* /dst/.[^.]* 2>/dev/null; git clone --depth=1 --branch ${branch} ${GITHUB_REPO} /dst 2>&1`,
+    ], { stdio: 'pipe' });
+    p.stdout?.on('data', d => { out += d; });
+    p.stderr?.on('data', d => { out += d; });
+    p.on('close', code => code === 0
+      ? resolve(out)
+      : reject(new Error(`git clone fehlgeschlagen (code ${code}): ${out.slice(-400)}`))
+    );
+  });
+  console.log('[UPDATE] Clone:', cloneLog.slice(-120));
+  emit('log', 'Repository geklont');
+
+  // Read version from cloned repo (use selfImage — already local)
+  const pkgJson = await new Promise(resolve => {
+    let out = '';
+    const p = _spawn('docker', [
+      'run', '--rm', '--label', 'hearth.hide=true', '--label', 'hearth.ephemeral=true',
+      '-v', `${UPDATE_VOL}:/src`, selfImage, 'cat', '/src/package.json',
+    ], { stdio: 'pipe' });
+    p.stdout?.on('data', d => { out += d; });
+    p.on('close', () => resolve(out));
+  }).catch(() => '{}');
+
+  let newVersion = null;
+  try { newVersion = JSON.parse(pkgJson).version; } catch (_) {}
+  if (newVersion && newVersion === VERSION) {
+    emit('upToDate', newVersion);
+    return { upToDate: true, version: newVersion };
+  }
+  emit('log', `v${VERSION} → v${newVersion}`);
+  _updateCache = { ts: 0, data: null };
+  emit('restarting', newVersion);
+  spawnUpdater(UPDATE_VOL);
+  return { upToDate: false, version: newVersion };
+}
+
+// Dünner Dispatcher: ermittelt Branch, Self-Container und ob /app/repo per
+// Bind-Mount vom Host verfügbar ist, und delegiert dann an PATH A
+// (updateInPlace) oder PATH B (updateViaClone) — Verzweigungslogik selbst
+// unverändert gegenüber vorher, nur strukturell in eigene Funktionen aufgeteilt.
 async function runHearthSelfUpdate(emit = () => {}) {
   emit('log', 'Branch wird geprüft…');
   const branch      = await resolveUpdateBranch((runtimeConfig.updateBranch || 'main').trim(), emit);
-  const GITHUB_REPO = 'https://github.com/MarioundMB/Hearth.git';
-  const UPDATE_VOL  = 'hearth-update-src';
 
   // Find self container
   const allC = await docker.listContainers({ all: true }).catch(() => []);
@@ -5285,94 +5383,9 @@ async function runHearthSelfUpdate(emit = () => {}) {
     ], { detached: true, stdio: 'ignore' }).unref();
   }
 
-  // ── PATH A: bind-mount present — update in-place ──────────────────────────
-  if (hasVolume) {
-    console.log('[UPDATE] Volume mounted — updating in-place');
-    emit('log', 'Änderungen von GitHub laden…');
-    await gitExec(repoHostPath, ['fetch', '--quiet']).catch(() => {});
-    const remote = await gitExec(repoHostPath, ['rev-parse', '--short', `origin/${branch}`]);
-    const local  = await gitExec(repoHostPath, ['rev-parse', '--short', 'HEAD']);
-    emit('log', `Lokal: ${local} → Remote: ${remote}`);
-    if (local !== remote) {
-      emit('log', 'Code wird aktualisiert…');
-      await gitExec(repoHostPath, ['reset', '--hard', `origin/${branch}`]);
-      await gitExec(repoHostPath, ['clean', '-fd']).catch(() => {});
-    }
-    const pkg = JSON.parse(fs.readFileSync(path.join(_REPO, 'package.json'), 'utf8'));
-    if (pkg.version === VERSION) {
-      emit('upToDate', VERSION);
-      return { upToDate: true, version: VERSION };
-    }
-    emit('log', `v${VERSION} → v${pkg.version}`);
-    _updateCache = { ts: 0, data: null };
-    emit('restarting', pkg.version);
-    spawnUpdater(repoHostPath);
-    return { upToDate: false, version: pkg.version };
-  }
-
-  // ── PATH B: no bind-mount — clone via named volume ─────────────────────────
-  // Uses a dedicated alpine/git image rather than selfImage — selfImage is
-  // whatever the currently-running container happens to be, which (same as
-  // PATH A) could be a stale image from an interrupted previous update.
-  console.log('[UPDATE] No bind-mount — using named-volume fallback');
-  emit('log', 'Kein Volume-Mount — klone Repository…');
-  await pullImage('alpine/git:latest').catch(() => {});
-
-  // Ensure named volume exists
-  await new Promise((resolve, reject) => {
-    const p = _spawn('docker', ['volume', 'create', UPDATE_VOL], { stdio: 'ignore' });
-    p.on('close', code => code === 0 ? resolve() : reject(new Error(`docker volume create fehlgeschlagen (code ${code})`)));
-  });
-
-  // Clean up any leftover clone container from a previous failed run
-  _spawn('docker', ['rm', '-f', 'hearth-git-clone'], { stdio: 'ignore' });
-
-  // Clone into named volume
-  emit('log', `Klone Branch '${branch}' von GitHub…`);
-  const cloneLog = await new Promise((resolve, reject) => {
-    let out = '';
-    const p = _spawn('docker', [
-      'run', '--rm', '--name', 'hearth-git-clone',
-      '--label', 'hearth.hide=true',
-      '--label', 'hearth.ephemeral=true',
-      '-v', `${UPDATE_VOL}:/dst`,
-      '--entrypoint', 'sh',
-      'alpine/git:latest',
-      '-c',
-      `git config --global --add safe.directory /dst 2>/dev/null; rm -rf /dst/* /dst/.[^.]* 2>/dev/null; git clone --depth=1 --branch ${branch} ${GITHUB_REPO} /dst 2>&1`,
-    ], { stdio: 'pipe' });
-    p.stdout?.on('data', d => { out += d; });
-    p.stderr?.on('data', d => { out += d; });
-    p.on('close', code => code === 0
-      ? resolve(out)
-      : reject(new Error(`git clone fehlgeschlagen (code ${code}): ${out.slice(-400)}`))
-    );
-  });
-  console.log('[UPDATE] Clone:', cloneLog.slice(-120));
-  emit('log', 'Repository geklont');
-
-  // Read version from cloned repo (use selfImage — already local)
-  const pkgJson = await new Promise(resolve => {
-    let out = '';
-    const p = _spawn('docker', [
-      'run', '--rm', '--label', 'hearth.hide=true', '--label', 'hearth.ephemeral=true',
-      '-v', `${UPDATE_VOL}:/src`, selfImage, 'cat', '/src/package.json',
-    ], { stdio: 'pipe' });
-    p.stdout?.on('data', d => { out += d; });
-    p.on('close', () => resolve(out));
-  }).catch(() => '{}');
-
-  let newVersion = null;
-  try { newVersion = JSON.parse(pkgJson).version; } catch (_) {}
-  if (newVersion && newVersion === VERSION) {
-    emit('upToDate', newVersion);
-    return { upToDate: true, version: newVersion };
-  }
-  emit('log', `v${VERSION} → v${newVersion}`);
-  _updateCache = { ts: 0, data: null };
-  emit('restarting', newVersion);
-  spawnUpdater(UPDATE_VOL);
-  return { upToDate: false, version: newVersion };
+  return hasVolume
+    ? updateInPlace(repoHostPath, branch, spawnUpdater, emit)
+    : updateViaClone(branch, selfImage, spawnUpdater, emit);
 }
 
 // Recreating a container (stop → remove → create) to apply an edit, image
