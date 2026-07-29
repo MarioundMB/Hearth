@@ -153,6 +153,15 @@ function renderDisks() {
   }).join('');
 }
 
+// Monitoring-Karten (Network/Storage/Temperature/System): Auf-/Zu-Zustand
+// pro Karte in localStorage merken, damit er einen Reload übersteht.
+document.querySelectorAll('.mon-card-collapsible[data-mon-key]').forEach((el) => {
+  const storageKey = `hearth-mon-card-${el.dataset.monKey}`;
+  const stored = localStorage.getItem(storageKey);
+  if (stored !== null) el.open = stored === '1';
+  el.addEventListener('toggle', () => localStorage.setItem(storageKey, el.open ? '1' : '0'));
+});
+
 // Disk-Tab-Wechsel
 document.querySelectorAll('[data-disktab]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -465,6 +474,8 @@ function populateEditForm(ins) {
   document.getElementById('cd-hearth-name').value = l['hearth.name'] || '';
   document.getElementById('cd-hearth-icon').value = l['hearth.icon'] || '';
   document.getElementById('cd-hearth-url').value  = l['hearth.url']  || '';
+  // Appearance-Section: bereits offen anzeigen, wenn schon Hearth-Labels gesetzt sind
+  document.getElementById('cd-sec-appearance').open = !!(l['hearth.name'] || l['hearth.icon'] || l['hearth.url']);
 
   // Web UI port dropdown — one option per published TCP port, auto-detected
   // port pre-selected unless hearth.port already pins a specific one.
@@ -503,6 +514,8 @@ function populateEditForm(ins) {
     const host = m.Type === 'volume' ? m.Name : m.Source;
     volsBox.appendChild(edVolRow(host, m.Destination));
   }
+  // Storage-Section: bereits offen anzeigen, wenn schon Volumes gemountet sind
+  document.getElementById('cd-sec-storage').open = volsBox.children.length > 0;
 
   // Env
   const envBox = document.getElementById('cd-envs');
@@ -511,6 +524,8 @@ function populateEditForm(ins) {
     const idx = e.indexOf('=');
     envBox.appendChild(edKvRow(idx >= 0 ? e.slice(0, idx) : e, idx >= 0 ? e.slice(idx + 1) : ''));
   }
+  // Env-Section: bereits offen anzeigen, wenn schon Variablen gesetzt sind
+  document.getElementById('cd-sec-env').open = envBox.children.length > 0;
 
   // Custom labels (skip internal Docker/hearth ones)
   const labelsBox = document.getElementById('cd-labels');
@@ -520,6 +535,11 @@ function populateEditForm(ins) {
     if (skipPrefixes.some((p) => k.startsWith(p))) continue;
     labelsBox.appendChild(edKvRow(k, v, 'label key', 'value'));
   }
+
+  // Advanced-Section: bereits offen anzeigen, wenn sie von der Default-Konfiguration abweicht
+  const restartVal = ins.HostConfig?.RestartPolicy?.Name || 'unless-stopped';
+  document.getElementById('cd-sec-advanced').open =
+    !!ins.Config?.Hostname || !!ins.HostConfig?.Privileged || restartVal !== 'unless-stopped' || labelsBox.children.length > 0;
 }
 
 // Add-Buttons im Edit-Formular
@@ -749,22 +769,35 @@ document.getElementById('images').addEventListener('click', async (e) => {
   }
 });
 
-document.getElementById('pull-image').addEventListener('click', async () => {
-  const image = prompt(t('images.pullPrompt'));
+document.getElementById('pull-image').addEventListener('click', () => {
+  const nameInput = document.getElementById('img-pull-name');
+  nameInput.value = '';
+  document.getElementById('img-pull-form').style.display     = '';
+  document.getElementById('img-pull-foot').style.display     = '';
+  document.getElementById('img-pull-progress').style.display = 'none';
+  openModal('modal-image-pull');
+  setTimeout(() => nameInput.focus(), 50);
+});
+
+document.getElementById('img-pull-name').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') document.getElementById('img-pull-submit').click();
+});
+
+document.getElementById('img-pull-submit').addEventListener('click', async () => {
+  const image = document.getElementById('img-pull-name').value.trim();
   if (!image) return;
-  const btn = document.getElementById('pull-image');
-  btn.disabled = true;
-  btn.textContent = t('images.pulling');
-  toast(t('toast.imagePulling', { image }), 'info');
+  document.getElementById('img-pull-form').style.display     = 'none';
+  document.getElementById('img-pull-foot').style.display     = 'none';
+  document.getElementById('img-pull-progress').style.display = '';
+  document.getElementById('img-pull-status').textContent     = t('toast.imagePulling', { image });
   try {
     await api('POST', '/api/images/pull', { image });
+    closeModal('modal-image-pull');
     toast(t('toast.imagePulled', { image }));
     loadImages();
   } catch (err) {
+    closeModal('modal-image-pull');
     showDockerError(err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = t('images.pull');
   }
 });
 
@@ -836,14 +869,21 @@ function updateSidebarActive() {
     const vp = item.dataset.volPath;
     item.classList.toggle('active', vp && (currentPath === vp || currentPath.startsWith(vp + '/')));
   });
+  const select = document.getElementById('fm-vol-select');
+  if (select) {
+    const match = [...select.options].find((o) => o.value && (currentPath === o.value || currentPath.startsWith(o.value + '/')));
+    if (match) select.value = match.value;
+  }
 }
 
 async function loadVolumes() {
-  const box = document.getElementById('fm-volumes');
+  const box    = document.getElementById('fm-volumes');
+  const select = document.getElementById('fm-vol-select');
   try {
     const data = await api('GET', '/api/files/volumes');
     if (!data.volumes || !data.volumes.length) {
       box.innerHTML = '';
+      if (select) select.innerHTML = '';
       return;
     }
     box.innerHTML = data.volumes.map((v) => {
@@ -862,8 +902,17 @@ async function loadVolumes() {
         </div>
       </div>`;
     }).join('');
+    // Mobile volume picker — same data, plain <option>s (with usage where known)
+    if (select) {
+      select.innerHTML = data.volumes.map((v) => {
+        const usedStr = v.total > 0 ? ` (${fmtBytes(v.used)} / ${fmtBytes(v.total)})` : '';
+        const isActive = currentPath === v.path || currentPath.startsWith(v.path + '/');
+        return `<option value="${esc(v.path)}"${isActive ? ' selected' : ''}>${esc(v.name)}${usedStr}</option>`;
+      }).join('');
+    }
   } catch (_) {
     document.getElementById('fm-volumes').innerHTML = '';
+    if (select) select.innerHTML = '';
   }
 }
 
@@ -871,6 +920,10 @@ document.getElementById('fm-volumes').addEventListener('click', (e) => {
   const item = e.target.closest('[data-vol-path]');
   if (!item) return;
   navigate(item.dataset.volPath);
+});
+
+document.getElementById('fm-vol-select')?.addEventListener('change', (e) => {
+  if (e.target.value) navigate(e.target.value);
 });
 
 function getFileIconClass(name, isDir) {
@@ -1081,6 +1134,39 @@ function openModal(id) {
 function closeModal(id) {
   document.getElementById(id).classList.remove('open');
 }
+
+// ---------- Generic disclosure accordion (Pattern 3: header + status badge + chevron) ----------
+// Reused across Firewall (Aliases/External Rules/Live Log) and Settings → Security (2FA/Passkeys/Users).
+// Hiding toggles a class (acc-hidden, display:none!important) rather than writing style.display
+// directly — some bodies need display:flex when shown (e.g. the 2FA/Passkeys panels), and clearing
+// style.display would fall back to the browser default of display:block instead of restoring that.
+function setAccordionOpen(bodyId, chevronId, open) {
+  const body = document.getElementById(bodyId);
+  if (!body) return;
+  body.classList.toggle('acc-hidden', !open);
+  document.getElementById(chevronId)?.classList.toggle('open', open);
+}
+function toggleAccordion(bodyId, chevronId) {
+  const body = document.getElementById(bodyId);
+  setAccordionOpen(bodyId, chevronId, !!body && body.classList.contains('acc-hidden'));
+}
+
+// ---------- Generic row overflow menu ("⋯") ----------
+// Reusable "more actions" dropdown for table/list rows that have more actions
+// than fit inline (currently: Reverse Proxy rule rows). One delegated listener
+// handles every instance: click the trigger to toggle its menu (closing any
+// other open one), click anywhere else to close.
+document.addEventListener('click', (e) => {
+  const trigger = e.target.closest('[data-row-menu-toggle]');
+  document.querySelectorAll('.row-menu-list.open').forEach((list) => {
+    if (!trigger || list !== trigger.nextElementSibling) list.classList.remove('open');
+  });
+  if (trigger) {
+    e.stopPropagation();
+    trigger.nextElementSibling?.classList.toggle('open');
+  }
+});
+
 document.querySelectorAll('[data-close]').forEach((b) =>
   b.addEventListener('click', () => b.closest('.modal-backdrop').classList.remove('open'))
 );
@@ -1641,6 +1727,11 @@ async function loadUserList() {
   try {
     const users = await api('GET', '/api/users');
     const me    = (await api('GET', '/api/me')).user;
+    const badge = document.getElementById('sec-users-badge');
+    if (badge) {
+      badge.textContent = users.length;
+      badge.className   = `cf-settings-status ${users.length ? 'configured' : 'unconfigured'}`;
+    }
     const list  = document.getElementById('sec-user-list');
     list.innerHTML = users.map(u => `
       <div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)">
@@ -1786,6 +1877,12 @@ async function loadTotpStatus() {
     badge.style.cssText = enabled
       ? 'font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;background:rgba(52,199,89,.15);color:#34c759;border:1px solid rgba(52,199,89,.3)'
       : 'font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;background:var(--panel-2);color:var(--text-faint);border:1px solid var(--border)';
+    // Mirror the same status onto the collapsed accordion header badge
+    const summaryBadge = document.getElementById('sec-2fa-summary-badge');
+    if (summaryBadge) {
+      summaryBadge.textContent = enabled ? 'Aktiviert' : 'Deaktiviert';
+      summaryBadge.className   = `cf-settings-status ${enabled ? 'configured' : 'unconfigured'}`;
+    }
     actions.innerHTML = enabled
       ? `<button class="btn sm ghost" id="totp-disable-open-btn" style="color:var(--danger,#e74c3c);border-color:var(--danger,#e74c3c)">2FA deaktivieren</button>`
       : `<button class="btn sm ghost" id="totp-setup-open-btn">2FA einrichten</button>`;
@@ -1902,6 +1999,13 @@ document.getElementById('passkey-goto-https-btn').addEventListener('click', () =
 });
 
 // ── Passkeys ────────────────────────────────────────────────────────────────
+function _secSetPasskeysBadge(count) {
+  const badge = document.getElementById('sec-passkeys-badge');
+  if (!badge) return;
+  badge.textContent = count;
+  badge.className   = `cf-settings-status ${count ? 'configured' : 'unconfigured'}`;
+}
+
 async function loadPasskeys() {
   const isSecure = window.isSecureContext && window.PublicKeyCredential;
   const hint = document.getElementById('passkey-unavail-hint');
@@ -1910,12 +2014,14 @@ async function loadPasskeys() {
     hint.style.display = 'flex';
     addArea.style.display = 'none';
     document.getElementById('passkey-list').innerHTML = '';
+    _secSetPasskeysBadge(0);
     return;
   }
   hint.style.display = 'none';
   addArea.style.display = '';
   try {
     const keys = await api('GET', '/api/passkeys');
+    _secSetPasskeysBadge(keys.length);
     const list = document.getElementById('passkey-list');
     if (!keys.length) {
       list.innerHTML = '<div style="font-size:12px;color:var(--text-faint)">Noch keine Passkeys registriert.</div>';
@@ -3099,15 +3205,20 @@ async function loadProxyRules() {
         </div>
       </div>
       <div class="proxy-actions">
-        <button class="btn sm ghost proxy-test-btn" data-proxy-test="${esc(r.id)}" title="Test connection">⚡</button>
-        <button class="btn sm ghost" data-proxy-logs="${esc(r.id)}" title="Traffic logs">📊</button>
-        <button class="btn sm ghost proxy-copy-btn" data-proxy-copy="${esc(r.domain)}" title="Copy domain">⎘</button>
         <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
           <input type="checkbox" ${r.enabled ? 'checked' : ''} data-proxy-toggle="${esc(r.id)}" />
           <span class="toggle-track"></span>
         </label>
-        <button class="btn sm ghost" data-proxy-edit="${esc(r.id)}">✎</button>
-        <button class="btn sm danger" data-proxy-del="${esc(r.id)}">🗑</button>
+        <button class="btn sm ghost" data-proxy-edit="${esc(r.id)}" title="Edit">✎</button>
+        <div class="row-menu">
+          <button class="btn sm ghost row-menu-btn" data-row-menu-toggle title="More actions">⋯</button>
+          <div class="row-menu-list">
+            <button class="row-menu-item proxy-test-btn" data-proxy-test="${esc(r.id)}"><span class="row-menu-icon">⚡</span>${t('proxy.testConnection')}</button>
+            <button class="row-menu-item" data-proxy-logs="${esc(r.id)}"><span class="row-menu-icon">📊</span>${t('proxy.trafficLogs')}</button>
+            <button class="row-menu-item proxy-copy-btn" data-proxy-copy="${esc(r.domain)}"><span class="row-menu-icon">⎘</span>${t('proxy.copyDomain')}</button>
+            <button class="row-menu-item danger" data-proxy-del="${esc(r.id)}"><span class="row-menu-icon">🗑</span>${t('files.delete')}</button>
+          </div>
+        </div>
       </div>
     </div>`;
   }).join('');
@@ -4175,6 +4286,16 @@ async function loadFirewall() {
   fwRenderAliases();
   fwPopulateAliasDatalists();
 
+  // Aliases accordion — status badge always reflects the count; auto-open only
+  // if aliases already exist, so returning users don't have to hunt for them
+  // while an empty setup stays out of the way.
+  const aliasBadge = document.getElementById('fw-aliases-badge');
+  if (aliasBadge) {
+    aliasBadge.textContent = _fwAliases.length;
+    aliasBadge.className   = `cf-settings-status ${_fwAliases.length ? 'configured' : 'unconfigured'}`;
+  }
+  setAccordionOpen('fw-aliases-body', 'fw-aliases-chevron', _fwAliases.length > 0);
+
   // External rules table
   const extWrap  = document.getElementById('fw-external-wrap');
   const extTbody = document.getElementById('fw-ext-tbody');
@@ -4191,6 +4312,11 @@ async function loadFirewall() {
       </tr>`).join('');
   } else {
     extWrap.style.display = 'none';
+  }
+  const extBadge = document.getElementById('fw-external-badge');
+  if (extBadge) {
+    extBadge.textContent = unmanaged.length;
+    extBadge.className   = `cf-settings-status ${unmanaged.length ? 'configured' : 'unconfigured'}`;
   }
 }
 

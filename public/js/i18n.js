@@ -401,6 +401,7 @@ const I18N = {
     'firewall.managedRules': 'Regeln', 'firewall.enable': 'Aktivieren', 'firewall.disable': 'Deaktivieren', 'firewall.destination': 'Ziel',
     'firewall.export': 'Exportieren', 'firewall.import': 'Importieren',
     'firewall.aliases': 'Aliases', 'firewall.addAlias': '+ Alias hinzufügen', 'firewall.addAliasTitle': 'Alias hinzufügen', 'firewall.editAliasTitle': 'Alias bearbeiten',
+    'firewall.externalRules': 'Externe UFW-Regeln', 'firewall.externalRulesHint': 'nicht von Hearth verwaltet',
     'firewall.aliasName': 'Name', 'firewall.aliasKind': 'Art', 'firewall.aliasKindNetwork': 'Netzwerk / IP', 'firewall.aliasKindPort': 'Port',
     'firewall.aliasMembers': 'Mitglieder', 'firewall.aliasesEmpty': 'Keine Aliases konfiguriert.',
     'firewall.aliasMembersHintNetwork': 'Kommagetrennte IPs oder CIDR-Bereiche (IPv4 oder IPv6).', 'firewall.aliasMembersHintPort': 'Kommagetrennte Ports oder Bereiche (z.B. 80, 443, 8000:9000).',
@@ -485,6 +486,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Node-Prozess neu starten',
     'settings.hearthRestartBtn': 'Neu starten',
     'settings.serverHardware': 'Server-Hardware',
+    'settings.dangerZone': '⚠ Danger Zone',
     'settings.serverRebootLabel': 'Server neu starten',
     'settings.serverRebootSub': 'Hardware-Neustart (Reboot)',
     'settings.serverRebootBtn': 'Neustart',
@@ -556,6 +558,7 @@ const I18N = {
     'theme.resetToast': 'Theme zurückgesetzt',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Nicht verfügbar',
+    'proxy.testConnection': 'Verbindung testen', 'proxy.trafficLogs': 'Traffic-Logs', 'proxy.copyDomain': 'Domain kopieren',
   },
 
   en: {
@@ -921,6 +924,7 @@ const I18N = {
     'firewall.managedRules': 'rules', 'firewall.enable': 'Enable', 'firewall.disable': 'Disable', 'firewall.destination': 'Destination',
     'firewall.export': 'Export', 'firewall.import': 'Import',
     'firewall.aliases': 'Aliases', 'firewall.addAlias': '+ Add Alias', 'firewall.addAliasTitle': 'Add Alias', 'firewall.editAliasTitle': 'Edit Alias',
+    'firewall.externalRules': 'External UFW Rules', 'firewall.externalRulesHint': 'not managed by Hearth',
     'firewall.aliasName': 'Name', 'firewall.aliasKind': 'Kind', 'firewall.aliasKindNetwork': 'Network / IP', 'firewall.aliasKindPort': 'Port',
     'firewall.aliasMembers': 'Members', 'firewall.aliasesEmpty': 'No aliases configured.',
     'firewall.aliasMembersHintNetwork': 'Comma-separated IPs or CIDR ranges (IPv4 or IPv6).', 'firewall.aliasMembersHintPort': 'Comma-separated ports or ranges (e.g. 80, 443, 8000:9000).',
@@ -996,6 +1000,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Restart the Node process',
     'settings.hearthRestartBtn': 'Restart',
     'settings.serverHardware': 'Server Hardware',
+    'settings.dangerZone': '⚠ Danger Zone',
     'settings.serverRebootLabel': 'Reboot Server',
     'settings.serverRebootSub': 'Hardware restart (reboot)',
     'settings.serverRebootBtn': 'Reboot',
@@ -1063,6 +1068,7 @@ const I18N = {
     'theme.resetToast': 'Theme reset',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Not available',
+    'proxy.testConnection': 'Test connection', 'proxy.trafficLogs': 'Traffic logs', 'proxy.copyDomain': 'Copy domain',
   },
 
   ro: {
@@ -1386,6 +1392,7 @@ const I18N = {
     'firewall.liveLog': 'Jurnal Firewall Live', 'firewall.logStart': 'Pornire', 'firewall.logStop': 'Oprire',
     'firewall.export': 'Exportă', 'firewall.import': 'Importă',
     'firewall.aliases': 'Aliasuri', 'firewall.addAlias': '+ Adaugă alias', 'firewall.addAliasTitle': 'Adaugă alias', 'firewall.editAliasTitle': 'Editează alias',
+    'firewall.externalRules': 'Reguli UFW externe', 'firewall.externalRulesHint': 'nu sunt gestionate de Hearth',
     'firewall.aliasName': 'Nume', 'firewall.aliasKind': 'Tip', 'firewall.aliasKindNetwork': 'Rețea / IP', 'firewall.aliasKindPort': 'Port',
     'firewall.aliasMembers': 'Membri', 'firewall.aliasesEmpty': 'Niciun alias configurat.',
     'firewall.aliasMembersHintNetwork': 'IP-uri sau intervale CIDR separate prin virgulă (IPv4 sau IPv6).', 'firewall.aliasMembersHintPort': 'Porturi sau intervale separate prin virgulă (ex. 80, 443, 8000:9000).',
@@ -1461,6 +1468,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Repornire proces Node',
     'settings.hearthRestartBtn': 'Repornire',
     'settings.serverHardware': 'Hardware Server',
+    'settings.dangerZone': '⚠ Zonă periculoasă',
     'settings.serverRebootLabel': 'Repornire Server',
     'settings.serverRebootSub': 'Repornire hardware',
     'settings.serverRebootBtn': 'Repornire',
@@ -1528,6 +1536,7 @@ const I18N = {
     'theme.resetToast': 'Temă resetată',
     'theme.viaUrl': '(prin URL)',
     'theme.notAvailable': 'Indisponibil',
+    'proxy.testConnection': 'Testează conexiunea', 'proxy.trafficLogs': 'Jurnal trafic', 'proxy.copyDomain': 'Copiază domeniul',
   },
 
   fr: {
@@ -1851,6 +1860,7 @@ const I18N = {
     'firewall.liveLog': 'Journal Firewall en direct', 'firewall.logStart': 'Démarrer', 'firewall.logStop': 'Arrêter',
     'firewall.export': 'Exporter', 'firewall.import': 'Importer',
     'firewall.aliases': 'Alias', 'firewall.addAlias': '+ Ajouter un alias', 'firewall.addAliasTitle': 'Ajouter un alias', 'firewall.editAliasTitle': 'Modifier l\'alias',
+    'firewall.externalRules': 'Règles UFW externes', 'firewall.externalRulesHint': 'non gérées par Hearth',
     'firewall.aliasName': 'Nom', 'firewall.aliasKind': 'Type', 'firewall.aliasKindNetwork': 'Réseau / IP', 'firewall.aliasKindPort': 'Port',
     'firewall.aliasMembers': 'Membres', 'firewall.aliasesEmpty': 'Aucun alias configuré.',
     'firewall.aliasMembersHintNetwork': 'IP ou plages CIDR séparées par des virgules (IPv4 ou IPv6).', 'firewall.aliasMembersHintPort': 'Ports ou plages séparés par des virgules (ex. 80, 443, 8000:9000).',
@@ -1926,6 +1936,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Redémarrer le processus Node',
     'settings.hearthRestartBtn': 'Redémarrer',
     'settings.serverHardware': 'Matériel Serveur',
+    'settings.dangerZone': '⚠ Zone dangereuse',
     'settings.serverRebootLabel': 'Redémarrer le serveur',
     'settings.serverRebootSub': 'Redémarrage matériel',
     'settings.serverRebootBtn': 'Redémarrage',
@@ -1993,6 +2004,7 @@ const I18N = {
     'theme.resetToast': 'Thème réinitialisé',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Non disponible',
+    'proxy.testConnection': 'Tester la connexion', 'proxy.trafficLogs': 'Journaux de trafic', 'proxy.copyDomain': 'Copier le domaine',
   },
 
   es: {
@@ -2316,6 +2328,7 @@ const I18N = {
     'firewall.liveLog': 'Registro Firewall en vivo', 'firewall.logStart': 'Iniciar', 'firewall.logStop': 'Detener',
     'firewall.export': 'Exportar', 'firewall.import': 'Importar',
     'firewall.aliases': 'Alias', 'firewall.addAlias': '+ Agregar alias', 'firewall.addAliasTitle': 'Agregar alias', 'firewall.editAliasTitle': 'Editar alias',
+    'firewall.externalRules': 'Reglas UFW externas', 'firewall.externalRulesHint': 'no gestionadas por Hearth',
     'firewall.aliasName': 'Nombre', 'firewall.aliasKind': 'Tipo', 'firewall.aliasKindNetwork': 'Red / IP', 'firewall.aliasKindPort': 'Puerto',
     'firewall.aliasMembers': 'Miembros', 'firewall.aliasesEmpty': 'No hay alias configurados.',
     'firewall.aliasMembersHintNetwork': 'IPs o rangos CIDR separados por comas (IPv4 o IPv6).', 'firewall.aliasMembersHintPort': 'Puertos o rangos separados por comas (ej. 80, 443, 8000:9000).',
@@ -2391,6 +2404,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Reiniciar el proceso Node',
     'settings.hearthRestartBtn': 'Reiniciar',
     'settings.serverHardware': 'Hardware del Servidor',
+    'settings.dangerZone': '⚠ Zona peligrosa',
     'settings.serverRebootLabel': 'Reiniciar servidor',
     'settings.serverRebootSub': 'Reinicio de hardware',
     'settings.serverRebootBtn': 'Reinicio',
@@ -2458,6 +2472,7 @@ const I18N = {
     'theme.resetToast': 'Tema restablecido',
     'theme.viaUrl': '(vía URL)',
     'theme.notAvailable': 'No disponible',
+    'proxy.testConnection': 'Probar conexión', 'proxy.trafficLogs': 'Registros de tráfico', 'proxy.copyDomain': 'Copiar dominio',
   },
 
   it: {
@@ -2782,6 +2797,7 @@ const I18N = {
     'firewall.liveLog': 'Log Firewall in tempo reale', 'firewall.logStart': 'Avvia', 'firewall.logStop': 'Ferma',
     'firewall.export': 'Esporta', 'firewall.import': 'Importa',
     'firewall.aliases': 'Alias', 'firewall.addAlias': '+ Aggiungi alias', 'firewall.addAliasTitle': 'Aggiungi alias', 'firewall.editAliasTitle': 'Modifica alias',
+    'firewall.externalRules': 'Regole UFW esterne', 'firewall.externalRulesHint': 'non gestite da Hearth',
     'firewall.aliasName': 'Nome', 'firewall.aliasKind': 'Tipo', 'firewall.aliasKindNetwork': 'Rete / IP', 'firewall.aliasKindPort': 'Porta',
     'firewall.aliasMembers': 'Membri', 'firewall.aliasesEmpty': 'Nessun alias configurato.',
     'firewall.aliasMembersHintNetwork': 'IP o intervalli CIDR separati da virgola (IPv4 o IPv6).', 'firewall.aliasMembersHintPort': 'Porte o intervalli separati da virgola (es. 80, 443, 8000:9000).',
@@ -2857,6 +2873,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Riavvia il processo Node',
     'settings.hearthRestartBtn': 'Riavvia',
     'settings.serverHardware': 'Hardware Server',
+    'settings.dangerZone': '⚠ Zona pericolosa',
     'settings.serverRebootLabel': 'Riavvia server',
     'settings.serverRebootSub': 'Riavvio hardware',
     'settings.serverRebootBtn': 'Riavvio',
@@ -2924,6 +2941,7 @@ const I18N = {
     'theme.resetToast': 'Tema ripristinato',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Non disponibile',
+    'proxy.testConnection': 'Testa connessione', 'proxy.trafficLogs': 'Log del traffico', 'proxy.copyDomain': 'Copia dominio',
   },
 
   pl: {
@@ -3247,6 +3265,7 @@ const I18N = {
     'firewall.liveLog': 'Dziennik Firewall na żywo', 'firewall.logStart': 'Uruchom', 'firewall.logStop': 'Zatrzymaj',
     'firewall.export': 'Eksportuj', 'firewall.import': 'Importuj',
     'firewall.aliases': 'Aliasy', 'firewall.addAlias': '+ Dodaj alias', 'firewall.addAliasTitle': 'Dodaj alias', 'firewall.editAliasTitle': 'Edytuj alias',
+    'firewall.externalRules': 'Zewnętrzne reguły UFW', 'firewall.externalRulesHint': 'niezarządzane przez Hearth',
     'firewall.aliasName': 'Nazwa', 'firewall.aliasKind': 'Typ', 'firewall.aliasKindNetwork': 'Sieć / IP', 'firewall.aliasKindPort': 'Port',
     'firewall.aliasMembers': 'Elementy', 'firewall.aliasesEmpty': 'Brak skonfigurowanych aliasów.',
     'firewall.aliasMembersHintNetwork': 'Adresy IP lub zakresy CIDR oddzielone przecinkami (IPv4 lub IPv6).', 'firewall.aliasMembersHintPort': 'Porty lub zakresy oddzielone przecinkami (np. 80, 443, 8000:9000).',
@@ -3322,6 +3341,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Uruchom ponownie proces Node',
     'settings.hearthRestartBtn': 'Uruchom ponownie',
     'settings.serverHardware': 'Sprzęt serwera',
+    'settings.dangerZone': '⚠ Strefa niebezpieczna',
     'settings.serverRebootLabel': 'Uruchom ponownie serwer',
     'settings.serverRebootSub': 'Ponowne uruchomienie sprzętu',
     'settings.serverRebootBtn': 'Uruchom ponownie',
@@ -3389,6 +3409,7 @@ const I18N = {
     'theme.resetToast': 'Zresetowano motyw',
     'theme.viaUrl': '(przez URL)',
     'theme.notAvailable': 'Niedostępne',
+    'proxy.testConnection': 'Testuj połączenie', 'proxy.trafficLogs': 'Dziennik ruchu', 'proxy.copyDomain': 'Kopiuj domenę',
   },
 
   nl: {
@@ -3712,6 +3733,7 @@ const I18N = {
     'firewall.liveLog': 'Live Firewall-logboek', 'firewall.logStart': 'Starten', 'firewall.logStop': 'Stoppen',
     'firewall.export': 'Exporteren', 'firewall.import': 'Importeren',
     'firewall.aliases': 'Aliassen', 'firewall.addAlias': '+ Alias toevoegen', 'firewall.addAliasTitle': 'Alias toevoegen', 'firewall.editAliasTitle': 'Alias bewerken',
+    'firewall.externalRules': 'Externe UFW-regels', 'firewall.externalRulesHint': 'niet beheerd door Hearth',
     'firewall.aliasName': 'Naam', 'firewall.aliasKind': 'Type', 'firewall.aliasKindNetwork': 'Netwerk / IP', 'firewall.aliasKindPort': 'Poort',
     'firewall.aliasMembers': 'Leden', 'firewall.aliasesEmpty': 'Geen aliassen geconfigureerd.',
     'firewall.aliasMembersHintNetwork': 'Kommagescheiden IP\'s of CIDR-bereiken (IPv4 of IPv6).', 'firewall.aliasMembersHintPort': 'Kommagescheiden poorten of bereiken (bijv. 80, 443, 8000:9000).',
@@ -3787,6 +3809,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Node-proces herstarten',
     'settings.hearthRestartBtn': 'Herstarten',
     'settings.serverHardware': 'Serverhardware',
+    'settings.dangerZone': '⚠ Gevarenzone',
     'settings.serverRebootLabel': 'Server herstarten',
     'settings.serverRebootSub': 'Hardware herstart',
     'settings.serverRebootBtn': 'Herstart',
@@ -3854,6 +3877,7 @@ const I18N = {
     'theme.resetToast': 'Thema gereset',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Niet beschikbaar',
+    'proxy.testConnection': 'Verbinding testen', 'proxy.trafficLogs': 'Verkeerslogboek', 'proxy.copyDomain': 'Domein kopiëren',
   },
 
   pt: {
@@ -4178,6 +4202,7 @@ const I18N = {
     'firewall.liveLog': 'Log de Firewall ao vivo', 'firewall.logStart': 'Iniciar', 'firewall.logStop': 'Parar',
     'firewall.export': 'Exportar', 'firewall.import': 'Importar',
     'firewall.aliases': 'Aliases', 'firewall.addAlias': '+ Adicionar Alias', 'firewall.addAliasTitle': 'Adicionar Alias', 'firewall.editAliasTitle': 'Editar Alias',
+    'firewall.externalRules': 'Regras UFW externas', 'firewall.externalRulesHint': 'não geridas pelo Hearth',
     'firewall.aliasName': 'Nome', 'firewall.aliasKind': 'Tipo', 'firewall.aliasKindNetwork': 'Rede / IP', 'firewall.aliasKindPort': 'Porta',
     'firewall.aliasMembers': 'Membros', 'firewall.aliasesEmpty': 'Nenhum alias configurado.',
     'firewall.aliasMembersHintNetwork': 'IPs ou intervalos CIDR separados por vírgula (IPv4 ou IPv6).', 'firewall.aliasMembersHintPort': 'Portas ou intervalos separados por vírgula (ex. 80, 443, 8000:9000).',
@@ -4253,6 +4278,7 @@ const I18N = {
     'settings.hearthRestartSub': 'Reiniciar o processo Node',
     'settings.hearthRestartBtn': 'Reiniciar',
     'settings.serverHardware': 'Hardware do Servidor',
+    'settings.dangerZone': '⚠ Zona de perigo',
     'settings.serverRebootLabel': 'Reiniciar servidor',
     'settings.serverRebootSub': 'Reinício de hardware',
     'settings.serverRebootBtn': 'Reiniciar',
@@ -4320,6 +4346,7 @@ const I18N = {
     'theme.resetToast': 'Tema reposto',
     'theme.viaUrl': '(via URL)',
     'theme.notAvailable': 'Não disponível',
+    'proxy.testConnection': 'Testar ligação', 'proxy.trafficLogs': 'Registos de tráfego', 'proxy.copyDomain': 'Copiar domínio',
   },
 };
 
