@@ -123,6 +123,7 @@ let runtimeConfig = {
   cfZoneId: '',
   cfTunnelToken: '',
   serverPublicIp: '',
+  proxyLogRetentionDays: 7,
 };
 
 // In-memory URL cache: populated while containers are running so we can
@@ -2409,6 +2410,43 @@ app.get('/api/proxy/rules/:id/stats', requireAuth, asyncHandler(async (req, res)
   res.json({ ok: true, total: lines.length, s2xx, s3xx, s4xx, s5xx });
 }));
 
+// Traffic-Logs aufräumen: Jede Zeile enthält IP-Adresse und User-Agent (personenbezogen),
+// deshalb werden Einträge nach proxyLogRetentionDays gelöscht, statt die Datei endlos
+// wachsen zu lassen. Logs gelöschter Regeln verschwinden ganz.
+const PROXY_LOG_RETENTION_DEFAULT = 7;
+const PROXY_LOG_FILE_RE = /^hearth-(.+)\.log$/;
+
+function proxyLogRetentionDays() {
+  const days = parseInt(runtimeConfig.proxyLogRetentionDays, 10);
+  return days >= 1 && days <= 365 ? days : PROXY_LOG_RETENTION_DEFAULT;
+}
+
+function pruneProxyLogs() {
+  const cutoff = Date.now() - proxyLogRetentionDays() * 24 * 60 * 60 * 1000;
+  const ruleIds = new Set((runtimeConfig.proxyRules || []).map(r => r.id));
+  let files;
+  try { files = fs.readdirSync(NGINX_LOG_DIR); } catch (_) { return; }
+  for (const f of files) {
+    const match = PROXY_LOG_FILE_RE.exec(f);
+    if (!match) continue;
+    const logFile = path.join(NGINX_LOG_DIR, f);
+    try {
+      if (!ruleIds.has(match[1])) { fs.unlinkSync(logFile); continue; }
+      const lines = fs.readFileSync(logFile, 'utf8').split('\n').filter(Boolean);
+      // Format hearth_combined: $time_iso8601|… – Zeilen ohne lesbaren Zeitstempel fallen mit weg
+      const kept = lines.filter(l => Date.parse(l.slice(0, l.indexOf('|'))) >= cutoff);
+      // Dieselbe Datei überschreiben: nginx schreibt mit O_APPEND weiter ans neue Ende,
+      // ein "nginx -s reopen" ist nicht nötig.
+      if (kept.length !== lines.length) fs.writeFileSync(logFile, kept.length ? kept.join('\n') + '\n' : '');
+    } catch (e) {
+      console.warn('[proxy-logs] Aufräumen fehlgeschlagen:', f, e.message);
+    }
+  }
+}
+
+pruneProxyLogs();
+setInterval(pruneProxyLogs, 60 * 60 * 1000);
+
 // ---------------------------------------------------------------------------
 // Proxy – Test endpoint
 // ---------------------------------------------------------------------------
@@ -3056,6 +3094,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
     serverPublicIp:   runtimeConfig.serverPublicIp || '',
     autoUpdateLinux:        runtimeConfig.autoUpdateLinux ?? { enabled: false },
     notifArchiveMax:        runtimeConfig.notifArchiveMax  || 500,
+    proxyLogRetentionDays:  proxyLogRetentionDays(),
     containerAutoUpdates:   runtimeConfig.containerAutoUpdates || {},
   });
 });
@@ -3120,6 +3159,11 @@ app.post(
     if (cfZoneId !== undefined) updates.cfZoneId = (cfZoneId || '').trim();
     if (cfTunnelToken !== undefined) updates.cfTunnelToken = (cfTunnelToken || '').trim();
     if (serverPublicIp !== undefined) updates.serverPublicIp = (serverPublicIp || '').trim();
+    const { proxyLogRetentionDays: logDays } = req.body || {};
+    if (logDays !== undefined) {
+      const d = parseInt(logDays, 10);
+      if (d >= 1 && d <= 365) updates.proxyLogRetentionDays = d;
+    }
     const { autoUpdateLinux } = req.body || {};
     if (autoUpdateLinux && typeof autoUpdateLinux === 'object') {
       updates.autoUpdateLinux = { enabled: !!autoUpdateLinux.enabled };
@@ -3141,6 +3185,7 @@ app.post(
 
     saveConfig(updates);
     if (updates.autoUpdate) scheduleNightlyUpdate();
+    if (updates.proxyLogRetentionDays) pruneProxyLogs();
     res.json({ ok: true });
   })
 );

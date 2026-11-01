@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an Hearth werden hier festgehalten (menschenlesbar, pro Version).
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.5.64] - 2026-11-01
+
+### Privacy
+- **Traffic-Logs des Reverse Proxys werden automatisch gelöscht** — die Logs pro Proxy-Regel
+  (`/var/log/nginx/hearth-<id>.log`, mit IP-Adresse und User-Agent) wuchsen bisher endlos und
+  verschwanden erst beim Neu-Erstellen des Containers. Hearth löscht jetzt stündlich alle Einträge,
+  die älter als die eingestellte Frist sind (Standard 7 Tage, 1–365, unter Reverse Proxy →
+  Einstellungen → Traffic-Logs). Logs gelöschter Regeln werden ganz entfernt. Die Statistik im
+  Traffic-Log-Fenster zählt entsprechend nur noch die Aufbewahrungsfrist.
+
 ## [1.5.49] - 2026-07-21
 
 ### Docs

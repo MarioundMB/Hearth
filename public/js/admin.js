@@ -2969,6 +2969,7 @@ async function openProxySettingsModal() {
     const s = await api('GET', '/api/settings');
     document.getElementById('prxs-http-port').value  = s.configHttpPort  || s.httpPort;
     document.getElementById('prxs-proxy-port').value = s.configProxyPort || s.proxyPort;
+    document.getElementById('prxs-log-days').value   = s.proxyLogRetentionDays || 7;
     document.getElementById('s-cf-token').value  = s.cfApiToken || '';
     document.getElementById('s-cf-zone').value   = s.cfZoneId || '';
     document.getElementById('s-cf-ip').value     = s.serverPublicIp || '';
@@ -2982,6 +2983,7 @@ document.getElementById('proxy-settings-btn').addEventListener('click', openProx
 document.getElementById('prxs-save').addEventListener('click', async () => {
   const configHttpPort  = parseInt(document.getElementById('prxs-http-port').value, 10) || null;
   const configProxyPort = parseInt(document.getElementById('prxs-proxy-port').value, 10) || null;
+  const proxyLogRetentionDays = parseInt(document.getElementById('prxs-log-days').value, 10) || null;
   const cfApiToken     = document.getElementById('s-cf-token').value.trim();
   const cfZoneId       = document.getElementById('s-cf-zone').value.trim();
   const serverPublicIp = document.getElementById('s-cf-ip').value.trim();
@@ -2989,7 +2991,7 @@ document.getElementById('prxs-save').addEventListener('click', async () => {
   const btn = document.getElementById('prxs-save');
   btn.disabled = true;
   try {
-    await api('POST', '/api/settings', { configHttpPort, configProxyPort, cfApiToken, cfZoneId, serverPublicIp, cfTunnelToken });
+    await api('POST', '/api/settings', { configHttpPort, configProxyPort, proxyLogRetentionDays, cfApiToken, cfZoneId, serverPublicIp, cfTunnelToken });
     _cfConfigured = !!(cfApiToken && cfZoneId);
     _cfUpdateStatus();
     toast(t('proxy.saved'));

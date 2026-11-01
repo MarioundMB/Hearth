@@ -169,7 +169,7 @@ Hearth includes a built-in Nginx reverse proxy with full SSL support:
 - **SSL certificates** — auto-generated self-signed, Let's Encrypt (HTTP-01 or Cloudflare DNS-01), or custom upload
 - **Basic Auth** and **IP allowlist/denylist** per rule
 - **Security headers**, static asset caching, custom nginx snippets
-- **Traffic logs** with status code breakdown
+- **Traffic logs** with status code breakdown — automatically deleted after 7 days (configurable, they contain IP addresses)
 - Full WebSocket support
 
 ---
