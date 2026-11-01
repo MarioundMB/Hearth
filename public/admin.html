@@ -3337,6 +3337,13 @@
           </div>
           <div class="s-sub" style="margin-bottom:22px" data-i18n="proxy.settingsPortsNote">⚠ Neustart erforderlich. ENV-Variablen HTTP_PORT/PROXY_PORT haben Vorrang.</div>
 
+          <div class="s-cat-title" data-i18n="proxy.settingsLogsTitle">Traffic-Logs</div>
+          <div class="field">
+            <label data-i18n="proxy.settingsLogRetention">Aufbewahren (Tage)</label>
+            <input class="input" id="prxs-log-days" type="number" min="1" max="365" />
+          </div>
+          <div class="s-sub" style="margin-bottom:22px" data-i18n="proxy.settingsLogRetentionNote">Einträge enthalten IP-Adresse und Browser-Kennung. Ältere werden stündlich automatisch gelöscht (1–365 Tage).</div>
+
           <div class="s-cat-title" data-i18n="proxy.settingsCfTitle">Cloudflare-Verbindung</div>
           <div class="cf-settings-grid">
             <div class="cf-field">
