@@ -3,6 +3,48 @@
 Alle nennenswerten Änderungen an Hearth werden hier festgehalten (menschenlesbar, pro Version).
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.5.68] - 2026-12-12
+
+### Added
+- **Zertifikat beim Anlegen eines Proxy-Hosts wählen:** ein vorhandenes Zertifikat (ein passendes
+  Wildcard- oder SAN-Zertifikat wird automatisch vorgeschlagen), ein neues von Let's Encrypt (DNS-01
+  über die passende Cloudflare-Zone), ein eigenes hochladen oder kein HTTPS. Bestehende Hosts lassen
+  sich im HTTPS-Reiter auf ein vorhandenes Zertifikat umstellen.
+- Nach dem Speichern schließt der Dialog sofort. Die Zeile zeigt einen Fortschrittsring mit den
+  Schritten DNS-Eintrag, Zertifikat und Nginx neu laden. Schlägt das Zertifikat fehl, bleibt die
+  Zeile rot mit Grund, „Erneut versuchen“ und „Protokoll“, und der neue Host bleibt so lange aus.
+- **Aufgaben:** eine Liste auf dem Server (läuft, fehlgeschlagen, erledigt) mit API und
+  Live-Updates (`/api/tasks`, `/api/tasks/stream`). Zertifikate, Image-Pulls (mit Fortschritt),
+  Container-Updates, Stack-Installationen, Hearth- und Linux-Updates laufen darüber. Oben im Panel
+  steht „n Aufgaben laufen“ mit Zähler für Fehlgeschlagene. Fehlgeschlagene bleiben, bis du sie
+  ausblendest, auch über einen Neustart.
+- **Neustart-Schleife:** Ein Container, der ständig abstürzt und neu startet, zeigt „Startet ständig
+  neu“ mit Anzahl der Neustarts und Exit-Code statt „Läuft“ oder „Gestoppt“.
+- **Keine Verbindung zum Server:** ein Banner mit Countdown und „Jetzt versuchen“. Die letzten Werte
+  bleiben ausgegraut stehen, statt zu verschwinden.
+- **Stack-Vorschläge ausblenden:** pro Stack auf der Container-Seite, plus Hauptschalter und Liste
+  der ausgeblendeten unter Einstellungen → Verhalten → Vorschläge. Gespeichert auf dem Server.
+
+### Fixed
+- **Jeder neue Host holte ein neues Zertifikat**, auch wenn ein Wildcard- oder SAN-Zertifikat schon
+  passte. Neue Hosts schlagen jetzt das vorhandene vor.
+- **Erneuern löschte das funktionierende Zertifikat vorher.** Schlug Let's Encrypt fehl, hatte der
+  Host gar keins mehr. Das alte bleibt jetzt, bis das neue installiert ist.
+- Geteilte Let's-Encrypt-Zertifikate werden auch dann erneuert, wenn ihr ursprünglicher Host
+  gelöscht wurde.
+
+### Security
+- Zertifikate verlassen den Server nie als PEM: `/api/certs` liefert nur Namen, Aussteller und
+  Ablaufdatum. Aufgaben-Protokolle (z. B. acme.sh-Ausgaben) werden vor dem Speichern von Tokens
+  bereinigt.
+
+### Migration
+- Neue Felder `hiddenStackSuggestions: []` und `showStackSuggestions: true` werden angelegt.
+- Neue, optionale Felder an Regeln (`certType: 'shared' | 'none'`, `certRef`, `awaitingCert`,
+  `certState`, `certError`, `certTaskId`); fehlen sie, gilt das bisherige Verhalten.
+  Ein Zertifikat, das beim Neustart noch geholt wurde, wird als fehlgeschlagen markiert.
+- Aufgaben liegen in `hearth.tasks.json` neben der Config.
+
 ## [1.5.67] - 2026-12-12
 
 ### Added

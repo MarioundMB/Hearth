@@ -230,8 +230,18 @@ async function loadContainers() {
     }
     box.innerHTML = list.map(containerRow).join('');
   } catch (e) {
+    // No connection: leave the last list in place (greyed out by the banner).
+    if (window.hearthConnection?.isOffline()) return;
     box.innerHTML = `<div class="empty"><div class="big">⚠</div>${esc(e.message)}</div>`;
   }
+}
+
+// "Startet ständig neu · 14 Neustarts in 10 Minuten · beendet mit Code 1"
+function restartLoopText(loop) {
+  const parts = [];
+  if (loop.restarts) parts.push(loop.windowMinutes ? t('containers.loopRestartsWindow', { n: loop.restarts, m: loop.windowMinutes }) : t('containers.loopRestarts', { n: loop.restarts }));
+  if (loop.exitCode != null) parts.push(t('containers.loopExit', { code: loop.exitCode }));
+  return parts.join(' · ');
 }
 
 // Update-Cache: { containerId → { hasUpdate, image } }
@@ -272,9 +282,12 @@ function containerRow(c) {
       <div class="main">
         <div class="title">
           ${esc(c.name)}
-          <span class="pill ${running ? 'running' : 'stopped'}"><span class="dot"></span>${running ? t('containers.running') : esc(c.state)}</span>
+          ${c.restartLoop
+            ? `<span class="pill loop"><svg class="loop-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3"/></svg>${t('containers.restartLoop')}</span>`
+            : `<span class="pill ${running ? 'running' : 'stopped'}"><span class="dot"></span>${running ? t('containers.running') : esc(c.state)}</span>`}
           ${updateBadge}
         </div>
+        ${c.restartLoop ? `<div class="c-loop-sub">${esc(restartLoopText(c.restartLoop))}</div>` : ''}
         <div class="meta">${esc(c.image)} · ${esc(c.status)}</div>
         <div class="ports">${portBadges}</div>
       </div>
@@ -1238,6 +1251,7 @@ async function loadSettings() {
     document.getElementById('s-lang').value             = s.lang || 'en';
     document.getElementById('s-showoffline').checked    = !!s.showOfflineApps;
     document.getElementById('s-refresh').value          = String(s.refreshInterval ?? 15);
+    renderStackSuggestionSettings(s);
     document.getElementById('s-port').value       = s.configPort      || s.port;
     document.getElementById('s-guest-port').value = s.configGuestPort || s.guestPort;
     const portSub = document.getElementById('s-ports-sub');
@@ -3162,8 +3176,12 @@ document.getElementById('prxs-save').addEventListener('click', async () => {
 async function loadProxyRules() {
   const [status, rules] = await Promise.all([
     api('GET', '/api/proxy/status').catch(() => ({ running: false, port: 80, rules: 0 })),
-    api('GET', '/api/proxy/rules').catch(() => []),
+    api('GET', '/api/proxy/rules').catch(() => null),
   ]);
+  if (!rules) {
+    if (window.hearthConnection?.isOffline()) return;   // keep the old rows
+    return;
+  }
 
   // Load CF settings into the panel on first load
   api('GET', '/api/settings').then(s => {
@@ -3202,9 +3220,15 @@ async function loadProxyRules() {
       ? `<span class="cf-badge ${r.cfZoneName && r.cfSync && r.cfDnsId ? 'synced' : 'unsynced'}" data-proxy-cf="${esc(r.id)}" title="${esc(cfTitle)}">${r.cfZoneName ? 'CF' : 'CF ?'}</span>`
       : '';
     const certType = r.certType || 'self-signed';
-    const certBadgeClass = certType === 'letsencrypt' ? 'le' : certType === 'custom' ? 'custom' : 'self';
-    const certBadgeLabel = certType === 'letsencrypt' ? '🔒 LE' : certType === 'custom' ? '🔑 Custom' : '⚠ Self';
-    const certBadge = `<span class="cert-badge ${certBadgeClass}" data-proxy-cert="${esc(r.id)}" title="Manage certificate">${certBadgeLabel}</span>`;
+    const certBadgeClass = certType === 'letsencrypt' || certType === 'shared' ? 'le' : certType === 'custom' ? 'custom' : 'self';
+    const certBadgeLabel = r.awaitingCert ? t('proxy.certPendingShort')
+      : certType === 'shared' ? esc((r.cert?.names || [])[0] || r.certRef || '')
+      : certType === 'none' ? 'HTTP'
+      : certType === 'letsencrypt' ? '🔒 LE' : certType === 'custom' ? '🔑 Custom' : '⚠ Self';
+    const certTitle = r.cert?.notAfter ? t('proxy.certUntil', { date: new Date(r.cert.notAfter).toLocaleDateString() }) : 'Manage certificate';
+    // A host without its first certificate: the red block below explains it.
+    const certBadge = r.awaitingCert && r.certState === 'failed' ? ''
+      : `<span class="cert-badge ${certBadgeClass}" data-proxy-cert="${esc(r.id)}" title="${esc(certTitle)}">${certBadgeLabel}</span>`;
     const accessClass = (r.ipAllowlist || '').trim() ? 'restricted' : (r.ipDenylist || '').trim() ? 'blocked' : 'public';
     const accessLabel = accessClass === 'restricted' ? t('proxy.accessAllow') : accessClass === 'blocked' ? t('proxy.accessDeny') : t('proxy.accessPublic');
     const accessBadge = `<span class="access-badge ${accessClass}">${accessLabel}</span>`;
@@ -3213,8 +3237,8 @@ async function loadProxyRules() {
     const extraDomains = (r.extraDomains || []);
     const extraDomainsHtml = extraDomains.length ? `<span class="proxy-extra-domains">+${extraDomains.length} more</span>` : '';
     return `
-    <div class="proxy-row">
-      <span class="proxy-status-dot ${r.enabled ? '' : 'off'}" id="proxy-dot-${esc(r.id)}"></span>
+    <div class="proxy-row${r.certState === 'failed' && r.awaitingCert ? ' cert-failed' : ''}">
+      <span class="proxy-status-dot ${r.enabled && !r.awaitingCert ? '' : 'off'}" id="proxy-dot-${esc(r.id)}"></span>
       <div class="proxy-main">
         <div class="proxy-domain">${esc(r.domain)}${extraDomainsHtml} ${certBadge} ${cfBadge}</div>
         <div class="proxy-target">→ ${esc(r.target)}</div>
@@ -3223,13 +3247,14 @@ async function loadProxyRules() {
           ${locBadge}
           <span class="proxy-status-text checking" id="proxy-status-text-${esc(r.id)}">${t('proxy.checking')}</span>
         </div>
+        <div class="proxy-cert-state" id="proxy-cert-state-${esc(r.id)}">${proxyCertStateHtml(r)}</div>
       </div>
       <div class="proxy-actions">
         <button class="btn sm ghost proxy-test-btn" data-proxy-test="${esc(r.id)}" title="Test connection">⚡</button>
         <button class="btn sm ghost" data-proxy-logs="${esc(r.id)}" title="Traffic logs">📊</button>
         <button class="btn sm ghost proxy-copy-btn" data-proxy-copy="${esc(r.domain)}" title="Copy domain">⎘</button>
         <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} data-proxy-toggle="${esc(r.id)}" />
+          <input type="checkbox" ${r.enabled ? 'checked' : ''} ${r.awaitingCert ? 'disabled' : ''} data-proxy-toggle="${esc(r.id)}" />
           <span class="toggle-track"></span>
         </label>
         <button class="btn sm ghost" data-proxy-edit="${esc(r.id)}">✎</button>
@@ -3243,6 +3268,8 @@ async function loadProxyRules() {
     const textEl = document.getElementById(`proxy-status-text-${r.id}`);
     const dotEl  = document.getElementById(`proxy-dot-${r.id}`);
     if (!textEl) return;
+    if (r.awaitingCert && r.certState === 'failed') { textEl.textContent = t('proxy.disabled'); textEl.className = 'proxy-status-text off'; return; }
+    if (r.awaitingCert) { textEl.textContent = t('proxy.waitingCert'); textEl.className = 'proxy-status-text off'; return; }
     if (!r.enabled) { textEl.textContent = t('proxy.disabled'); textEl.className = 'proxy-status-text off'; return; }
     api('GET', `/api/proxy/test/${r.id}`).then((res) => {
       if (!document.getElementById(`proxy-status-text-${r.id}`)) return; // list re-rendered meanwhile
@@ -3417,7 +3444,8 @@ function _prlShowCfZone(domain) {
     } catch (_) { el.textContent = t('cf.syncSub'); }
   }, 250);
 }
-document.getElementById('prl-domain')?.addEventListener('input', (e) => _prlShowCfZone(e.target.value.trim()));
+document.getElementById('prl-domain')?.addEventListener('input', (e) => { _prlShowCfZone(e.target.value.trim()); prlScheduleCertChoice(); });
+document.getElementById('prl-extra-domains')?.addEventListener('input', () => prlScheduleCertChoice());
 
 async function openProxyModal(id, tab = 'general') {
   _editingProxyId = id || null;
@@ -3461,6 +3489,7 @@ async function openProxyModal(id, tab = 'general') {
   document.getElementById('prl-locations').innerHTML = '';
   document.getElementById('prl-cert-info').textContent = id ? 'Loading…' : 'Save rule first to manage certificate.';
   document.getElementById('prl-cert-status').textContent = '';
+  prlResetCertChoice(!id);
 
   if (id) {
     api('GET', '/api/proxy/rules').then(rules => {
@@ -3474,6 +3503,7 @@ async function openProxyModal(id, tab = 'general') {
       document.getElementById('prl-enabled').checked = r.enabled;
       document.getElementById('prl-cf-sync').checked = !!r.cfSync;
       _prlShowCfZone(r.domain);
+      prlRefreshCertChoice();
       const accessMode = (r.ipAllowlist || '').trim() ? 'allow' : (r.ipDenylist || '').trim() ? 'deny' : 'public';
       document.getElementById('prl-access-mode').value = accessMode;
       document.getElementById('prl-ip-allow').value  = r.ipAllowlist || '';
@@ -3565,6 +3595,21 @@ document.getElementById('prl-save').addEventListener('click', async () => {
   const baPass    = document.getElementById('prl-ba-pass').value;
   if (!domain || !forwardHost || !forwardPort) { toast(t('proxy.requiredFields'), 'error'); return; }
 
+  // Certificate choice (new hosts only; existing ones use the HTTPS tab).
+  const certMode = _editingProxyId ? null : prlCertMode();
+  const newCertFile = document.getElementById('prl-new-cert-file').files[0];
+  const newKeyFile = document.getElementById('prl-new-key-file').files[0];
+  if (certMode === 'upload' && (!newCertFile || !newKeyFile)) {
+    toast(t('proxy.certUploadMissing'), 'error');
+    prlShowTab('cert');
+    return;
+  }
+  if (certMode === 'existing' && !document.getElementById('prl-cert-existing').value) {
+    toast(t('proxy.certNoMatch'), 'error');
+    prlShowTab('cert');
+    return;
+  }
+
   const accessMode = document.getElementById('prl-access-mode').value;
   const locations = collectEdit('prl-locations', (l) => (l.path && l.forwardHost && l.forwardPort) ? l : null);
 
@@ -3585,6 +3630,11 @@ document.getElementById('prl-save').addEventListener('click', async () => {
     maxBodySize:     document.getElementById('prl-max-body').value.trim(),
     customSnippet:   document.getElementById('prl-snippet').value,
   };
+  if (certMode) {
+    payload.cert = certMode === 'existing'
+      ? { mode: 'existing', ref: document.getElementById('prl-cert-existing').value }
+      : { mode: certMode };
+  }
 
   const btn = document.getElementById('prl-save');
   btn.disabled = true;
@@ -3592,9 +3642,19 @@ document.getElementById('prl-save').addEventListener('click', async () => {
     if (_editingProxyId) {
       await api('PUT', `/api/proxy/rules/${_editingProxyId}`, payload);
     } else {
-      await api('POST', '/api/proxy/rules', payload);
+      const created = await api('POST', '/api/proxy/rules', payload);
+      if (certMode === 'upload') {
+        const fd = new FormData();
+        fd.append('cert', newCertFile);
+        fd.append('key', newKeyFile);
+        const up = await fetch(`/api/proxy/rules/${created.id}/cert/upload`, { method: 'POST', body: fd, credentials: 'same-origin' });
+        const upBody = await up.json().catch(() => ({}));
+        if (!up.ok || !upBody.ok) toast(t('proxy.certUploadFailed', { error: upBody.error || up.status }), 'error');
+      }
     }
-    toast(t('proxy.saved'));
+    // The dialog closes right away; a certificate being fetched shows its
+    // steps in the list row.
+    toast(certMode === 'letsencrypt' ? t('proxy.savedFetching') : t('proxy.saved'));
     closeModal('modal-proxy-rule');
     loadProxyRules();
   } catch (err) { toast(err.message, 'error'); }
@@ -5061,9 +5121,12 @@ async function loadStackGroups() {
   } catch (_) {}
 }
 
+let _showStackSuggestions = true;
+
+// Respects the master switch and the stacks hidden in the settings.
 function renderStackGroups() {
   const box = document.getElementById('stack-groups');
-  const detected = _stacksData.filter(s => s.detected);
+  const detected = _showStackSuggestions ? _stacksData.filter(s => s.detected && !s.suggestionHidden) : [];
   if (!detected.length) { box.innerHTML = ''; return; }
 
   box.innerHTML = detected.map(stack => {
@@ -5079,6 +5142,7 @@ function renderStackGroups() {
           <div class="stack-group-desc stack-pills" style="margin-top:6px">${pills}</div>
         </div>
         <div class="stack-group-right">
+          <button class="stack-hide-btn" type="button" onclick="event.stopPropagation();hideStackSuggestion('${esc(stack.id)}')" title="${esc(t('suggest.hideHint'))}">${t('suggest.hide')}</button>
           <span class="stack-status-badge ${badge.cls}">${badge.label}</span>
           <span style="color:var(--text-faint);font-size:16px">›</span>
         </div>
@@ -6206,3 +6270,448 @@ async function raidRemoveDisk(name, disk) {
     loadRaidStatus();
   } catch (e) { toast('Fehler: ' + e.message, 'error'); }
 }
+
+// ═══ Aufgaben (task center) ════════════════════════════════════════════════
+// Server-side task list (/api/tasks) with live updates over SSE. Fed by
+// certificates, image pulls, container/Hearth/Linux updates and stack
+// installs.
+const _tasksById = new Map();
+let _taskCounts = { running: 0, failed: 0 };
+const _RETRYABLE_TASKS = new Set(['cert']);
+
+function taskTitle(task) {
+  const key = `tasks.kind.${task.kind}`;
+  const str = t(key, { subject: task.subject || '' });
+  return str === key ? (task.subject || task.kind) : str;
+}
+function taskStepLabel(task) {
+  const key = (task.steps || [])[task.step];
+  return key ? t(`tasks.step.${key}`) : '';
+}
+function _fmtClock(ms) {
+  return ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+}
+// Progress ring: one-step tasks with a percentage fill by percent, others
+// by step ("Schritt 2 von 3" = half way into the second third).
+function taskRingSvg(task, size = 22) {
+  const n = Math.max(1, (task.steps || []).length);
+  const frac = task.progress != null && n === 1
+    ? task.progress / 100
+    : (Math.min(task.step || 0, n - 1) + 0.5) / n;
+  const C = 56.5;
+  return `<svg class="task-ring" width="${size}" height="${size}" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="9" fill="none" stroke="var(--border)" stroke-width="2.5"/><circle class="ring-fg" cx="11" cy="11" r="9" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${(C - C * frac).toFixed(1)}"/></svg>`;
+}
+function taskStepOf(task) {
+  const n = (task.steps || []).length;
+  return n > 1 ? t('tasks.stepOf', { n: Math.min((task.step || 0) + 1, n), m: n }) : '';
+}
+function taskRunningSub(task) {
+  const parts = [];
+  const of = taskStepOf(task), label = taskStepLabel(task);
+  if (of) parts.push(label ? `${of}: ${label}` : of);
+  else if (label) parts.push(label);
+  if (task.progress != null) parts.push(`${task.progress} %`);
+  if (task.detail) parts.push(task.detail);
+  return parts.join(' · ');
+}
+
+function renderTasksButton() {
+  const spin = document.getElementById('tasks-spin');
+  const label = document.getElementById('tasks-label');
+  const badge = document.getElementById('tasks-fail-badge');
+  if (!label) return;
+  const { running, failed } = _taskCounts;
+  spin.hidden = running === 0;
+  label.textContent = running === 0 ? t('tasks.title') : running === 1 ? t('tasks.runningOne') : t('tasks.running', { n: running });
+  badge.hidden = failed === 0;
+  badge.textContent = String(failed);
+  badge.title = t('tasks.failedCount', { n: failed });
+  badge.setAttribute('aria-label', t('tasks.failedCount', { n: failed }));
+}
+
+function taskRowHtml(task) {
+  const title = esc(taskTitle(task));
+  if (task.state === 'running') {
+    const bar = task.progress != null && (task.steps || []).length <= 1
+      ? `<div class="task-bar"><span style="width:${task.progress}%"></span></div>` : '';
+    return `<div class="task-row">${taskRingSvg(task)}<div class="task-main"><div>${title}</div><div class="task-sub">${esc(taskRunningSub(task))}</div>${bar}</div></div>`;
+  }
+  if (task.state === 'failed') {
+    const retry = _RETRYABLE_TASKS.has(task.kind) ? `<button class="btn sm ghost" type="button" data-task-retry="${task.id}">${t('tasks.retry')}</button>` : '';
+    const log = task.logLines ? `<button class="btn sm ghost" type="button" data-task-log="${task.id}">${t('tasks.log')}</button>` : '';
+    return `<div class="task-row"><span class="task-icon failed" aria-hidden="true">!</span><div class="task-main"><div>${title}</div><div class="task-sub">${esc(task.error || '')} · ${_fmtClock(task.finishedAt)}</div><div class="task-actions">${retry}${log}<button class="btn sm ghost" type="button" data-task-hide="${task.id}">${t('tasks.hide')}</button></div></div></div>`;
+  }
+  const sub = [_fmtClock(task.finishedAt), task.detail].filter(Boolean).join(' · ');
+  const log = task.logLines ? ` <button class="btn sm ghost" type="button" data-task-log="${task.id}">${t('tasks.log')}</button>` : '';
+  return `<div class="task-row"><span class="task-icon done" aria-hidden="true">✓</span><div class="task-main"><div>${title}</div><div class="task-sub">${esc(sub)}${log}</div></div></div>`;
+}
+
+function renderTasksList() {
+  const modal = document.getElementById('modal-tasks');
+  const box = document.getElementById('tasks-list');
+  if (!box || !modal.classList.contains('open')) return;
+  const all = [..._tasksById.values()].filter((x) => !x.hidden).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+  const running = all.filter((x) => x.state === 'running');
+  const failed = all.filter((x) => x.state === 'failed');
+  const today = new Date().toDateString();
+  const doneToday = all.filter((x) => x.state === 'done' && new Date(x.finishedAt).toDateString() === today);
+  const doneEarlier = all.filter((x) => x.state === 'done' && new Date(x.finishedAt).toDateString() !== today);
+  document.getElementById('tasks-summary').textContent = t('tasks.summary', { running: running.length, failed: failed.length });
+  if (!all.length) { box.innerHTML = `<div class="tasks-empty">${t('tasks.empty')}</div>`; return; }
+  const group = (label, list) => (list.length ? `<div class="tasks-group">${label}</div>${list.map(taskRowHtml).join('')}` : '');
+  box.innerHTML = group(t('tasks.groupRunning'), running) + group(t('tasks.groupFailed'), failed)
+    + group(t('tasks.groupDoneToday'), doneToday) + group(t('tasks.groupDoneEarlier'), doneEarlier);
+}
+
+function openTasks() {
+  openModal('modal-tasks');
+  renderTasksList();
+  if (!_taskStream) api('GET', '/api/tasks').then(_applyTaskSnapshot).catch(() => {});
+}
+
+async function openTaskLog(id) {
+  try {
+    const r = await api('GET', `/api/tasks/${id}/log`);
+    document.getElementById('task-log-title').textContent = `${t('tasks.log')}: ${taskTitle(r.task)}`;
+    document.getElementById('task-log-body').textContent = (r.lines || []).join('\n') || t('tasks.logEmpty');
+    openModal('modal-task-log');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function retryTask(id) {
+  try { await api('POST', `/api/tasks/${id}/retry`); } catch (e) { toast(e.message, 'error'); }
+}
+async function hideTask(id) {
+  try { await api('POST', `/api/tasks/${id}/hide`); } catch (e) { toast(e.message, 'error'); }
+}
+
+document.getElementById('tasks-hide-done')?.addEventListener('click', () => {
+  api('POST', '/api/tasks/hide-done').catch((e) => toast(e.message, 'error'));
+});
+
+// Buttons in the task list, the proxy rows and anywhere else.
+document.addEventListener('click', (e) => {
+  const log = e.target.closest('[data-task-log]');
+  if (log) { e.preventDefault(); e.stopPropagation(); openTaskLog(log.dataset.taskLog); return; }
+  const retry = e.target.closest('[data-task-retry]');
+  if (retry) { e.preventDefault(); retry.disabled = true; retryTask(retry.dataset.taskRetry); return; }
+  const hide = e.target.closest('[data-task-hide]');
+  if (hide) { e.preventDefault(); hideTask(hide.dataset.taskHide); return; }
+  const certRetry = e.target.closest('[data-proxy-cert-retry]');
+  if (certRetry) {
+    e.preventDefault(); e.stopPropagation();
+    certRetry.disabled = true;
+    api('POST', `/api/proxy/rules/${certRetry.dataset.proxyCertRetry}/cert/retry`)
+      .then(() => loadProxyRules())
+      .catch((err) => { certRetry.disabled = false; toast(err.message, 'error'); });
+  }
+});
+
+function _applyTaskSnapshot(d) {
+  _tasksById.clear();
+  (d.tasks || []).forEach((x) => _tasksById.set(x.id, x));
+  _taskCounts = d.counts || _taskCounts;
+  renderTasksButton();
+  renderTasksList();
+}
+
+function onTaskChanged(task, prev) {
+  if (task.kind === 'cert' && task.meta?.list === 'proxyRules') {
+    if (task.state === 'running') {
+      const el = document.getElementById(`proxy-cert-state-${task.meta.id}`);
+      if (el) el.innerHTML = proxyCertStateHtml({ id: task.meta.id, certState: 'pending', certTaskId: task.id });
+    } else if (prev && prev.state === 'running') {
+      toast(task.state === 'done' ? t('tasks.certDone', { subject: task.subject }) : t('tasks.certFailed', { subject: task.subject }),
+        task.state === 'done' ? 'ok' : 'error');
+      if (document.getElementById(`proxy-cert-state-${task.meta.id}`)) loadProxyRules();
+    }
+  }
+}
+
+let _taskStream = null;
+function startTaskStream() {
+  if (_taskStream || typeof EventSource === 'undefined') {
+    if (!_taskStream) api('GET', '/api/tasks').then(_applyTaskSnapshot).catch(() => {});
+    return;
+  }
+  _taskStream = new EventSource('/api/tasks/stream');
+  _taskStream.addEventListener('snapshot', (e) => _applyTaskSnapshot(JSON.parse(e.data)));
+  _taskStream.addEventListener('task', (e) => {
+    const d = JSON.parse(e.data);
+    const prev = _tasksById.get(d.task.id);
+    if (d.task.hidden) _tasksById.delete(d.task.id); else _tasksById.set(d.task.id, d.task);
+    _taskCounts = d.counts || _taskCounts;
+    onTaskChanged(d.task, prev);
+    renderTasksButton();
+    renderTasksList();
+  });
+  // EventSource reconnects by itself; the snapshot on reconnect resyncs.
+}
+
+// ═══ Proxy hosts: certificate state per row ════════════════════════════════
+function proxyCertStateHtml(r) {
+  if (r.certState === 'pending') {
+    const task = _tasksById.get(r.certTaskId) || { steps: ['cert', 'reload'], step: 0 };
+    return `<div class="proxy-cert-pending" role="status">${taskRingSvg(task)}<div><div>${esc(taskStepLabel(task) || t('tasks.step.cert'))}</div><div class="task-sub">${esc(taskStepOf(task))}</div></div></div>`;
+  }
+  if (r.certState === 'failed') {
+    const log = r.certTaskId ? `<button class="btn sm ghost" type="button" data-task-log="${esc(String(r.certTaskId))}">${t('tasks.log')}</button>` : '';
+    return `<div class="proxy-cert-failed"><div class="head">${t('proxy.certFailed')}</div><div class="reason">${esc(r.certError || '')}${r.awaitingCert ? ` ${esc(t('proxy.certHostOff'))}` : ''}</div><div class="acts"><button class="btn sm ghost" type="button" data-proxy-cert-retry="${esc(r.id)}">${t('tasks.retry')}</button>${log}</div></div>`;
+  }
+  return '';
+}
+
+// ═══ Proxy dialog: certificate choice ══════════════════════════════════════
+let _prlCertTimer = null;
+let _prlCertTouched = false;
+let _prlCertMatches = [];
+let _prlLeBlocked = false;
+let _prlZoneName = null;
+
+function prlShowTab(tab) {
+  document.querySelectorAll('.prl-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
+  document.querySelectorAll('.prl-tab-panel').forEach((p) => p.classList.toggle('active', p.id === `prl-panel-${tab}`));
+}
+function prlDomains() {
+  const main = document.getElementById('prl-domain').value.trim();
+  const extra = document.getElementById('prl-extra-domains').value.split(',').map((x) => x.trim()).filter(Boolean);
+  return [main, ...extra].filter(Boolean);
+}
+function prlCertMode() {
+  return document.querySelector('input[name="prl-cert-mode"]:checked')?.value || null;
+}
+function prlSetCertMode(mode) {
+  document.querySelectorAll('input[name="prl-cert-mode"]').forEach((r) => { r.checked = r.value === mode; });
+  prlCertModeChanged();
+}
+function certOptionLabel(c) {
+  const names = c.names.slice(0, 2).join(', ') + (c.names.length > 2 ? ` +${c.names.length - 2}` : '');
+  return `${names} · ${t('proxy.certUntil', { date: new Date(c.notAfter).toLocaleDateString() })}`;
+}
+
+function prlResetCertChoice(creating) {
+  _prlCertTouched = false;
+  _prlCertMatches = [];
+  document.getElementById('prl-cert-choice').hidden = !creating;
+  document.getElementById('prl-cert-current').hidden = creating;
+  document.getElementById('prl-cert-replace').hidden = creating;
+  document.getElementById('prl-cert-use-panel').hidden = true;
+  document.getElementById('prl-new-cert-file').value = '';
+  document.getElementById('prl-new-key-file').value = '';
+  document.querySelectorAll('input[name="prl-cert-mode"]').forEach((r) => { r.checked = false; });
+  prlCertModeChanged();
+  prlRefreshCertChoice();
+}
+
+function prlScheduleCertChoice() {
+  clearTimeout(_prlCertTimer);
+  _prlCertTimer = setTimeout(prlRefreshCertChoice, 300);
+}
+
+async function prlRefreshCertChoice() {
+  const domains = prlDomains();
+  let matches = [];
+  let zone = null;
+  if (domains.length) {
+    [matches, zone] = await Promise.all([
+      api('GET', `/api/certs/match?domains=${encodeURIComponent(domains.join(','))}`).catch(() => []),
+      _cfConfigured
+        ? api('GET', `/api/cloudflare/zone-for?domain=${encodeURIComponent(domains[0])}`).then((r) => r.zone).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+  }
+  _prlCertMatches = matches || [];
+  _prlZoneName = zone ? zone.name : null;
+  const options = _prlCertMatches.map((c) => `<option value="${esc(c.ref)}">${esc(certOptionLabel(c))}</option>`).join('');
+
+  // existing
+  const sel = document.getElementById('prl-cert-existing');
+  const prevRef = sel.value;
+  sel.innerHTML = options || `<option value="">${esc(t('proxy.certNoMatch'))}</option>`;
+  if (prevRef && _prlCertMatches.some((c) => c.ref === prevRef)) sel.value = prevRef;
+  const has = _prlCertMatches.length > 0;
+  const optEx = document.getElementById('prl-cert-opt-existing');
+  optEx.classList.toggle('disabled', !has);
+  optEx.querySelector('input').disabled = !has;
+  sel.disabled = !has;
+  sel.hidden = !has;
+  document.getElementById('prl-cert-fit').hidden = !has;
+  document.getElementById('prl-cert-existing-sub').textContent = has
+    ? t('proxy.certExistingSub')
+    : (domains.length ? t('proxy.certNoMatch') : t('proxy.certEnterDomain'));
+
+  // Let's Encrypt: needs the domain's Cloudflare zone once zones are set up.
+  _prlLeBlocked = !!(_cfConfigured && domains.length && !zone);
+  const optLe = document.getElementById('prl-cert-opt-le');
+  optLe.classList.toggle('disabled', _prlLeBlocked);
+  optLe.querySelector('input').disabled = _prlLeBlocked;
+  document.getElementById('prl-cert-le-sub').textContent = !domains.length ? ''
+    : _cfConfigured ? (zone ? t('proxy.certLEZone', { zone: zone.name }) : t('proxy.certLENoZone'))
+    : t('proxy.certLEHttp');
+  document.getElementById('prl-cert-add-zone').hidden = !_prlLeBlocked;
+
+  // Editing: offer to switch to an existing certificate.
+  if (_editingProxyId) {
+    const usePanel = document.getElementById('prl-cert-use-panel');
+    usePanel.hidden = !has;
+    document.getElementById('prl-cert-use-select').innerHTML = options;
+  }
+
+  // Default for a new host: an existing certificate that fits, else a new
+  // one from Let's Encrypt, else plain HTTP. A choice the user made sticks
+  // unless it is no longer possible.
+  if (!_editingProxyId) {
+    const cur = prlCertMode();
+    const curOk = cur && !(cur === 'existing' && !has) && !(cur === 'letsencrypt' && _prlLeBlocked);
+    if (!_prlCertTouched || !curOk) prlSetCertMode(has ? 'existing' : !_prlLeBlocked ? 'letsencrypt' : 'none');
+    else prlCertModeChanged();
+  }
+}
+
+function prlCertModeChanged() {
+  const mode = prlCertMode();
+  document.getElementById('prl-new-upload').hidden = mode !== 'upload';
+  const save = document.getElementById('prl-save');
+  if (!_editingProxyId) save.textContent = mode === 'letsencrypt' ? t('proxy.saveAndFetch') : t('proxy.saveHost');
+  else save.textContent = t('proxy.save');
+  const sum = document.getElementById('prl-cert-summary');
+  if (_editingProxyId || !mode) { sum.hidden = true; return; }
+  const ref = document.getElementById('prl-cert-existing').value;
+  const c = _prlCertMatches.find((x) => x.ref === ref);
+  const text = mode === 'existing' ? t('proxy.certSumExisting', { name: c ? c.names[0] : ref })
+    : mode === 'letsencrypt' ? t('proxy.certSumLE')
+    : mode === 'upload' ? t('proxy.certSumUpload') : t('proxy.certSumNone');
+  sum.innerHTML = `${esc(text)} · <button type="button" data-prl-cert-change>${t('proxy.certChange')}</button>`;
+  sum.hidden = false;
+}
+
+document.querySelectorAll('input[name="prl-cert-mode"]').forEach((r) => r.addEventListener('change', () => { _prlCertTouched = true; prlCertModeChanged(); }));
+document.getElementById('prl-cert-existing')?.addEventListener('change', () => { _prlCertTouched = true; prlSetCertMode('existing'); });
+document.getElementById('prl-cert-summary')?.addEventListener('click', (e) => { if (e.target.closest('[data-prl-cert-change]')) prlShowTab('cert'); });
+document.querySelector('.prl-tab[data-tab="cert"]')?.addEventListener('click', () => prlRefreshCertChoice());
+document.getElementById('prl-cert-add-zone')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  openModal('modal-proxy-settings');
+  if (typeof cfZoneFormOpen === 'function') cfZoneFormOpen();
+});
+document.getElementById('prl-cert-use-btn')?.addEventListener('click', async () => {
+  const ref = document.getElementById('prl-cert-use-select').value;
+  if (!_editingProxyId || !ref) return;
+  try {
+    await api('POST', `/api/proxy/rules/${_editingProxyId}/cert/use`, { ref });
+    toast(t('proxy.certUsed'));
+    document.getElementById('prl-cert-info').textContent = certOptionLabel(_prlCertMatches.find((c) => c.ref === ref) || { names: [ref], notAfter: Date.now() });
+    loadProxyRules();
+  } catch (e) { toast(e.message, 'error'); }
+});
+
+// ═══ Stack suggestions ═════════════════════════════════════════════════════
+async function hideStackSuggestion(id) {
+  try {
+    await api('POST', `/api/stacks/${encodeURIComponent(id)}/suggestion/hide`);
+    const st = _stacksData.find((x) => x.id === id);
+    if (st) st.suggestionHidden = true;
+    renderStackGroups();
+    toast(t('suggest.hiddenToast'));
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function showStackSuggestion(id) {
+  try {
+    await api('POST', `/api/stacks/${encodeURIComponent(id)}/suggestion/show`);
+    const st = _stacksData.find((x) => x.id === id);
+    if (st) st.suggestionHidden = false;
+    renderStackGroups();
+    renderStackSuggestionSettings(await api('GET', '/api/settings'));
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function _relTime(iso) {
+  if (!iso) return '';
+  const days = Math.floor((Date.now() - Date.parse(iso)) / 86400e3);
+  if (days < 1) return t('suggest.today');
+  if (days < 14) return t('suggest.daysAgo', { n: days });
+  return t('suggest.weeksAgo', { n: Math.floor(days / 7) });
+}
+
+function renderStackSuggestionSettings(s) {
+  _showStackSuggestions = s.showStackSuggestions !== false;
+  const tg = document.getElementById('s-show-stack-suggestions');
+  if (tg) tg.checked = _showStackSuggestions;
+  const list = s.hiddenStackSuggestions || [];
+  const box = document.getElementById('s-hidden-stacks');
+  const count = document.getElementById('s-hidden-stacks-count');
+  if (count) count.textContent = t('suggest.count', { n: list.length });
+  if (!box) return;
+  box.innerHTML = list.length
+    ? list.map((h) => `<div class="suggest-row"><div class="main"><div class="s-label">${esc(h.name)}</div><div class="s-sub">${esc((h.services || []).join(', '))}</div></div><span class="s-sub">${esc(_relTime(h.hiddenAt))}</span><button class="btn sm" type="button" onclick="showStackSuggestion('${esc(h.id)}')">${t('suggest.restore')}</button></div>`).join('')
+    : `<div class="suggest-empty">${t('suggest.none')}</div>`;
+  renderStackGroups();
+}
+
+document.getElementById('s-show-stack-suggestions')?.addEventListener('change', async (e) => {
+  try {
+    await api('POST', '/api/settings', { showStackSuggestions: e.target.checked });
+    _showStackSuggestions = e.target.checked;
+    renderStackGroups();
+  } catch (err) { e.target.checked = !e.target.checked; toast(err.message, 'error'); }
+});
+
+// ═══ Connection lost banner ════════════════════════════════════════════════
+// common.js api() reports network failures here. The page keeps its last
+// values, greyed out, and retries every 5 seconds.
+window.hearthConnection = (() => {
+  let offline = false;
+  let lastOk = Date.now();
+  let timer = null;
+  let left = 0;
+  const el = (id) => document.getElementById(id);
+
+  function render() {
+    const banner = el('offline-banner');
+    if (!banner) return;
+    banner.hidden = !offline;
+    document.body.classList.toggle('is-offline', offline);
+    if (!offline) return;
+    el('offline-text').textContent = t('offline.text', { server: location.hostname, time: _fmtClock(lastOk) });
+    el('offline-retry').textContent = left > 0 ? t('offline.retryIn', { n: left }) : t('offline.retrying');
+  }
+  function schedule() {
+    clearInterval(timer);
+    left = 5;
+    render();
+    timer = setInterval(() => {
+      left -= 1;
+      render();
+      if (left <= 0) { clearInterval(timer); probe(); }
+    }, 1000);
+  }
+  async function probe() {
+    left = 0; render();
+    try {
+      const r = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' });
+      if (r.ok || r.status === 401) { api_ok(); return; }
+    } catch (_) { /* still down */ }
+    schedule();
+  }
+  function api_ok() {
+    lastOk = Date.now();
+    if (!offline) return;
+    offline = false;
+    clearInterval(timer);
+    render();
+    // Fill the page again.
+    try { loadContainers(); } catch (_) {}
+    try { if (document.getElementById('proxy-rules-list')) loadProxyRules(); } catch (_) {}
+  }
+  function lost() {
+    if (offline) return;
+    offline = true;
+    schedule();
+  }
+  el('offline-retry-btn')?.addEventListener('click', () => { clearInterval(timer); probe(); });
+  return { lost, ok: api_ok, isOffline: () => offline };
+})();
+
+startTaskStream();
+renderTasksButton();

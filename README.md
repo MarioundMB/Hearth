@@ -170,7 +170,8 @@ Scheduled updates (Hearth, Linux packages, containers) run at the configured tim
 Hearth includes a built-in Nginx reverse proxy with full SSL support:
 
 - Route domains to containers via the **Reverse Proxy** tab
-- **SSL certificates** — auto-generated self-signed, Let's Encrypt (HTTP-01 or Cloudflare DNS-01), or custom upload
+- **SSL certificates** — reuse an existing one (a matching wildcard or SAN certificate is suggested), Let's Encrypt (HTTP-01 or Cloudflare DNS-01), custom upload, self-signed, or no HTTPS
+- **Tasks** — certificates, image pulls, updates and stack installs show up under **Tasks** at the top with their steps and progress; failed ones keep their reason and log and can be retried
 - **Basic Auth** and **IP allowlist/denylist** per rule
 - **Security headers**, static asset caching, custom nginx snippets
 - **Traffic logs** with status code breakdown — automatically deleted after 7 days (configurable, they contain IP addresses)

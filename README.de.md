@@ -170,7 +170,8 @@ Geplante Updates (Hearth, Linux-Pakete, Container) laufen zur eingestellten Uhrz
 Hearth enthält einen eingebauten Nginx-Reverse-Proxy mit vollständiger SSL-Unterstützung:
 
 - Domains über den Tab **Reverse Proxy** auf Container weiterleiten
-- **SSL-Zertifikate** — automatisch generierte selbstsignierte, Let's Encrypt (HTTP-01 oder Cloudflare DNS-01) oder eigene Zertifikate hochladen
+- **SSL-Zertifikate** — ein vorhandenes weiterverwenden (passende Wildcard- oder SAN-Zertifikate werden vorgeschlagen), Let's Encrypt (HTTP-01 oder Cloudflare DNS-01), eigene hochladen, selbstsigniert oder kein HTTPS
+- **Aufgaben** — Zertifikate, Image-Pulls, Updates und Stack-Installationen erscheinen oben unter **Aufgaben** mit Schritten und Fortschritt; fehlgeschlagene behalten Grund und Protokoll und lassen sich wiederholen
 - **Passwortschutz** und **IP-Erlaubnisliste/-Sperrliste** pro Regel
 - **Security-Header**, statisches Asset-Caching, eigene nginx-Snippets
 - **Traffic-Logs** mit Statuscode-Aufschlüsselung — werden nach 7 Tagen automatisch gelöscht (einstellbar, sie enthalten IP-Adressen)
