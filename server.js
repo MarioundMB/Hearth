@@ -6691,24 +6691,43 @@ app.get(
   })
 );
 
+// Ordner oder mehrere Einträge als tar.gz. "./name" statt "name": ein Name, der
+// mit "-" beginnt, würde sonst als tar-Option gelesen.
+function streamTarGz(res, cwd, names, filename) {
+  const ascii = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  res.setHeader('Content-Type', 'application/gzip');
+  res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`);
+  const tar = spawn('tar', ['czf', '-', '-C', cwd, ...names.map((n) => './' + n)]);
+  tar.stdout.pipe(res);
+  tar.stderr.on('data', () => {});
+  tar.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.end(); });
+}
+
+// ?path=… einmal: Datei direkt, Ordner als tar.gz. Mehrmals (Auswahl im
+// Dateimanager): alle Einträge zusammen als tar.gz; sie müssen im selben
+// Ordner liegen.
 app.get(
   '/api/files/download',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const full = safeResolve(req.query.path);
-    const st = await fsp.stat(full);
-    if (st.isDirectory()) {
-      // Stream folder as tar.gz archive
-      const name = path.basename(full) || 'archive';
-      res.setHeader('Content-Type', 'application/gzip');
-      res.setHeader('Content-Disposition', `attachment; filename="${name}.tar.gz"`);
-      const tar = spawn('tar', ['czf', '-', '-C', path.dirname(full), name]);
-      tar.stdout.pipe(res);
-      tar.stderr.on('data', () => {});
-      tar.on('error', (e) => { if (!res.headersSent) res.status(500).end(); else res.end(); });
-      return;
+    const raw = [].concat(req.query.path || []).filter((p) => typeof p === 'string');
+    if (!raw.length) {
+      throw Object.assign(new Error('Pfad fehlt'), { statusCode: 400 });
     }
-    res.download(full, path.basename(full));
+    const fulls = [...new Set(raw.map((p) => safeResolve(p)))];
+    if (fulls.length === 1) {
+      const full = fulls[0];
+      const st = await fsp.stat(full);
+      if (!st.isDirectory()) return res.download(full, path.basename(full));
+      const name = path.basename(full) || 'archive';
+      return streamTarGz(res, path.dirname(full), [name], `${name}.tar.gz`);
+    }
+    const parent = path.dirname(fulls[0]);
+    if (fulls.some((f) => path.dirname(f) !== parent)) {
+      throw Object.assign(new Error('Alle Einträge müssen im selben Ordner liegen'), { statusCode: 400 });
+    }
+    await Promise.all(fulls.map((f) => fsp.stat(f)));
+    streamTarGz(res, parent, fulls.map((f) => path.basename(f)), `${path.basename(parent) || 'dateien'}-auswahl.tar.gz`);
   })
 );
 
