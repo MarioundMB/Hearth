@@ -3495,6 +3495,11 @@ app.get('/api/settings', requireAuth, (req, res) => {
     notifArchiveMax:        runtimeConfig.notifArchiveMax  || 500,
     proxyLogRetentionDays:  proxyLogRetentionDays(),
     containerAutoUpdates:   runtimeConfig.containerAutoUpdates || {},
+    showStackSuggestions:   runtimeConfig.showStackSuggestions !== false,
+    hiddenStackSuggestions: _hiddenStacks().map((h) => {
+      const p = _stackPresetById(h.id);
+      return { ...h, name: p?.name || h.id, services: (p?.services || []).map((x) => x.name) };
+    }),
   });
 });
 
@@ -3505,9 +3510,10 @@ app.post(
     const {
       serverName, lang, showOfflineApps, refreshInterval, autoUpdate, updateBranch,
       cfApiToken, cfZoneId, cfTunnelToken, serverPublicIp, configPort, configGuestPort,
-      configHttpPort, configProxyPort, filesRootFull,
+      configHttpPort, configProxyPort, filesRootFull, showStackSuggestions,
     } = req.body || {};
     const updates = {};
+    if (showStackSuggestions !== undefined) updates.showStackSuggestions = !!showStackSuggestions;
 
     if (serverName !== undefined) {
       const cleanName = (serverName || '').trim().replace(/[^a-zA-Z0-9-]/g, '').slice(0, 63) || 'hearth';
@@ -4437,12 +4443,34 @@ function _enrichPreset(preset, rawContainers) {
   };
 }
 
+// Hidden stack suggestions: [{ id, hiddenAt }] (plain ids are accepted too).
+function _hiddenStacks() {
+  return (runtimeConfig.hiddenStackSuggestions || [])
+    .map((h) => (typeof h === 'string' ? { id: h, hiddenAt: null } : h))
+    .filter((h) => h && typeof h.id === 'string');
+}
+
 app.get('/api/stacks', requireAuth, asyncHandler(async (req, res) => {
   const rawContainers = await docker.listContainers({ all: true }).catch(() => []);
   const customStacks  = (runtimeConfig.customStacks || []).map(s => ({ ...s, _custom: true }));
   const allPresets    = [...STACK_PRESETS, ...customStacks];
-  res.json(allPresets.map(p => _enrichPreset(p, rawContainers)));
+  const hidden = new Set(_hiddenStacks().map((h) => h.id));
+  res.json(allPresets.map(p => ({ ..._enrichPreset(p, rawContainers), suggestionHidden: hidden.has(p.id) })));
 }));
+
+function _stackPresetById(id) {
+  return [...STACK_PRESETS, ...(runtimeConfig.customStacks || [])].find((p) => p.id === id) || null;
+}
+
+// Hide / show the suggestion card of one stack (stored server-side, so it
+// stays hidden across restarts, updates and browsers).
+app.post('/api/stacks/:id/suggestion/:action(hide|show)', requireAdmin, (req, res) => {
+  if (!_stackPresetById(req.params.id)) return res.status(404).json({ error: 'Stack not found' });
+  const rest = _hiddenStacks().filter((h) => h.id !== req.params.id);
+  if (req.params.action === 'hide') rest.push({ id: req.params.id, hiddenAt: new Date().toISOString() });
+  saveConfig({ hiddenStackSuggestions: rest });
+  res.json({ ok: true, hiddenStackSuggestions: rest });
+});
 
 // ── Custom Stack CRUD ────────────────────────────────────────────────────────
 
@@ -4510,48 +4538,50 @@ app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyn
     return p.replace(/\{(\w+)\}/g, (_, k) => pathVars[k] || preset.paths[k]?.default || `/${k}`);
   }
 
-  // Pull image
-  await new Promise((resolve, reject) => {
-    docker.pull(service.image, (err, stream) => {
-      if (err) return reject(err);
-      docker.modem.followProgress(stream, (pullErr) => pullErr ? reject(pullErr) : resolve());
+  const newC = await runTask({
+    kind: 'stack-install', subject: `${preset.name}: ${service.name}`, steps: ['pull', 'create', 'start'],
+    meta: { stack: preset.id, service: service.key },
+  }, async (h) => {
+    await pullImage(service.image, (pct) => h.progress(pct));
+    h.step('create');
+
+    const portBindings = {}, exposedPorts = {};
+    (service.ports || []).forEach(p => {
+      const key = `${p.container}/tcp`;
+      exposedPorts[key] = {};
+      portBindings[key] = [{ HostPort: String(p.host || '') }];
     });
+
+    const binds = (service.volumes || [])
+      .filter(v => v.host && v.container)
+      .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
+
+    const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
+
+    const labels = {
+      'hearth.stack':         preset.id,
+      'hearth.stack.service': service.key,
+    };
+
+    const extra = service.extra || {};
+    const newC = await docker.createContainer({
+      Image: service.image,
+      name:  service.key,
+      Env:   envArr,
+      Labels: labels,
+      ExposedPorts: exposedPorts,
+      HostConfig: {
+        PortBindings: portBindings,
+        Binds: binds,
+        RestartPolicy: { Name: 'unless-stopped' },
+        Privileged: !!extra.privileged,
+        NetworkMode: extra.network || 'bridge',
+      },
+    });
+    h.step('start');
+    await newC.start();
+    return newC;
   });
-
-  const portBindings = {}, exposedPorts = {};
-  (service.ports || []).forEach(p => {
-    const key = `${p.container}/tcp`;
-    exposedPorts[key] = {};
-    portBindings[key] = [{ HostPort: String(p.host || '') }];
-  });
-
-  const binds = (service.volumes || [])
-    .filter(v => v.host && v.container)
-    .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
-
-  const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
-
-  const labels = {
-    'hearth.stack':         preset.id,
-    'hearth.stack.service': service.key,
-  };
-
-  const extra = service.extra || {};
-  const newC = await docker.createContainer({
-    Image: service.image,
-    name:  service.key,
-    Env:   envArr,
-    Labels: labels,
-    ExposedPorts: exposedPorts,
-    HostConfig: {
-      PortBindings: portBindings,
-      Binds: binds,
-      RestartPolicy: { Name: 'unless-stopped' },
-      Privileged: !!extra.privileged,
-      NetworkMode: extra.network || 'bridge',
-    },
-  });
-  await newC.start();
   res.json({ ok: true, id: newC.id });
 }));
 
@@ -4766,7 +4796,25 @@ function _startLinuxJob(kind, extra = {}) {
   _sysUpdateJobs.set(jobId, job);
   if (_sysUpdateJobs.size > 20) _sysUpdateJobs.delete([..._sysUpdateJobs.keys()][0]);
   job.finished = _runLinuxUpdateJob(job);
+  const task = _tasks.create({
+    kind: `linux-${kind}`, subject: _detectPackageManager() || '', steps: ['run'],
+    meta: { excludeDocker: kind === 'upgrade' && _linuxExcludeDocker() },
+  });
+  job.taskId = task.id;
+  job.finished.then((j) => _finishLinuxTask(task.id, j));
   return { job, started: true };
+}
+
+function _finishLinuxTask(taskId, j) {
+  _tasks.log(taskId, (j.output || []).join('').split(/\r?\n/).slice(-200).join('\n'));
+  if (j.exitCode === 0) {
+    const notes = [];
+    if (j.kind === 'upgrade' && _linuxExcludeDocker()) notes.push('Docker-Pakete übersprungen');
+    if (j.rebootRequired) notes.push('Neustart nötig');
+    _tasks.done(taskId, notes.join(' · '));
+  } else {
+    _tasks.fail(taskId, updateSchedule.linuxJobNotification(j).body);
+  }
 }
 
 function _linuxJobRunning() {
@@ -5603,7 +5651,28 @@ async function resolveUpdateBranch(branch, emit = () => {}) {
   }
 }
 
+// The update ends with Hearth restarting itself, so its task is finished
+// by the new process (checkPendingSelfUpdate). If no restart comes, the
+// task fails after 20 minutes instead of spinning forever.
 async function runHearthSelfUpdate(emit = () => {}) {
+  const task = _tasks.create({ kind: 'hearth-update', subject: `v${VERSION}`, steps: ['fetch', 'restart'] });
+  const relay = (type, msg) => {
+    if (type === 'log' && msg) _tasks.log(task.id, msg);
+    if (type === 'restarting') _tasks.step(task.id, 'restart', msg ? `v${msg}` : '');
+    emit(type, msg);
+  };
+  try {
+    const r = await _runHearthSelfUpdate(relay);
+    if (r?.upToDate) _tasks.done(task.id, `v${r.version || VERSION}`);
+    else setTimeout(() => _tasks.fail(task.id, 'Hearth hat sich nach dem Update nicht neu gestartet. Protokoll: .hearth-update.log im Hearth-Verzeichnis.'), 20 * 60e3).unref();
+    return r;
+  } catch (e) {
+    _tasks.fail(task.id, e);
+    throw e;
+  }
+}
+
+async function _runHearthSelfUpdate(emit = () => {}) {
   emit('log', 'Branch wird geprüft…');
   const branch      = await resolveUpdateBranch((runtimeConfig.updateBranch || 'main').trim(), emit);
   const GITHUB_REPO = 'https://github.com/MarioundMB/Hearth.git';
@@ -5790,8 +5859,15 @@ async function runHearthSelfUpdate(emit = () => {}) {
 // config is read first so its ENV/labels/default command aren't pinned
 // onto the new image.
 async function recreateOnNewImage(c, info) {
+  const name = (info.Name || '').replace(/^\//, '') || info.Config.Image;
+  return runTask({ kind: 'container-update', subject: name, steps: ['pull', 'recreate'], meta: { image: info.Config.Image } },
+    (h) => _recreateOnNewImage(c, info, h));
+}
+
+async function _recreateOnNewImage(c, info, h) {
   const oldImageConfig = await docker.getImage(info.Image).inspect().then((i) => i.Config).catch(() => null);
-  await pullImage(info.Config.Image);
+  await pullImage(info.Config.Image, (pct) => h.progress(pct));
+  h.step('recreate');
   const opts = buildRecreateOptions(info, oldImageConfig);
   const wasRunning = info.State.Running;
   if (wasRunning) await c.stop().catch(() => {});
@@ -6004,6 +6080,11 @@ function seedSchedulerState(now = new Date()) {
 // is reported instead of going unnoticed.
 function checkPendingSelfUpdate() {
   const pending = runtimeConfig.pendingSelfUpdate;
+  // The update task was "interrupted" by the restart it asked for.
+  for (const t of _interruptedTasks.filter((x) => x.kind === 'hearth-update')) {
+    if (pending?.version && pending.version === VERSION) _tasks.settle(t.id, 'done', `v${VERSION}`);
+    else if (pending?.version) _tasks.settle(t.id, 'failed', `Das Update auf v${pending.version} wurde gestartet, Hearth läuft aber noch mit v${VERSION}.`);
+  }
   if (!pending?.version) return;
   if (pending.version === VERSION) {
     addNotif('update-done', 'Hearth aktualisiert', `Hearth läuft jetzt mit v${VERSION}.`, { section: 'updates' });
@@ -6022,6 +6103,14 @@ const _LINUX_DONE_TEXT = {
   docker:  { title: 'Docker aktualisiert', body: 'Die Docker-Pakete wurden aktualisiert.' },
   repair:  { title: 'dpkg repariert', body: 'Die Paketverwaltung ist wieder in Ordnung.' },
 };
+function _settleLinuxTasks(kind, s, running) {
+  for (const t of _interruptedTasks.filter((x) => x.kind === `linux-${kind}`)) {
+    if (running) { _tasks.settle(t.id, 'running'); continue; }
+    if (s.exit === 0) _tasks.settle(t.id, 'done', kind === 'upgrade' && _linuxExcludeDocker() ? 'Docker-Pakete übersprungen' : '');
+    else _tasks.settle(t.id, 'failed', updateSchedule.linuxJobNotification({ exitCode: s.exit, output: [] }).body);
+  }
+}
+
 function reportLinuxRunsAfterRestart() {
   const st = _schedState();
   const reported = st.linuxReported || {};
@@ -6029,6 +6118,7 @@ function reportLinuxRunsAfterRestart() {
     const s = _readAptStatus(kind);
     if (!s.started) continue;
     const running = !s.finished || s.finished < s.started;
+    if (Date.now() - s.started <= 3 * 60 * 60 * 1000) _settleLinuxTasks(kind, s, running);
     if (running) {
       if (Date.now() - s.started > 3 * 60 * 60 * 1000) continue; // stale, gave up long ago
       const iv = setInterval(() => {
@@ -6117,11 +6207,41 @@ app.get('/api/updates/hearth/stream', requireAuth, (req, res) => {
 // ---------------------------------------------------------------------------
 // Container-Verwaltung (Admin)
 // ---------------------------------------------------------------------------
+const _restartTracker = restartLoop.createRestartTracker();
+
+// Adds restartLoop: { restarts, windowMinutes, exitCode } to containers that
+// keep crashing. Only containers that look like they just restarted are
+// inspected.
+async function _restartLoopInfo(containers) {
+  const out = {};
+  await Promise.all(containers.map(async (c) => {
+    if (!restartLoop.looksRestarting(c)) {
+      const known = _restartTracker.peek(c.Id);
+      if (known && c.State !== 'exited') out[c.Id] = { restarts: known.restarts, windowMinutes: 10, exitCode: null };
+      return;
+    }
+    try {
+      const info = await docker.getContainer(c.Id).inspect();
+      const r = _restartTracker.observe(c.Id, info.RestartCount, { restarting: !!info.State?.Restarting });
+      if (r.loop) {
+        out[c.Id] = {
+          restarts: r.restarts || info.RestartCount || 0,
+          windowMinutes: r.restarts ? 10 : null,
+          exitCode: info.State?.ExitCode ?? restartLoop.exitCodeFromStatus(c.Status),
+        };
+      }
+    } catch (_) { /* gone meanwhile */ }
+  }));
+  _restartTracker.forget(containers.map((c) => c.Id));
+  return out;
+}
+
 app.get(
   '/api/containers',
   requireAuth,
   asyncHandler(async (req, res) => {
     const containers = await docker.listContainers({ all: true });
+    const loops = await _restartLoopInfo(containers);
     const guestHiddenSet = new Set(runtimeConfig.guestHidden || []);
     res.json(
       containers
@@ -6135,6 +6255,7 @@ app.get(
         .map((c) => ({
           ...c,
           guestVisible: !guestHiddenSet.has(c.id) && !guestHiddenSet.has(c.name),
+          restartLoop: loops[c.id] || null,
         }))
     );
   })
@@ -6271,7 +6392,7 @@ app.post(
     }
 
     if (b.pull) {
-      await pullImage(b.image);
+      await pullImageTask(b.image);
     }
 
     // Port-Bindings aufbauen (mit automatischer Konflikt-Auflösung)
@@ -6362,17 +6483,33 @@ app.get(
   })
 );
 
-function pullImage(image) {
+// onProgress(percent) — summed over all layers that report a size.
+function pullImage(image, onProgress = null) {
   return new Promise((resolve, reject) => {
     docker.pull(image, (err, stream) => {
       if (err) return reject(err);
+      const layers = {};
       docker.modem.followProgress(
         stream,
         (doneErr) => (doneErr ? reject(doneErr) : resolve()),
-        () => {}
+        (ev) => {
+          if (!onProgress || !ev || !ev.id) return;
+          const d = ev.progressDetail || {};
+          if (d.total) layers[ev.id] = { current: d.current || 0, total: d.total };
+          else if (/complete|already exists/i.test(ev.status || '') && layers[ev.id]) layers[ev.id].current = layers[ev.id].total;
+          const all = Object.values(layers);
+          const total = all.reduce((n, l) => n + l.total, 0);
+          if (total) onProgress((100 * all.reduce((n, l) => n + Math.min(l.current, l.total), 0)) / total);
+        }
       );
     });
   });
+}
+
+// Pull as a task in the task list.
+function pullImageTask(image, meta = {}) {
+  return runTask({ kind: 'image-pull', subject: image, steps: ['pull'], meta },
+    (h) => pullImage(image, (pct) => h.progress(pct)));
 }
 
 app.post(
@@ -6384,7 +6521,7 @@ app.post(
       res.status(400);
       throw new Error('Image-Name erforderlich');
     }
-    await pullImage(image);
+    await pullImageTask(image);
     res.json({ ok: true });
   })
 );
