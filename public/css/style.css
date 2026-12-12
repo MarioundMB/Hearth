@@ -72,7 +72,8 @@ body {
   background: var(--bg); color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
-body.mode-fade, body.mode-fade * { transition: background-color .35s ease, border-color .35s ease, color .35s ease !important; }
+/* Der Orbit-Knopf hat eigene, längere Übergänge (Drehung, Nachthimmel): nicht überschreiben */
+body.mode-fade, body.mode-fade *:not(.orbit-btn *) { transition: background-color .35s ease, border-color .35s ease, color .35s ease !important; }
 a { color: inherit; text-decoration: none; }
 a.link, .link { color: var(--accent-text); cursor: pointer; }
 a.link:hover, .link:hover { text-decoration: underline; }
