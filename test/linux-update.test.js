@@ -19,6 +19,7 @@ test('the unit output also goes to the journal (journalctl -u hearth-apt-upgrade
 test('hosts without systemd fall back to running the script directly', () => {
   const cmd = lu.helperCommand('echo hi', { unit: 'hearth-apt-upgrade' });
   assert.match(cmd, /command -v systemd-run/);
+  assert.match(cmd, /\[ -d \/run\/systemd\/system \]/);
 });
 
 // ── Docker packages excluded by default ──

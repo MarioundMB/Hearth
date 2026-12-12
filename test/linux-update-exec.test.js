@@ -40,6 +40,10 @@ function sandbox({ withSystemd = true } = {}) {
     fs.chmodSync(f, 0o755);
   }
   const statusDir = path.join(dir, 'status').replace(/\\/g, '/');
+  // Fake "systemd is PID 1" marker, so a real systemd on the test machine
+  // (e.g. the CI runner) never decides which branch runs.
+  const systemdMarker = path.join(dir, 'run-systemd-system').replace(/\\/g, '/');
+  if (withSystemd) fs.mkdirSync(systemdMarker);
   const run = (cmd, env = {}) => {
     const r = spawnSync('sh', ['-c', cmd], {
       env: {
@@ -54,13 +58,13 @@ function sandbox({ withSystemd = true } = {}) {
     return { code: r.status, out: (r.stdout || '') + (r.stderr || ''), log: read('log'), journal: read('journal'),
       status: lu.parseStatus(read('status/hearth-apt-upgrade.status')), held: read('status/apt-held-by-hearth') };
   };
-  return { run, statusDir };
+  const cmd = (script, unit = 'hearth-apt-upgrade') => lu.helperCommand(script, { unit, statusDir, systemdMarker });
+  return { run, statusDir, cmd };
 }
 
 test('upgrade via systemd-run: holds Docker, unholds afterwards, logs to journal and caller', { skip: !hasSh }, () => {
   const sb = sandbox();
-  const cmd = lu.helperCommand(lu.upgradeScript('apt', { excludeDocker: true, statusDir: sb.statusDir }),
-    { unit: 'hearth-apt-upgrade', statusDir: sb.statusDir });
+  const cmd = sb.cmd(lu.upgradeScript('apt', { excludeDocker: true, statusDir: sb.statusDir }));
   const r = sb.run(cmd);
   assert.equal(r.code, 0, r.out);
   assert.match(r.log, /systemd-run --unit=hearth-apt-upgrade --collect --wait --pipe/);
@@ -77,7 +81,7 @@ test('upgrade via systemd-run: holds Docker, unholds afterwards, logs to journal
 
 test('a package the admin already held is neither held nor unheld by Hearth', { skip: !hasSh }, () => {
   const sb = sandbox();
-  const cmd = lu.helperCommand(lu.upgradeScript('apt', { statusDir: sb.statusDir }), { unit: 'hearth-apt-upgrade', statusDir: sb.statusDir });
+  const cmd = sb.cmd(lu.upgradeScript('apt', { statusDir: sb.statusDir }), 'hearth-apt-upgrade');
   const r = sb.run(cmd, { HELD: 'docker-ce' });
   assert.equal(r.code, 0, r.out);
   assert.match(r.log, /apt-mark hold docker-ce-cli containerd\.io\n/);
@@ -86,7 +90,7 @@ test('a package the admin already held is neither held nor unheld by Hearth', { 
 
 test('broken dpkg: run stops before apt with the dedicated exit code', { skip: !hasSh }, () => {
   const sb = sandbox();
-  const cmd = lu.helperCommand(lu.upgradeScript('apt', { statusDir: sb.statusDir }), { unit: 'hearth-apt-upgrade', statusDir: sb.statusDir });
+  const cmd = sb.cmd(lu.upgradeScript('apt', { statusDir: sb.statusDir }), 'hearth-apt-upgrade');
   const r = sb.run(cmd, { DPKG_AUDIT: 'The following packages are only half configured:\n docker-ce' });
   assert.equal(r.code, lu.EXIT_DPKG_BROKEN, r.out);
   assert.doesNotMatch(r.log, /apt-get/);
@@ -96,7 +100,7 @@ test('broken dpkg: run stops before apt with the dedicated exit code', { skip: !
 
 test('apt failure exit code is passed through and holds are released', { skip: !hasSh }, () => {
   const sb = sandbox();
-  const cmd = lu.helperCommand(lu.upgradeScript('apt', { statusDir: sb.statusDir }), { unit: 'hearth-apt-upgrade', statusDir: sb.statusDir });
+  const cmd = sb.cmd(lu.upgradeScript('apt', { statusDir: sb.statusDir }), 'hearth-apt-upgrade');
   const r = sb.run(cmd, { APT_RC: '100' });
   assert.equal(r.code, 100, r.out);
   assert.equal(r.status.exit, 100);
@@ -105,7 +109,7 @@ test('apt failure exit code is passed through and holds are released', { skip: !
 
 test('without systemd the script runs directly and still writes the status file', { skip: !hasSh }, () => {
   const sb = sandbox({ withSystemd: false });
-  const cmd = lu.helperCommand(lu.upgradeScript('apt', { statusDir: sb.statusDir }), { unit: 'hearth-apt-upgrade', statusDir: sb.statusDir });
+  const cmd = sb.cmd(lu.upgradeScript('apt', { statusDir: sb.statusDir }), 'hearth-apt-upgrade');
   const r = sb.run(cmd);
   assert.equal(r.code, 0, r.out);
   assert.doesNotMatch(r.log, /systemd-run/);
@@ -121,7 +125,7 @@ test('repair: policy-rc.d is in place during dpkg --configure -a and gone afterw
   const script = lu.repairScript().replace('P=/usr/sbin/policy-rc.d', `P=${policy}`);
   fs.writeFileSync(path.join(dir, 'bin', 'dpkg'),
     `#!/bin/sh\nif [ "$1" = "--audit" ]; then exit 0; fi\necho "dpkg $* policy=$(cat ${policy} | tail -n1)" >> "$LOG"\n`);
-  const r = sb.run(lu.helperCommand(script, { unit: 'hearth-apt-repair', statusDir: sb.statusDir }));
+  const r = sb.run(sb.cmd(script, 'hearth-apt-repair'));
   assert.equal(r.code, 0, r.out);
   assert.match(r.log, /dpkg --force-confdef --force-confold --configure -a policy=exit 101/);
   assert.match(r.log, /apt-get -f install -y/);
@@ -136,7 +140,7 @@ test('caller disappears mid-run (Docker restart): apt finishes, rest of the outp
     '#!/bin/sh\ntrap "" PIPE\nwhile [ "$1" != "sh" ]; do shift; done; exec "$@"\n');
   fs.writeFileSync(path.join(dir, 'bin', 'apt-get'),
     '#!/bin/sh\necho "apt-get $*" >> "$LOG"\ncase "$*" in *upgrade*) echo first; sleep 1; echo after-caller-gone; echo done-ok >> "$LOG";; esac\nexit 0\n');
-  const cmd = lu.helperCommand(lu.upgradeScript('apt', { statusDir: sb.statusDir }), { unit: 'hearth-apt-upgrade', statusDir: sb.statusDir });
+  const cmd = sb.cmd(lu.upgradeScript('apt', { statusDir: sb.statusDir }), 'hearth-apt-upgrade');
   // `head -n1` closes the pipe after the first line, like a killed helper container.
   const r = sb.run(`(${cmd}) | head -n1; sleep 2`);
   assert.match(r.log, /done-ok/, 'apt ran to the end');
