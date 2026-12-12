@@ -2631,7 +2631,7 @@
                 <input class="input" type="number" id="s-autoupdate-hour" min="0" max="23" placeholder="0">
                 <span>:</span>
                 <input class="input" type="number" id="s-autoupdate-minute" min="0" max="59" placeholder="00">
-                <span data-i18n="settings.serverTime">(Serverzeit)</span>
+                <span id="s-autoupdate-tz"></span>
               </div>
 
               <div class="s-row" id="hearth-update-row">
@@ -2673,7 +2673,7 @@
                   <span class="s-icon"><svg class="icon icon-md"><use href="#icon-clock"/></svg></span>
                   <div>
                     <div class="s-label" data-i18n="settings.linuxAutoUpdate">Auto-Update (Linux)</div>
-                    <div class="s-sub" data-i18n="settings.linuxAutoUpdateSub">Täglich zur gleichen Zeit wie Hearth</div>
+                    <div class="s-sub" data-i18n="settings.linuxAutoUpdateSub">Täglich zur gleichen Zeit, vor dem Hearth-Update</div>
                   </div>
                 </div>
                 <label class="toggle"><input type="checkbox" id="s-autoupdate-linux"><span class="toggle-track"></span></label>

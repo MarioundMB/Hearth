@@ -1203,10 +1203,15 @@ document.getElementById('open-settings').addEventListener('click', openSettings)
 document.getElementById('btn-settings').addEventListener('click', openSettings);
 document.getElementById('s-lang').addEventListener('change', function () { applyLang(this.value); });
 
-// Show/hide auto-update time fields based on toggle
-document.getElementById('s-autoupdate-enabled').addEventListener('change', function () {
-  document.getElementById('s-autoupdate-time').style.display = this.checked ? 'flex' : 'none';
-});
+// The nightly time applies to both the Hearth and the Linux auto-update,
+// so the time fields stay visible while either of them is on.
+function syncAutoUpdateTimeVisibility() {
+  const on = document.getElementById('s-autoupdate-enabled').checked
+          || document.getElementById('s-autoupdate-linux').checked;
+  document.getElementById('s-autoupdate-time').style.display = on ? 'flex' : 'none';
+}
+document.getElementById('s-autoupdate-enabled').addEventListener('change', syncAutoUpdateTimeVisibility);
+document.getElementById('s-autoupdate-linux').addEventListener('change', syncAutoUpdateTimeVisibility);
 
 function openSettingsCat(cat) {
   document.getElementById('s-overview').style.display = 'none';
@@ -1246,9 +1251,11 @@ async function loadSettings() {
     document.getElementById('s-autoupdate-enabled').checked = !!au.enabled;
     document.getElementById('s-autoupdate-hour').value   = au.hour   ?? 0;
     document.getElementById('s-autoupdate-minute').value = String(au.minute ?? 0).padStart(2, '0');
-    document.getElementById('s-autoupdate-time').style.display = au.enabled ? 'flex' : 'none';
     const al = s.autoUpdateLinux ?? { enabled: false };
     document.getElementById('s-autoupdate-linux').checked = !!al.enabled;
+    syncAutoUpdateTimeVisibility();
+    // Zone names are language-neutral; shown so "03:00" is unambiguous.
+    document.getElementById('s-autoupdate-tz').textContent = s.timezone ? `(${s.timezone})` : t('settings.serverTime');
 
     // Branch-Selector befüllen
     const branchSel = document.getElementById('s-update-branch');
