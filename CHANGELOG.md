@@ -3,6 +3,37 @@
 Alle nennenswerten Änderungen an Hearth werden hier festgehalten (menschenlesbar, pro Version).
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.5.67] - 2026-12-12
+
+### Added
+- **Mehrere Cloudflare-Zonen** (Issue #2) — statt einem Token und einer Zone-ID gibt es eine Liste
+  `cfZones` (Zone-ID, Name, eigenes Token) unter Reverse Proxy → Einstellungen → Cloudflare, mit
+  Hinzufügen, Bearbeiten, Entfernen und „Prüfen“ pro Zone. `cfApiToken` bleibt als optionales
+  Standard-Token für Zonen ohne eigenes. Die Zone jeder Regel wird über `zoneForDomain()` gefunden
+  (längstes passendes Suffix, auch für `*.domain`) und im Regel-Dialog und in der Liste angezeigt.
+- Let's Encrypt per DNS-01 nutzt Token und Zone der jeweiligen Domain. Für eine Domain ohne Zone und
+  für Zertifikate mit Domains aus mehreren Zonen gibt es eine klare Fehlermeldung, bevor acme.sh läuft.
+- Der DNS-Sync legt Einträge in der richtigen Zone an, merkt sich die Zone (`cfDnsZoneId`) und löscht
+  dort wieder, auch wenn sich die Zuordnung später ändert. Er funktioniert jetzt auch für
+  Redirect-Regeln.
+
+### Fixed
+- DNS-Sync für **Redirect-Regeln** speicherte die Eintrags-ID nicht. Jede Änderung legte einen neuen
+  Eintrag an, und beim Löschen blieb er bei Cloudflare stehen.
+- Der Domain-Check berücksichtigt alle Zonen statt nur der einen.
+
+### Security
+- **Cloudflare-Tokens werden nicht mehr an das Frontend gesendet**, auch nicht an Admins (bisher kamen
+  `cfApiToken` und `cfTunnelToken` mit `GET /api/settings` im Klartext). Das Panel zeigt nur, ob ein
+  Token gespeichert ist (`••••abcd`). Ein leeres Feld behält das gespeicherte Token.
+- Fehlertexte von Cloudflare und acme.sh werden vor dem Loggen und Anzeigen von Tokens bereinigt.
+
+### Migration
+- `cfApiToken` + `cfZoneId` → `cfZones: [{ zoneId }]`. Der Name wird über `GET /zones/{id}`
+  nachgeschlagen, das Token bleibt als Standard-Token, `cfZoneId` entfällt. Bestehende DNS-Einträge
+  bekommen `cfDnsZoneId`. Solange der Name nicht ermittelt ist, gilt die einzige Zone für alle Domains
+  (wie bisher).
+
 ## [1.5.66] - 2026-12-12
 
 ### Fixed
