@@ -177,6 +177,36 @@ test('certificate choice for proxy hosts', async (t) => {
   });
 });
 
+// nginx >= 1.27.4 keeps certificates cached across reloads while a file's
+// inode and mtime (seconds) stay the same. Overwriting cert.pem in place
+// within the same second as the previous write made nginx keep serving the
+// old certificate (seen in the Docker test: an uploaded wildcard right after
+// the self-signed one). Certificate files must be replaced, not rewritten.
+test('certificate files are replaced (new inode), not rewritten in place', async (t) => {
+  const env = await setup({ proxyRules: [rule('i1', 'i.example.com')] });
+  t.after(env.stop);
+  env.putCert('i.example.com', 'selfsigned');
+  const certFile = path.join(env.certsDir, 'i.example.com', 'cert.pem');
+  const ino = () => fs.statSync(certFile).ino;
+  const afterSelfSigned = ino();
+  let r;
+  // upload
+  const fd = new FormData();
+  fd.append('cert', new Blob([pem('wildcard')]), 'cert.pem');
+  fd.append('key', new Blob(['KEY']), 'key.pem');
+  r = await env.srv.upload('/api/proxy/rules/i1/cert/upload', fd);
+  assert.equal(r.status, 200, r.text);
+  const afterUpload = ino();
+  assert.notEqual(afterUpload, afterSelfSigned, 'upload: new file');
+  assert.match(fs.readFileSync(certFile, 'utf8'), /BEGIN CERTIFICATE/);
+  // Let's Encrypt install
+  r = await env.srv.request('POST', '/api/proxy/rules/i1/cert/letsencrypt');
+  assert.equal(r.status, 200, r.text);
+  assert.notEqual(ino(), afterUpload, "Let's Encrypt: new file");
+  const leftovers = fs.readdirSync(path.dirname(certFile)).filter((f) => !['cert.pem', 'key.pem'].includes(f));
+  assert.deepEqual(leftovers, [], 'no temp files left behind');
+});
+
 test('a certificate pending at shutdown is failed after the restart', async (t) => {
   const env = await setup({
     proxyRules: [rule('p1', 'p.example.com', { certType: 'letsencrypt', awaitingCert: true, certState: 'pending' })],

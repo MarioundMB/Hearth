@@ -794,6 +794,23 @@ function getCertInfo(domain) {
   } catch (_) { return { domain }; }
 }
 
+// nginx >= 1.27.4 keeps certificates cached across reloads and only reads a
+// file again when its inode or mtime (whole seconds) changed. A certificate
+// rewritten in place within the same second as the previous write (self-
+// signed at creation, then an upload) kept being served until nginx was
+// restarted. Certificate files are therefore always replaced through a new
+// file and a rename, never overwritten.
+function installCertFile(src, dest) {
+  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    fs.copyFileSync(src, tmp);
+    fs.renameSync(tmp, dest);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    throw e;
+  }
+}
+
 // IPV4_RE is declared near the top, before startNginx() runs.
 function generateSelfSignedCert(domain, allDomains = [domain], force = false) {
   return new Promise((resolve, reject) => {
@@ -806,14 +823,26 @@ function generateSelfSignedCert(domain, allDomains = [domain], force = false) {
     // won't accept the connection as a valid secure context.
     const sanList = (allDomains.length ? allDomains : [domain])
       .map((d) => `${IPV4_RE.test(d) ? 'IP' : 'DNS'}:${d}`).join(',');
+    // written next to the real files, then renamed (see installCertFile)
+    const tmpKey = `${key}.tmp-${process.pid}-${Date.now()}`;
+    const tmpCert = `${cert}.tmp-${process.pid}-${Date.now()}`;
+    const cleanup = () => { for (const f of [tmpKey, tmpCert]) { try { fs.unlinkSync(f); } catch (_) {} } };
     const p = spawn('openssl', [
       'req', '-x509', '-newkey', 'rsa:2048',
-      '-keyout', key, '-out', cert,
+      '-keyout', tmpKey, '-out', tmpCert,
       '-days', '3650', '-nodes',
       '-subj', `/CN=${domain}`,
       '-addext', `subjectAltName=${sanList}`,
     ], { stdio: 'ignore' });
-    p.on('close', code => code === 0 ? resolve() : reject(new Error(`openssl fehlgeschlagen für ${domain}`)));
+    p.on('error', (e) => { cleanup(); reject(new Error(`openssl fehlgeschlagen für ${domain}: ${e.message}`)); });
+    p.on('close', (code) => {
+      if (code !== 0) { cleanup(); reject(new Error(`openssl fehlgeschlagen für ${domain}`)); return; }
+      try {
+        fs.renameSync(tmpKey, key);
+        fs.renameSync(tmpCert, cert);
+        resolve();
+      } catch (e) { cleanup(); reject(e); }
+    });
   });
 }
 
@@ -903,6 +932,10 @@ async function requestLECert(domain, allDomains = [domain], opts = {}) {
     const p = spawn('sh', args, { env, stdio: 'ignore' });
     p.on('close', code => code === 0 ? resolve() : reject(new Error('acme.sh install-cert fehlgeschlagen')));
   });
+  // acme.sh overwrites the files in place (and keeps these paths for its
+  // own renewals), so give them a new inode for nginx (see installCertFile).
+  installCertFile(key, key);
+  installCertFile(cert, cert);
 }
 
 // The line of acme.sh output that says why it failed (shown in the proxy
@@ -2282,8 +2315,8 @@ app.post('/api/proxy/rules/:id/cert/upload', requireAdmin, certUpload.fields([
   if (!certFile || !keyFile) return res.status(400).json({ ok: false, error: 'cert and key files required' });
   const { dir, cert, key } = certPaths(rule.domain);
   fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(certFile.path, cert);
-  fs.copyFileSync(keyFile.path, key);
+  installCertFile(keyFile.path, key);
+  installCertFile(certFile.path, cert);
   fs.unlinkSync(certFile.path);
   fs.unlinkSync(keyFile.path);
   const rules = (runtimeConfig.proxyRules || []).map(r =>
