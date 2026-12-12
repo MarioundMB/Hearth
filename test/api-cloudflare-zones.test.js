@@ -67,7 +67,17 @@ test('Issue #2: two zones with different tokens', async (t) => {
     ]);
   });
 
-  await t.test('a wildcard domain maps to its zone', async () => {
+  await t.test('the zone-for lookup maps wildcards and subdomains', async () => {
+    let r = await srv.request('GET', '/api/cloudflare/zone-for?domain=*.example.org');
+    assert.equal(r.body.zone.name, 'example.org');
+    r = await srv.request('GET', '/api/cloudflare/zone-for?domain=a.b.lukitv.de');
+    assert.equal(r.body.zone.name, 'lukitv.de');
+    r = await srv.request('GET', '/api/cloudflare/zone-for?domain=x.unknown.net');
+    assert.equal(r.body.zone, null);
+  });
+
+  // Windows file names can't contain "*" (the cert directory is named after the domain).
+  await t.test('a wildcard certificate uses its zone', { skip: process.platform === 'win32' }, async () => {
     const r = await srv.request('POST', '/api/proxy/rules/r5/cert/letsencrypt');
     assert.equal(r.status, 200, r.text);
     const last = acme.calls().filter((c) => c.args.includes('--issue')).pop();

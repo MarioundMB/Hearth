@@ -39,6 +39,7 @@ const updateSchedule = require('./lib/update-schedule');
 const linuxUpdate = require('./lib/linux-update');
 const { buildRecreateOptions } = require('./lib/container-recreate');
 const { createNotifStore } = require('./lib/notif-store');
+const cloudflare = require('./lib/cloudflare');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -129,8 +130,10 @@ let runtimeConfig = {
   users: [],
   autoUpdate: { enabled: true, hour: 0, minute: 0 },
   updateBranch: 'main',
+  // Global Cloudflare token (fallback for zones without their own). The
+  // zones themselves live in cfZones — no default here, so the one-time
+  // migration below can tell an old config from a migrated one.
   cfApiToken: '',
-  cfZoneId: '',
   cfTunnelToken: '',
   serverPublicIp: '',
   proxyLogRetentionDays: 7,
@@ -196,6 +199,16 @@ if (runtimeConfig.autoUpdateLinux && typeof runtimeConfig.autoUpdateLinux === 'o
     && runtimeConfig.autoUpdateLinux.excludeDocker === undefined) {
   runtimeConfig.autoUpdateLinux = { ...runtimeConfig.autoUpdateLinux, excludeDocker: true };
   if (runtimeConfig.setupDone) saveConfig({ autoUpdateLinux: runtimeConfig.autoUpdateLinux });
+}
+
+// Migrate { cfApiToken, cfZoneId } → cfZones[] (Issue #2, v1.5.67). The
+// zone name is looked up from Cloudflare after startup (resolveCfZoneNames).
+{
+  const cfMigration = cloudflare.migrateConfig(runtimeConfig);
+  if (cfMigration) {
+    if (runtimeConfig.setupDone) saveConfig(cfMigration);
+    else Object.assign(runtimeConfig, cfMigration);
+  }
 }
 
 if (!runtimeConfig.setupDone) {
@@ -724,13 +737,40 @@ function generateSelfSignedCert(domain, allDomains = [domain], force = false) {
   });
 }
 
+function _httpError(message, statusCode = 400) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+// Which Cloudflare zone/token answers the DNS-01 challenge for these domains.
+// No zones configured → HTTP-01 via webroot, as before.
+function cfDnsChallengeFor(domains) {
+  const zones = runtimeConfig.cfZones || [];
+  if (!zones.length) return { usesCf: false };
+  const { groups, unmatched } = cloudflare.groupByZone(domains, zones);
+  if (unmatched.length) {
+    throw _httpError(`Für ${unmatched.join(', ')} ist keine Cloudflare-Zone hinterlegt. Lege die Zone unter Reverse Proxy → Einstellungen → Cloudflare an.`);
+  }
+  if (groups.length > 1) {
+    const list = groups.map((g) => `${g.zone.name || g.zone.zoneId}: ${g.domains.join(', ')}`).join('; ');
+    throw _httpError(`Das Zertifikat enthält Domains aus mehreren Cloudflare-Zonen (${list}). Lege pro Zone eine eigene Regel an.`);
+  }
+  const zone = groups[0].zone;
+  const token = cloudflare.tokenForZone(zone, runtimeConfig);
+  if (!token) throw _httpError(`Für die Cloudflare-Zone ${zone.name || zone.zoneId} ist kein API-Token hinterlegt.`);
+  return { usesCf: true, cfToken: token, cfZoneId: zone.zoneId, zone };
+}
+
 async function requestLECert(domain, allDomains = [domain]) {
+  // Checked first: a missing zone is the admin's to fix, and must not end
+  // up as a cryptic acme.sh failure.
+  cfDnsChallengeFor(allDomains.length ? allDomains : [domain]);
   if (!fs.existsSync(ACME_SH)) throw new Error('acme.sh nicht gefunden');
   const { dir, cert, key } = certPaths(domain);
   fs.mkdirSync(dir, { recursive: true });
-  const cfToken  = runtimeConfig.cfApiToken;
-  const cfZoneId = runtimeConfig.cfZoneId;
-  const usesCf   = !!(cfToken && cfZoneId);
+  // DNS-01 through the Cloudflare zone of the domains (Issue #2). All SANs
+  // of one certificate must be in the same zone: acme.sh's dns_cf takes one
+  // token + zone per run.
+  const { usesCf, cfToken, cfZoneId } = cfDnsChallengeFor(allDomains.length ? allDomains : [domain]);
   const env = { ...process.env, HOME: '/root' };
   if (usesCf) { env.CF_Token = cfToken; env.CF_Zone_ID = cfZoneId; }
 
@@ -756,7 +796,7 @@ async function requestLECert(domain, allDomains = [domain]) {
     p.stderr.on('data', d => out += d);
     p.on('close', code => {
       if (code === 0 || code === 2) resolve(out);  // code 2 = already issued
-      else reject(new Error(out.slice(-500) || 'acme.sh fehlgeschlagen'));
+      else reject(new Error(cloudflare.redact(out.slice(-500), runtimeConfig) || 'acme.sh fehlgeschlagen'));
     });
   });
 
@@ -1839,8 +1879,17 @@ app.get(
 // ---------------------------------------------------------------------------
 // Reverse-Proxy API
 // ---------------------------------------------------------------------------
+// Each rule carries the Cloudflare zone its domain belongs to (or null).
+function _withCfZone(rules) {
+  const zones = runtimeConfig.cfZones || [];
+  return (rules || []).map((r) => {
+    const z = cloudflare.zoneForDomain(r.domain, zones);
+    return { ...r, cfZoneName: z ? (z.name || z.zoneId) : null };
+  });
+}
+
 app.get('/api/proxy/rules', requireAuth, (req, res) => {
-  res.json(runtimeConfig.proxyRules || []);
+  res.json(_withCfZone(runtimeConfig.proxyRules));
 });
 
 app.get('/api/proxy/status', requireAuth, (req, res) => {
@@ -2048,7 +2097,7 @@ app.delete('/api/proxy/rules/:id/cert', requireAdmin, asyncHandler(async (req, r
 // Reuses the same cert machinery as proxy rules (self-signed/LE/custom).
 // ---------------------------------------------------------------------------
 app.get('/api/proxy/redirects', requireAuth, (req, res) => {
-  res.json(runtimeConfig.redirectRules || []);
+  res.json(_withCfZone(runtimeConfig.redirectRules));
 });
 
 app.post('/api/proxy/redirects', requireAdmin, asyncHandler(async (req, res) => {
@@ -2581,7 +2630,9 @@ app.get('/api/setup-assistant/proxy', requireAuth, asyncHandler(async (req, res)
     ...(runtimeConfig.notFoundHosts || []),
   ].filter((r) => r.enabled);
   const domains = [...new Set(allRules.flatMap((r) => [r.domain, ...(r.extraDomains || [])]))];
-  const usesCloudflare = !!(runtimeConfig.cfApiToken && runtimeConfig.cfZoneId);
+  // Domains in a Cloudflare zone usually point at Cloudflare's proxy IPs, so
+  // a mismatch there is expected (info). Anything else is a warning.
+  const inCfZone = (d) => !!cloudflare.zoneForDomain(d, runtimeConfig.cfZones || []);
   const mismatched = [];
   if (ip && domains.length) {
     await Promise.all(domains.map(async (d) => {
@@ -2593,7 +2644,7 @@ app.get('/api/setup-assistant/proxy', requireAuth, asyncHandler(async (req, res)
   }
   checks.push({
     id: 'dnsRecords',
-    status: !domains.length || !mismatched.length ? 'ok' : (usesCloudflare ? 'info' : 'warn'),
+    status: !domains.length || !mismatched.length ? 'ok' : (mismatched.every(inCfZone) ? 'info' : 'warn'),
     data: { ip: ip || '?', detail: mismatched.join(', ') },
   });
 
@@ -2663,9 +2714,9 @@ app.get('/api/setup-assistant/vpn', requireAuth, asyncHandler(async (req, res) =
 // ---------------------------------------------------------------------------
 // Cloudflare – helpers
 // ---------------------------------------------------------------------------
-async function cfFetch(path, method = 'GET', body = null) {
-  const token = runtimeConfig.cfApiToken;
-  if (!token) throw Object.assign(new Error('Kein Cloudflare API-Token konfiguriert'), { statusCode: 400 });
+// The token is a parameter (Issue #2): every zone can have its own.
+async function cfFetch(token, path, method = 'GET', body = null) {
+  if (!token) throw _httpError('Kein Cloudflare API-Token konfiguriert');
   let res;
   try {
     res = await fetch(`${CF_API_BASE}/client/v4${path}`, {
@@ -2675,11 +2726,13 @@ async function cfFetch(path, method = 'GET', body = null) {
       signal: AbortSignal.timeout(10000),
     });
   } catch (e) {
-    throw new Error(e.name === 'TimeoutError' ? 'CF API: timeout' : `CF API: ${e.message}`);
+    throw new Error(e.name === 'TimeoutError' ? 'CF API: timeout' : `CF API: ${cloudflare.redact(e.message, runtimeConfig)}`);
   }
   try { return await res.json(); }
   catch (_) { throw new Error('CF API: ungültige Antwort'); }
 }
+
+const _cfErr = (r, fallback = 'Cloudflare-Fehler') => cloudflare.redact(r?.errors?.[0]?.message || fallback, runtimeConfig);
 
 async function cfGetPublicIp() {
   if (runtimeConfig.serverPublicIp) return runtimeConfig.serverPublicIp;
@@ -2692,72 +2745,184 @@ async function cfGetPublicIp() {
   });
 }
 
-async function cfSyncRule(rule) {
-  if (!rule.cfSync || !runtimeConfig.cfApiToken || !runtimeConfig.cfZoneId) return;
-  const ip = await cfGetPublicIp();
-  const zoneId = runtimeConfig.cfZoneId;
-  const record = { type: 'A', name: rule.domain, content: ip, ttl: 1, proxied: true };
-  if (rule.cfDnsId) {
-    await cfFetch(`/zones/${zoneId}/dns_records/${rule.cfDnsId}`, 'PUT', record);
-  } else {
-    const result = await cfFetch(`/zones/${zoneId}/dns_records`, 'POST', record);
-    if (result.success && result.result?.id) {
-      const rules = (runtimeConfig.proxyRules || []).map(r =>
-        r.id === rule.id ? { ...r, cfDnsId: result.result.id } : r
-      );
-      saveConfig({ proxyRules: rules });
-    }
+const _RULE_LISTS = ['proxyRules', 'redirectRules', 'notFoundHosts'];
+
+function _findRuleAnyList(id) {
+  for (const key of _RULE_LISTS) {
+    const r = (runtimeConfig[key] || []).find((x) => x.id === id);
+    if (r) return { key, rule: r };
   }
+  return null;
+}
+
+function _patchRuleAnyList(id, patch) {
+  const hit = _findRuleAnyList(id);
+  if (!hit) return;
+  saveConfig({ [hit.key]: runtimeConfig[hit.key].map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+}
+
+function _cfZoneByZoneId(zoneId) {
+  return (runtimeConfig.cfZones || []).find((z) => z.zoneId === zoneId) || null;
+}
+
+// Zone + token for a domain, or a clear 400.
+function _cfZoneForDomainOrThrow(domain) {
+  const zone = cloudflare.zoneForDomain(domain, runtimeConfig.cfZones || []);
+  if (!zone) throw _httpError(`Für ${domain} ist keine Cloudflare-Zone hinterlegt.`);
+  const token = cloudflare.tokenForZone(zone, runtimeConfig);
+  if (!token) throw _httpError(`Für die Cloudflare-Zone ${zone.name || zone.zoneId} ist kein API-Token hinterlegt.`);
+  return { zone, token };
 }
 
 async function cfDeleteDnsRecord(rule) {
-  if (!rule.cfDnsId || !runtimeConfig.cfApiToken || !runtimeConfig.cfZoneId) return;
-  await cfFetch(`/zones/${runtimeConfig.cfZoneId}/dns_records/${rule.cfDnsId}`, 'DELETE').catch(() => {});
+  if (!rule.cfDnsId) return;
+  const zone = rule.cfDnsZoneId ? _cfZoneByZoneId(rule.cfDnsZoneId)
+    : cloudflare.zoneForDomain(rule.domain, runtimeConfig.cfZones || []);
+  const zoneId = rule.cfDnsZoneId || zone?.zoneId;
+  const token = cloudflare.tokenForZone(zone, runtimeConfig);
+  if (!zoneId || !token) return;
+  await cfFetch(token, `/zones/${zoneId}/dns_records/${rule.cfDnsId}`, 'DELETE').catch(() => {});
 }
 
-// Cloudflare – verify credentials
-app.post('/api/cloudflare/verify', requireAdmin, asyncHandler(async (req, res) => {
-  const result = await cfFetch('/user/tokens/verify');
-  if (result.success) {
-    res.json({ ok: true, message: result.result?.status || 'active' });
-  } else {
-    res.status(400).json({ ok: false, error: result.errors?.[0]?.message || 'Ungültige Credentials' });
+// Creates/updates the proxied A record of a rule in the zone its domain
+// belongs to, and remembers record id + zone on the rule (any rule list).
+async function cfSyncRule(rule) {
+  const { zone, token } = _cfZoneForDomainOrThrow(rule.domain);
+  const ip = await cfGetPublicIp();
+  const record = { type: 'A', name: rule.domain, content: ip, ttl: 1, proxied: true };
+
+  let cfDnsId = rule.cfDnsId || null;
+  // Domain moved to another zone: remove the record from the old one.
+  if (cfDnsId && rule.cfDnsZoneId && rule.cfDnsZoneId !== zone.zoneId) {
+    await cfDeleteDnsRecord(rule);
+    cfDnsId = null;
   }
+  if (cfDnsId) {
+    const r = await cfFetch(token, `/zones/${zone.zoneId}/dns_records/${cfDnsId}`, 'PUT', record);
+    if (!r.success) {
+      // Deleted in the Cloudflare dashboard meanwhile → create it again.
+      if (!(r.errors || []).some((e) => e.code === 81044)) throw _httpError(_cfErr(r));
+      cfDnsId = null;
+    }
+  }
+  if (!cfDnsId) {
+    const r = await cfFetch(token, `/zones/${zone.zoneId}/dns_records`, 'POST', record);
+    if (!r.success) throw _httpError(_cfErr(r));
+    cfDnsId = r.result?.id || null;
+  }
+  _patchRuleAnyList(rule.id, { cfSync: true, cfDnsId, cfDnsZoneId: zone.zoneId });
+  return { cfDnsId, ip, zone };
+}
+
+// Fills in zone names (migrated zones, or zones added without a name).
+async function resolveCfZoneNames() {
+  const zones = runtimeConfig.cfZones || [];
+  let changed = false;
+  const out = [];
+  for (const z of zones) {
+    if (!z.name) {
+      try {
+        const r = await cfFetch(cloudflare.tokenForZone(z, runtimeConfig), `/zones/${z.zoneId}`);
+        if (r.success && r.result?.name) { out.push({ ...z, name: r.result.name }); changed = true; continue; }
+      } catch (_) { /* offline: the single nameless zone keeps matching everything */ }
+    }
+    out.push(z);
+  }
+  if (changed) saveConfig({ cfZones: out });
+}
+setTimeout(() => resolveCfZoneNames().catch(() => {}), 500);
+
+// Cloudflare – verify a token: a saved zone ({ id }), unsaved input
+// ({ zoneId, apiToken }) or the global token ({}). With a zone, also
+// checks access to it and returns its name.
+app.post('/api/cloudflare/verify', requireAdmin, asyncHandler(async (req, res) => {
+  const { id, zoneId: inZoneId, apiToken: inToken } = req.body || {};
+  let token, zoneId;
+  if (id) {
+    const z = (runtimeConfig.cfZones || []).find((x) => x.id === id);
+    if (!z) return res.status(404).json({ ok: false, error: 'Zone nicht gefunden' });
+    token = cloudflare.tokenForZone(z, runtimeConfig); zoneId = z.zoneId;
+  } else {
+    token = (typeof inToken === 'string' && inToken.trim()) || runtimeConfig.cfApiToken;
+    zoneId = typeof inZoneId === 'string' ? inZoneId.trim() : '';
+  }
+  const v = await cfFetch(token, '/user/tokens/verify');
+  if (!v.success) return res.status(400).json({ ok: false, error: _cfErr(v, 'Ungültiges Token') });
+  if (!zoneId) return res.json({ ok: true, message: v.result?.status || 'active' });
+  const z = await cfFetch(token, `/zones/${zoneId}`);
+  if (!z.success) return res.status(400).json({ ok: false, error: `Token gültig, aber kein Zugriff auf die Zone: ${_cfErr(z)}` });
+  res.json({ ok: true, message: v.result?.status || 'active', name: z.result?.name || '' });
 }));
 
-// Cloudflare – manual DNS sync for one rule
-app.post('/api/cloudflare/dns-sync/:ruleId', requireAdmin, asyncHandler(async (req, res) => {
-  const rule = (runtimeConfig.proxyRules || []).find(r => r.id === req.params.ruleId);
-  if (!rule) return res.status(404).json({ ok: false, error: 'Regel nicht gefunden' });
-  const ip = await cfGetPublicIp();
-  const zoneId = runtimeConfig.cfZoneId;
-  if (!zoneId) return res.status(400).json({ ok: false, error: 'Keine Zone-ID konfiguriert' });
-  const record = { type: 'A', name: rule.domain, content: ip, ttl: 1, proxied: true };
-  let cfDnsId = rule.cfDnsId;
-  if (cfDnsId) {
-    const r = await cfFetch(`/zones/${zoneId}/dns_records/${cfDnsId}`, 'PUT', record);
-    if (!r.success) throw Object.assign(new Error(r.errors?.[0]?.message || 'CF-Fehler'), { statusCode: 400 });
-  } else {
-    const r = await cfFetch(`/zones/${zoneId}/dns_records`, 'POST', record);
-    if (!r.success) throw Object.assign(new Error(r.errors?.[0]?.message || 'CF-Fehler'), { statusCode: 400 });
-    cfDnsId = r.result?.id;
+// Cloudflare – zones (tokens are write-only)
+app.get('/api/cloudflare/zones', requireAdmin, (req, res) => {
+  res.json({ zones: cloudflare.publicZones(runtimeConfig), globalTokenSet: !!runtimeConfig.cfApiToken });
+});
+
+async function _cfZoneFromBody(body, existing = null) {
+  const zoneId = String(body?.zoneId ?? existing?.zoneId ?? '').trim();
+  if (!cloudflare.validZoneId(zoneId)) throw _httpError('Ungültige Zone-ID');
+  if ((runtimeConfig.cfZones || []).some((z) => z.zoneId === zoneId && z.id !== existing?.id)) {
+    throw _httpError('Diese Zone ist schon hinterlegt.');
   }
-  const rules = (runtimeConfig.proxyRules || []).map(r =>
-    r.id === req.params.ruleId ? { ...r, cfSync: true, cfDnsId } : r
-  );
-  saveConfig({ proxyRules: rules });
-  res.json({ ok: true, cfDnsId, ip });
+  // Token: a new value replaces, omitted/empty keeps, clearToken removes.
+  let apiToken = existing?.apiToken || '';
+  if (typeof body?.apiToken === 'string' && body.apiToken.trim() && !body.apiToken.startsWith('••••')) apiToken = body.apiToken.trim();
+  if (body?.clearToken) apiToken = '';
+  let name = cloudflare.normalizeDomain(body?.name ?? existing?.name ?? '');
+  if (!name || zoneId !== existing?.zoneId) {
+    try {
+      const r = await cfFetch(apiToken || runtimeConfig.cfApiToken, `/zones/${zoneId}`);
+      if (r.success && r.result?.name) name = r.result.name;
+      else if (!name) throw _httpError(`Zone nicht lesbar: ${_cfErr(r)}`);
+    } catch (e) {
+      if (!name) throw _httpError(`Der Zonenname konnte nicht ermittelt werden (${e.message}). Trage ihn selbst ein.`);
+    }
+  }
+  return { id: existing?.id || cloudflare.newZoneId(), name, zoneId, apiToken };
+}
+
+app.post('/api/cloudflare/zones', requireAdmin, asyncHandler(async (req, res) => {
+  const zone = await _cfZoneFromBody(req.body);
+  saveConfig({ cfZones: [...(runtimeConfig.cfZones || []), zone] });
+  res.json({ ok: true, zone: cloudflare.publicZone(zone, runtimeConfig) });
+}));
+
+app.put('/api/cloudflare/zones/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const existing = (runtimeConfig.cfZones || []).find((z) => z.id === req.params.id);
+  if (!existing) return res.status(404).json({ ok: false, error: 'Zone nicht gefunden' });
+  const zone = await _cfZoneFromBody(req.body, existing);
+  saveConfig({ cfZones: runtimeConfig.cfZones.map((z) => (z.id === existing.id ? zone : z)) });
+  res.json({ ok: true, zone: cloudflare.publicZone(zone, runtimeConfig) });
+}));
+
+app.delete('/api/cloudflare/zones/:id', requireAdmin, (req, res) => {
+  const before = runtimeConfig.cfZones || [];
+  if (!before.some((z) => z.id === req.params.id)) return res.status(404).json({ ok: false, error: 'Zone nicht gefunden' });
+  saveConfig({ cfZones: before.filter((z) => z.id !== req.params.id) });
+  res.json({ ok: true });
+});
+
+// Which zone a domain would use (for the proxy rule dialog).
+app.get('/api/cloudflare/zone-for', requireAuth, (req, res) => {
+  const z = cloudflare.zoneForDomain(String(req.query.domain || ''), runtimeConfig.cfZones || []);
+  res.json({ zone: z ? { id: z.id, name: z.name || z.zoneId } : null });
+});
+
+// Cloudflare – manual DNS sync for one rule (proxy, redirect or 404 host)
+app.post('/api/cloudflare/dns-sync/:ruleId', requireAdmin, asyncHandler(async (req, res) => {
+  const hit = _findRuleAnyList(req.params.ruleId);
+  if (!hit) return res.status(404).json({ ok: false, error: 'Regel nicht gefunden' });
+  const { cfDnsId, ip, zone } = await cfSyncRule(hit.rule);
+  res.json({ ok: true, cfDnsId, ip, zone: zone.name || zone.zoneId });
 }));
 
 // Cloudflare – delete DNS record for one rule
 app.delete('/api/cloudflare/dns-sync/:ruleId', requireAdmin, asyncHandler(async (req, res) => {
-  const rule = (runtimeConfig.proxyRules || []).find(r => r.id === req.params.ruleId);
-  if (!rule) return res.status(404).json({ ok: false, error: 'Regel nicht gefunden' });
-  await cfDeleteDnsRecord(rule);
-  const rules = (runtimeConfig.proxyRules || []).map(r =>
-    r.id === req.params.ruleId ? { ...r, cfSync: false, cfDnsId: null } : r
-  );
-  saveConfig({ proxyRules: rules });
+  const hit = _findRuleAnyList(req.params.ruleId);
+  if (!hit) return res.status(404).json({ ok: false, error: 'Regel nicht gefunden' });
+  await cfDeleteDnsRecord(hit.rule);
+  _patchRuleAnyList(hit.rule.id, { cfSync: false, cfDnsId: null, cfDnsZoneId: null });
   res.json({ ok: true });
 }));
 
@@ -3093,10 +3258,14 @@ app.get('/api/settings', requireAuth, (req, res) => {
     filesRootFull: FILES_ROOT === '/host',
     dataDir:     DATA_DIR,
     version:     VERSION,
-    // Secrets — only ever sent to admins, never to viewer-role accounts.
-    cfApiToken:       isAdmin ? (runtimeConfig.cfApiToken || '') : '',
-    cfZoneId:         isAdmin ? (runtimeConfig.cfZoneId || '') : '',
-    cfTunnelToken:    isAdmin ? (runtimeConfig.cfTunnelToken || '') : '',
+    // Secrets never leave the server (Issue #2): only whether they are set,
+    // and a masked hint for admins.
+    cfApiTokenSet:     !!runtimeConfig.cfApiToken,
+    cfApiTokenHint:    isAdmin ? cloudflare.maskToken(runtimeConfig.cfApiToken) : '',
+    cfTunnelTokenSet:  !!runtimeConfig.cfTunnelToken,
+    cfTunnelTokenHint: isAdmin ? cloudflare.maskToken(runtimeConfig.cfTunnelToken) : '',
+    cfZones:           isAdmin ? cloudflare.publicZones(runtimeConfig) : [],
+    cfConfigured:      (runtimeConfig.cfZones || []).some((z) => cloudflare.tokenForZone(z, runtimeConfig)),
     serverPublicIp:   runtimeConfig.serverPublicIp || '',
     autoUpdateLinux:        { enabled: false, excludeDocker: true, ...(runtimeConfig.autoUpdateLinux || {}) },
     // Schedule times are wall-clock times in this zone (the host's).
@@ -3164,9 +3333,19 @@ app.post(
     if (filesRootFull !== undefined) {
       updates.configFilesRoot = filesRootFull ? '/host' : '/mnt/data';
     }
-    if (cfApiToken !== undefined) updates.cfApiToken = (cfApiToken || '').trim();
-    if (cfZoneId !== undefined) updates.cfZoneId = (cfZoneId || '').trim();
-    if (cfTunnelToken !== undefined) updates.cfTunnelToken = (cfTunnelToken || '').trim();
+    // Secrets are write-only: a new value replaces, empty or the masked hint
+    // keeps the stored one, *Clear removes it.
+    const isNewSecret = (v) => typeof v === 'string' && v.trim() && !v.startsWith('••••');
+    if (isNewSecret(cfApiToken)) updates.cfApiToken = cfApiToken.trim();
+    if (req.body?.cfApiTokenClear) updates.cfApiToken = '';
+    if (isNewSecret(cfTunnelToken)) updates.cfTunnelToken = cfTunnelToken.trim();
+    if (req.body?.cfTunnelTokenClear) updates.cfTunnelToken = '';
+    // Older frontends still send a single cfZoneId: add it as a zone.
+    if (typeof cfZoneId === 'string' && cfZoneId.trim() && cloudflare.validZoneId(cfZoneId.trim())
+        && !(runtimeConfig.cfZones || []).some((z) => z.zoneId === cfZoneId.trim())) {
+      updates.cfZones = [...(runtimeConfig.cfZones || []), { id: cloudflare.newZoneId(), name: '', zoneId: cfZoneId.trim(), apiToken: '' }];
+      setTimeout(() => resolveCfZoneNames().catch(() => {}), 0);
+    }
     if (serverPublicIp !== undefined) updates.serverPublicIp = (serverPublicIp || '').trim();
     const { proxyLogRetentionDays: logDays } = req.body || {};
     if (logDays !== undefined) {
