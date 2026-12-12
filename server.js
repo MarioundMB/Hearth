@@ -87,12 +87,17 @@ const HTTP_PORT   = parseInt(process.env.HTTP_PORT   || _earlyConfig.configHttpP
 // (HTTPS or localhost), which a plain-HTTP LAN-IP admin panel never is.
 const ADMIN_HTTPS_PORT = parseInt(process.env.ADMIN_HTTPS_PORT || _earlyConfig.configAdminHttpsPort || '4501', 10);
 const ADMIN_LOCAL_CERT_KEY = '_admin-local';
-const NGINX_PROXY_DIR   = '/etc/nginx/hearth-proxy';
-const NGINX_STREAMS_DIR = '/etc/nginx/hearth-streams';
-const CERTS_DIR       = '/etc/nginx/hearth-certs';
-const AUTH_DIR        = '/etc/nginx/hearth-auth';
-const NGINX_LOG_DIR   = '/var/log/nginx';
-const ACME_SH         = '/root/.acme.sh/acme.sh';
+// The env overrides exist for the test suite (test/helpers/server.js), so
+// tests never touch /etc/nginx or need a real acme.sh / Cloudflare account.
+const NGINX_ROOT        = process.env.HEARTH_NGINX_ROOT || '/etc/nginx';
+const NGINX_PROXY_DIR   = path.join(NGINX_ROOT, 'hearth-proxy');
+const NGINX_STREAMS_DIR = path.join(NGINX_ROOT, 'hearth-streams');
+const CERTS_DIR       = path.join(NGINX_ROOT, 'hearth-certs');
+const AUTH_DIR        = path.join(NGINX_ROOT, 'hearth-auth');
+const NGINX_LOG_DIR   = process.env.HEARTH_NGINX_LOG_DIR || '/var/log/nginx';
+const ACME_SH         = process.env.HEARTH_ACME_SH || '/root/.acme.sh/acme.sh';
+const ACME_WEBROOT    = process.env.HEARTH_ACME_WEBROOT || '/var/www/acme';
+const CF_API_BASE     = (process.env.HEARTH_CF_API_BASE || 'https://api.cloudflare.com').replace(/\/$/, '');
 const VPN_CONTAINER   = process.env.VPN_CONTAINER || 'hearth-vpn';
 
 // FILES_ROOT anlegen, falls nicht vorhanden
@@ -731,7 +736,7 @@ async function requestLECert(domain, allDomains = [domain]) {
 
   // Create webroot directory if using webroot mode
   if (!usesCf) {
-    try { fs.mkdirSync('/var/www/acme', { recursive: true }); } catch (_) {}
+    try { fs.mkdirSync(ACME_WEBROOT, { recursive: true }); } catch (_) {}
   }
 
   const domainFlags = (allDomains.length ? allDomains : [domain]).flatMap((d) => ['-d', d]);
@@ -744,7 +749,7 @@ async function requestLECert(domain, allDomains = [domain]) {
   await new Promise((resolve, reject) => {
     const args = usesCf
       ? [ACME_SH, '--issue', '--dns', 'dns_cf', ...domainFlags, '--accountemail', accountEmail, '--server', 'letsencrypt']
-      : [ACME_SH, '--issue', '--webroot', '/var/www/acme', ...domainFlags, '--accountemail', accountEmail, '--server', 'letsencrypt'];
+      : [ACME_SH, '--issue', '--webroot', ACME_WEBROOT, ...domainFlags, '--accountemail', accountEmail, '--server', 'letsencrypt'];
     const p = spawn('sh', args, { env, stdio: 'pipe' });
     let out = '';
     p.stdout.on('data', d => out += d);
@@ -2661,32 +2666,19 @@ app.get('/api/setup-assistant/vpn', requireAuth, asyncHandler(async (req, res) =
 async function cfFetch(path, method = 'GET', body = null) {
   const token = runtimeConfig.cfApiToken;
   if (!token) throw Object.assign(new Error('Kein Cloudflare API-Token konfiguriert'), { statusCode: 400 });
-  return new Promise((resolve, reject) => {
-    const payload = body ? JSON.stringify(body) : null;
-    const options = {
-      hostname: 'api.cloudflare.com',
-      path: `/client/v4${path}`,
+  let res;
+  try {
+    res = await fetch(`${CF_API_BASE}/client/v4${path}`, {
       method,
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        ...(payload ? { 'Content-Length': Buffer.byteLength(payload) } : {}),
-      },
-      timeout: 10000,
-    };
-    const req = https.request(options, (r) => {
-      let d = '';
-      r.on('data', c => d += c);
-      r.on('end', () => {
-        try { resolve(JSON.parse(d)); }
-        catch(e) { reject(new Error('CF API: ungültige Antwort')); }
-      });
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10000),
     });
-    req.on('error', reject);
-    req.on('timeout', () => { req.destroy(); reject(new Error('CF API: timeout')); });
-    if (payload) req.write(payload);
-    req.end();
-  });
+  } catch (e) {
+    throw new Error(e.name === 'TimeoutError' ? 'CF API: timeout' : `CF API: ${e.message}`);
+  }
+  try { return await res.json(); }
+  catch (_) { throw new Error('CF API: ungültige Antwort'); }
 }
 
 async function cfGetPublicIp() {
