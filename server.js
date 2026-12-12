@@ -44,6 +44,7 @@ const certsLib = require('./lib/certs');
 const { createTaskStore } = require('./lib/tasks');
 const restartLoop = require('./lib/restart-loop');
 const themeLib = require('./lib/theme');
+const vpnLib = require('./lib/vpn');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -7002,30 +7003,14 @@ app.get('/api/vpn/status', requireAuth, asyncHandler(async (req, res) => {
     const running = info.State.Running;
     const wgStatus = running ? await vpnExec('wg show 2>/dev/null') : '';
 
-    // Directory-based peers (linuxserver/wireguard names these "peer1", "peer2", ...
-    // for numeric PEERS=<n>, or "peer_<name>" for named PEERS=<name1,name2,...>).
-    // Keep the directory name verbatim — it doubles as the file basename inside it
-    // (peer1/peer1.conf, peer_phone/peer_phone.conf), so we must not reconstruct it.
-    const peerList = running
-      ? await vpnExec('ls /config 2>/dev/null | grep "^peer"')
-      : '';
-    const dirPeers = peerList.split('\n').filter(Boolean);
-    const peers = dirPeers.map(name => ({ name }));
-
-    // Also parse `wg show` output for peers that are active but not in /config dirs
-    // (manually configured peers). `peer: <pubkey>` lines mark each peer.
-    const wgPeerKeys = [...wgStatus.matchAll(/^peer:\s+(\S+)/gm)].map(m => m[1]);
-    for (const key of wgPeerKeys) {
-      const shortKey = key.slice(0, 8) + '…';
-      // Skip if a dir-based peer likely owns this key (we can't easily correlate, so
-      // only add if we have more wg peers than dir peers)
-      if (!peers.some(p => p.pubkey === key)) {
-        // Only add as extra entry when no dir peer covers this slot
-        if (peers.length < wgPeerKeys.length) {
-          peers.push({ name: shortKey, pubkey: key });
-        }
-      }
-    }
+    // Client directories (linuxserver/wireguard: "peer1", … or "peer_<name>")
+    // with their VPN address and public key, matched against `wg show all dump`
+    // for the last handshake and traffic. Peers wg knows without a directory
+    // (configured by hand) are listed under the start of their public key.
+    const [peerInfo, wgDump] = running
+      ? await Promise.all([vpnExec(vpnLib.VPN_PEER_INFO_CMD), vpnExec('wg show all dump 2>/dev/null')])
+      : ['', ''];
+    const peers = vpnLib.parseVpnPeers(peerInfo, wgDump);
 
     const env = info.Config?.Env || [];
     const envVal = (key, fallback) => env.find(e => e.startsWith(`${key}=`))?.slice(key.length + 1) || fallback;
