@@ -104,7 +104,7 @@ function openMoreSheet() {
 }
 
 // "+" unten rechts (Handy): löst den Primärknopf der Seite aus
-const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn' };
+const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn' };
 function updateFab(name) {
   const fab = document.getElementById('fab');
   const id = FAB_TARGET[name];
@@ -3468,6 +3468,18 @@ async function loadProxyRules() {
   });
 }
 
+// Zertifikat als Name + Ablaufdatum, Klick öffnet die Verwaltung (Weiterleitungen, 404-Hosts)
+function simpleCertCell(r, prefix) {
+  const type = r.certType || 'self-signed';
+  const name = type === 'letsencrypt' ? ((r.cert?.names || [])[0] || "Let's Encrypt")
+    : type === 'custom' ? ((r.cert?.names || [])[0] || t('proxy.certCustom'))
+    : type === 'none' ? t('proxy.certNone') : t('proxy.certSelf');
+  const until = r.cert?.notAfter ? t('proxy.certUntil', { date: new Date(r.cert.notAfter).toLocaleDateString() }) : '';
+  const icon = type === 'letsencrypt' || type === 'custom' ? 'lock' : 'alert';
+  return `<button class="cert-cell" type="button" data-${prefix}-cert="${esc(r.id)}" title="${esc(t('proxy.manageCert'))}">
+    <span class="cert-name">${ico(icon, 'icon icon-sm')}<span>${esc(name)}</span></span>${until ? `<span class="sub">${esc(until)}</span>` : ''}</button>`;
+}
+
 function proxyRuleRow(r) {
   const certType = r.certType || 'self-signed';
   const certName = r.awaitingCert ? t('proxy.certPendingShort')
@@ -3984,7 +3996,11 @@ document.querySelectorAll('.proxy-subnav-tab').forEach((tab) => {
     document.querySelectorAll('.proxy-subnav-tab').forEach((x) => x.classList.remove('active'));
     document.querySelectorAll('.proxy-subview').forEach((x) => x.classList.remove('active'));
     tab.classList.add('active');
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     document.getElementById(`proxy-subview-${tab.dataset.proxyView}`)?.classList.add('active');
+    const add = document.getElementById('add-proxy-btn');
+    const key = { hosts: 'proxy.addRule', redirects: 'proxy.addRedirect', streams: 'proxy.addStream', '404hosts': 'proxy.add404' }[tab.dataset.proxyView];
+    if (add && key) { add.setAttribute('data-i18n', key); add.textContent = t(key); }
   });
 });
 
@@ -4002,30 +4018,17 @@ async function loadRedirectRules() {
     box.innerHTML = `<div class="empty">${t('proxy.redirectEmpty')}</div>`;
     return;
   }
-  box.innerHTML = rules.map((r) => {
-    const certType = r.certType || 'self-signed';
-    const certBadgeClass = certType === 'letsencrypt' ? 'le' : certType === 'custom' ? 'custom' : 'self';
-    const certBadgeLabel = certType === 'letsencrypt' ? 'LE' : certType === 'custom' ? 'Custom' : 'Self-signed';
-    const certBadge = `<span class="cert-badge ${certBadgeClass}" data-rdl-cert="${esc(r.id)}" title="Manage certificate">${certBadgeLabel}</span>`;
-    const extraDomains = (r.extraDomains || []);
-    const extraDomainsHtml = extraDomains.length ? `<span class="proxy-extra-domains">+${extraDomains.length} more</span>` : '';
-    return `
-    <div class="proxy-row">
-      <span class="proxy-status-dot ${r.enabled ? '' : 'off'}"></span>
-      <div class="proxy-main">
-        <div class="proxy-domain">${esc(r.domain)}${extraDomainsHtml} ${certBadge}</div>
-        <div class="proxy-target">→ ${r.statusCode} ${esc(r.targetUrl)}</div>
-      </div>
-      <div class="proxy-actions">
-        <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} data-rdl-toggle="${esc(r.id)}" />
-          <span class="toggle-track"></span>
-        </label>
-        <button class="btn sm ghost" data-rdl-edit="${esc(r.id)}" aria-label="Bearbeiten" title="Bearbeiten"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button>
-        <button class="btn sm danger" data-rdl-del="${esc(r.id)}" aria-label="Löschen" title="Löschen"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg></button>
-      </div>
-    </div>`;
-  }).join('');
+  box.innerHTML = `<table class="t cards kv proxy-table"><thead><tr><th scope="col">${esc(t('proxy.colDomain'))}</th><th scope="col">${esc(t('proxy.colRedirectTo'))}</th><th scope="col">${esc(t('proxy.colCert'))}</th><th scope="col">${esc(t('proxy.colActive'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th></tr></thead><tbody>${rules.map((r) => `
+    <tr>
+      <th scope="row"><div class="name"><div class="name-main"><div class="title">${esc(r.domain)}</div>${(r.extraDomains || []).length ? `<div class="sub">${esc(t('proxy.moreDomains', { n: r.extraDomains.length }))}</div>` : ''}</div></div></th>
+      <td data-label="${esc(t('proxy.colRedirectTo'))}"><div><span class="mono">${esc(r.targetUrl)}</span><div class="sub">${esc(t('proxy.statusCode', { code: r.statusCode }))}${r.preservePath ? ' · ' + esc(t('proxy.redirectPreservePath')) : ''}</div></div></td>
+      <td data-label="${esc(t('proxy.colCert'))}">${simpleCertCell(r, 'rdl')}</td>
+      <td data-label="${esc(t('proxy.colActive'))}"><label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-rdl-toggle="${esc(r.id)}" aria-label="${esc(t('proxy.hostActive', { domain: r.domain }))}"><span></span></label></td>
+      <td><div class="actions">
+        <button class="ib" type="button" data-rdl-edit="${esc(r.id)}" title="${esc(t('proxy.editEntry'))}" aria-label="${esc(t('proxy.editEntry'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" data-rdl-del="${esc(r.id)}" title="${esc(t('proxy.deleteEntry'))}" aria-label="${esc(t('proxy.deleteEntry'))}">${ico('trash')}</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table>`;
 }
 
 document.getElementById('redirect-rules-list').addEventListener('click', async (e) => {
@@ -4187,30 +4190,16 @@ async function loadNotFoundHosts() {
     box.innerHTML = `<div class="empty">${t('proxy.notFoundEmpty')}</div>`;
     return;
   }
-  box.innerHTML = rules.map((r) => {
-    const certType = r.certType || 'self-signed';
-    const certBadgeClass = certType === 'letsencrypt' ? 'le' : certType === 'custom' ? 'custom' : 'self';
-    const certBadgeLabel = certType === 'letsencrypt' ? 'LE' : certType === 'custom' ? 'Custom' : 'Self-signed';
-    const certBadge = `<span class="cert-badge ${certBadgeClass}" data-nfh-cert="${esc(r.id)}" title="Manage certificate">${certBadgeLabel}</span>`;
-    const extraDomains = (r.extraDomains || []);
-    const extraDomainsHtml = extraDomains.length ? `<span class="proxy-extra-domains">+${extraDomains.length} more</span>` : '';
-    return `
-    <div class="proxy-row">
-      <span class="proxy-status-dot ${r.enabled ? '' : 'off'}"></span>
-      <div class="proxy-main">
-        <div class="proxy-domain">${esc(r.domain)}${extraDomainsHtml} ${certBadge}</div>
-        <div class="proxy-target">→ 404</div>
-      </div>
-      <div class="proxy-actions">
-        <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} data-nfh-toggle="${esc(r.id)}" />
-          <span class="toggle-track"></span>
-        </label>
-        <button class="btn sm ghost" data-nfh-edit="${esc(r.id)}" aria-label="Bearbeiten" title="Bearbeiten"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button>
-        <button class="btn sm danger" data-nfh-del="${esc(r.id)}" aria-label="Löschen" title="Löschen"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg></button>
-      </div>
-    </div>`;
-  }).join('');
+  box.innerHTML = `<table class="t cards kv proxy-table"><thead><tr><th scope="col">${esc(t('proxy.colDomain'))}</th><th scope="col">${esc(t('proxy.colCert'))}</th><th scope="col">${esc(t('proxy.colActive'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th></tr></thead><tbody>${rules.map((r) => `
+    <tr>
+      <th scope="row"><div class="name"><div class="name-main"><div class="title">${esc(r.domain)}</div>${(r.extraDomains || []).length ? `<div class="sub">${esc(t('proxy.moreDomains', { n: r.extraDomains.length }))}</div>` : ''}</div></div></th>
+      <td data-label="${esc(t('proxy.colCert'))}">${simpleCertCell(r, 'nfh')}</td>
+      <td data-label="${esc(t('proxy.colActive'))}"><label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-nfh-toggle="${esc(r.id)}" aria-label="${esc(t('proxy.hostActive', { domain: r.domain }))}"><span></span></label></td>
+      <td><div class="actions">
+        <button class="ib" type="button" data-nfh-edit="${esc(r.id)}" title="${esc(t('proxy.editEntry'))}" aria-label="${esc(t('proxy.editEntry'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" data-nfh-del="${esc(r.id)}" title="${esc(t('proxy.deleteEntry'))}" aria-label="${esc(t('proxy.deleteEntry'))}">${ico('trash')}</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table>`;
 }
 
 document.getElementById('notfound-rules-list').addEventListener('click', async (e) => {
@@ -4360,22 +4349,17 @@ async function loadStreamRules() {
     box.innerHTML = `<div class="empty">${t('proxy.streamEmpty')}</div>`;
     return;
   }
-  box.innerHTML = rules.map((r) => `
-    <div class="stream-row">
-      <span class="proxy-status-dot ${r.enabled ? '' : 'off'}"></span>
-      <div class="proxy-main">
-        <div class="proxy-domain">${esc(r.name || ('Port ' + r.listenPort))} <span class="stream-proto-badge">${esc(r.protocol)}</span></div>
-        <div class="proxy-target">:${r.listenPort} → ${esc(r.forwardHost)}:${r.forwardPort}</div>
-      </div>
-      <div class="proxy-actions">
-        <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} data-strm-toggle="${esc(r.id)}" />
-          <span class="toggle-track"></span>
-        </label>
-        <button class="btn sm ghost" data-strm-edit="${esc(r.id)}" aria-label="Bearbeiten" title="Bearbeiten"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button>
-        <button class="btn sm danger" data-strm-del="${esc(r.id)}" aria-label="Löschen" title="Löschen"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg></button>
-      </div>
-    </div>`).join('');
+  box.innerHTML = `<table class="t cards kv proxy-table"><thead><tr><th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('proxy.colListen'))}</th><th scope="col">${esc(t('proxy.streamForwardTo'))}</th><th scope="col">${esc(t('proxy.colActive'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th></tr></thead><tbody>${rules.map((r) => `
+    <tr>
+      <th scope="row"><div class="name"><div class="name-main"><div class="title">${esc(r.name || t('proxy.streamPort', { port: r.listenPort }))}</div></div></div></th>
+      <td data-label="${esc(t('proxy.colListen'))}"><span class="mono">${r.listenPort}/${esc(r.protocol)}</span></td>
+      <td data-label="${esc(t('proxy.streamForwardTo'))}"><span class="mono">${esc(r.forwardHost)}:${r.forwardPort}</span></td>
+      <td data-label="${esc(t('proxy.colActive'))}"><label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-strm-toggle="${esc(r.id)}" aria-label="${esc(t('proxy.hostActive', { domain: r.name || r.listenPort }))}"><span></span></label></td>
+      <td><div class="actions">
+        <button class="ib" type="button" data-strm-edit="${esc(r.id)}" title="${esc(t('proxy.editEntry'))}" aria-label="${esc(t('proxy.editEntry'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" data-strm-del="${esc(r.id)}" title="${esc(t('proxy.deleteEntry'))}" aria-label="${esc(t('proxy.deleteEntry'))}">${ico('trash')}</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table>`;
 }
 
 document.getElementById('stream-rules-list').addEventListener('click', async (e) => {
@@ -4547,8 +4531,6 @@ async function loadFirewall() {
   const addBtn      = document.getElementById('fw-add-rule-btn');
   const exportBtn   = document.getElementById('fw-export-btn');
   const importBtn   = document.getElementById('fw-import-btn');
-  const statManaged = document.getElementById('fw-stat-managed');
-  const statExt     = document.getElementById('fw-stat-external');
 
   unavailEl.style.display = _fwAvailable ? 'none' : '';
   contentEl.style.display = _fwAvailable ? '' : 'none';
@@ -4556,16 +4538,21 @@ async function loadFirewall() {
   if (addBtn)     addBtn.style.display     = _fwAvailable ? '' : 'none';
   if (exportBtn)  exportBtn.style.display  = _fwAvailable ? '' : 'none';
   if (importBtn)  importBtn.style.display  = _fwAvailable ? '' : 'none';
+  document.getElementById('fw-sub').hidden = !_fwAvailable;
+  if (_currentView === 'firewall') updateFab('firewall');
 
   const badge = document.getElementById('fw-status-badge');
   if (badge) {
-    badge.className   = `fw-status-badge ${info.active ? 'active' : 'inactive'}`;
-    badge.textContent = info.active ? t('firewall.active') : t('firewall.inactive');
+    badge.className = `status ${info.active ? 'ok' : 'off'}`;
+    document.getElementById('fw-status-text').textContent = info.active ? t('firewall.activeUfw') : t('firewall.inactive');
   }
   if (toggleBtn) {
     const isActive = !!info.active;
-    toggleBtn.textContent = isActive ? (t('firewall.disable') || 'Disable') : (t('firewall.enable') || 'Enable');
-    toggleBtn.className   = `btn sm ghost${isActive ? ' danger' : ''}`;
+    toggleBtn.textContent = isActive ? t('firewall.disable') : t('firewall.enable');
+    toggleBtn.className   = isActive ? 'btn danger' : 'btn primary';
+    document.getElementById('fw-toggle-title').textContent = isActive ? t('firewall.disableTitle') : t('firewall.enableTitle');
+    document.getElementById('fw-toggle-text').textContent  = isActive ? t('firewall.disableText') : t('firewall.enableText');
+    document.getElementById('fw-danger').classList.toggle('is-off', !isActive);
   }
 
   if (!_fwAvailable) return;
@@ -4575,13 +4562,11 @@ async function loadFirewall() {
   const ufwRules    = info.rules   || [];
   const unmanaged   = ufwRules.filter(r => !r.hearthId);
 
-  if (statManaged) {
-    statManaged.textContent = `${_fwStoredRules.length} ${t('firewall.managedRules') || 'rules'}`;
-    statManaged.style.display = '';
-  }
-  if (statExt) {
-    statExt.textContent   = `${unmanaged.length} external`;
-    statExt.style.display = unmanaged.length ? '' : 'none';
+  const txt = document.getElementById('fw-status-text');
+  if (txt) {
+    const parts = [info.active ? t('firewall.activeUfw') : t('firewall.inactive'), t('firewall.ownRules', { n: _fwStoredRules.length })];
+    if (unmanaged.length) parts.push(t('firewall.extRules', { n: unmanaged.length }));
+    txt.textContent = parts.join(' · ');
   }
 
   const rawEl = document.getElementById('fw-raw-output');
@@ -4595,11 +4580,9 @@ async function loadFirewall() {
   );
   document.getElementById('fw-quick-ports').innerHTML = FW_QUICK_PORTS.map(p => {
     const on = allowedPorts.has(p.port);
-    return `<div class="fw-preset-pill${on ? ' active' : ''}" onclick="fwTogglePreset(${p.port},'${p.proto}',${on})">
-      <span class="fw-preset-dot"></span>
-      ${esc(p.name)}
-      <span class="fw-preset-port">${p.port}/${p.proto}</span>
-    </div>`;
+    return `<button type="button" class="chip fw-chip" aria-pressed="${on}" onclick="fwTogglePreset(${p.port},'${p.proto}',${on})">
+      <span class="dot"></span>${esc(p.name)}<span class="mono">${p.port}/${p.proto}</span>
+    </button>`;
   }).join('');
 
   // Managed rules table, Aliases panel + datalists
@@ -4612,32 +4595,44 @@ async function loadFirewall() {
   const extTbody = document.getElementById('fw-ext-tbody');
   if (unmanaged.length) {
     extWrap.style.display = '';
+    document.getElementById('fw-ext-count').textContent = t('firewall.extCount', { n: unmanaged.length });
     extTbody.innerHTML = unmanaged.map(r => `
       <tr>
-        <td style="color:var(--text-faint);font-family:var(--font-mono);font-size:11px">${r.num}</td>
-        <td><span class="fw-rule-action ${r.action.toLowerCase()}">${r.action}</span></td>
-        <td><span class="fw-dir-badge">${r.dir}</span></td>
-        <td style="font-family:var(--font-mono);font-size:12px">${esc(r.to)}</td>
-        <td style="font-family:var(--font-mono);font-size:12px;color:var(--text-faint)">${esc(r.from)}</td>
-        <td><button class="iconbtn danger" onclick="fwDeleteExtRule(${r.num})" title="Delete" aria-label="Löschen"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg></button></td>
+        <td data-label="${esc(t('firewall.colNum'))}"><span class="faint mono">${r.num}</span></td>
+        <th scope="row"><span class="mono">${esc(r.to)}</span></th>
+        <td data-label="${esc(t('firewall.colAction'))}">${fwActionCell(r.action)}</td>
+        <td data-label="${esc(t('firewall.colDir'))}">${esc(fwDirText(r.dir))}</td>
+        <td data-label="${esc(t('firewall.colFrom'))}">${fwEndpointCell(/^anywhere/i.test(r.from) ? 'any' : r.from)}</td>
+        <td><div class="actions"><button class="ib danger" type="button" onclick="fwDeleteExtRule(${r.num})" title="${esc(t('firewall.deleteRule'))}" aria-label="${esc(t('firewall.deleteRule'))}">${ico('trash')}</button></div></td>
       </tr>`).join('');
   } else {
     extWrap.style.display = 'none';
   }
 }
 
-// Render a From/To cell — alias tokens get a distinct pill, literal values stay as code
-function fwEndpointCell(v) {
-  if (!v || v === 'any') return `<span style="color:var(--text-faint)">any</span>`;
-  if (String(v).startsWith('@')) return `<span class="fw-alias-pill" title="Alias">${esc(v)}</span>`;
-  return `<code style="font-size:11px;font-family:var(--font-mono)">${esc(v)}</code>`;
+function fwActionCell(a) {
+  const v = String(a || '').toLowerCase();
+  const key = { allow: 'firewall.actAllow', deny: 'firewall.actDeny', reject: 'firewall.actReject', limit: 'firewall.actLimit' }[v];
+  return `<span class="fw-act ${esc(v)}">${esc(key ? t(key) : a)}</span>`;
 }
 
-// Render a Port cell — same alias-vs-literal distinction as fwEndpointCell
-function fwPortCell(v) {
-  if (!v) return `<span style="color:var(--text-faint)">–</span>`;
-  if (String(v).startsWith('@')) return `<span class="fw-alias-pill" title="Alias">${esc(v)}</span>`;
-  return `<code style="font-family:var(--font-mono);font-size:11px">${esc(v)}</code>`;
+function fwDirText(d) {
+  const v = String(d || 'in').toLowerCase();
+  return v.startsWith('out') ? t('firewall.dirOut') : t('firewall.dirIn');
+}
+
+// Von/Nach: Alias als eigenes Kennzeichen, sonst Adresse in Mono
+function fwEndpointCell(v) {
+  if (!v || v === 'any') return `<span class="faint">${esc(t('firewall.anywhere'))}</span>`;
+  if (String(v).startsWith('@')) return `<span class="badge accent" title="Alias">${esc(v)}</span>`;
+  return `<span class="mono">${esc(v)}</span>`;
+}
+
+function fwPortCell(v, proto) {
+  if (!v) return `<span class="faint">${esc(t('firewall.allPorts'))}</span>`;
+  if (String(v).startsWith('@')) return `<span class="badge accent" title="Alias">${esc(v)}</span>`;
+  const pr = proto && proto !== 'any' ? `/${proto}` : '';
+  return `<span class="mono">${esc(v)}${esc(pr)}</span>`;
 }
 
 // Managed rules table — filterable; drag-reorder is disabled while a filter is active
@@ -4660,35 +4655,29 @@ function fwRenderRulesTable() {
   }
   if (!rows.length) {
     tbody.innerHTML       = '';
-    emptyEl.textContent   = t('firewall.noMatch') || 'No matching rules.';
+    emptyEl.textContent   = t('firewall.noMatch');
     emptyEl.style.display = '';
     return;
   }
   emptyEl.style.display = 'none';
   tbody.innerHTML = rows.map(r => {
     const enabled = r.enabled !== false;
-    const dragTitle = filter ? '' : 'Drag to reorder';
+    const label = r.comment || r.port || r.id;
     return `<tr draggable="${filter ? 'false' : 'true'}" data-fw-id="${esc(r.id)}" class="${enabled ? '' : 'fw-row-disabled'}">
-      <td><span class="fw-drag-handle" style="${filter ? 'opacity:.3;cursor:default' : ''}" title="${dragTitle}">⠿</span></td>
-      <td style="text-align:center">
-        <label class="fw-toggle" onclick="event.stopPropagation()" title="${enabled ? 'Disable rule' : 'Enable rule'}">
-          <input type="checkbox" ${enabled ? 'checked' : ''} onchange="fwToggleRule('${esc(r.id)}',this)">
-          <span class="fw-toggle-track"></span>
-        </label>
+      <td class="fw-col-drag"><span class="fw-drag-handle${filter ? ' off' : ''}" title="${filter ? '' : esc(t('firewall.dragHint'))}" aria-hidden="true">${ico('dots')}</span></td>
+      <td data-label="${esc(t('proxy.colActive'))}">
+        <label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${enabled ? 'checked' : ''} onchange="fwToggleRule('${esc(r.id)}',this)" aria-label="${esc(t('firewall.ruleActive', { name: label }))}"><span></span></label>
       </td>
-      <td><span class="fw-rule-action ${r.action.toLowerCase()}">${r.action.toUpperCase()}</span></td>
-      <td><span class="fw-dir-badge">${(r.direction||'in').toUpperCase()}</span>${r.iface ? ` <span class="fw-dir-badge">${esc(r.iface)}</span>` : ''}</td>
-      <td style="color:var(--text-faint);font-size:12px">${r.proto && r.proto !== 'any' ? r.proto : 'any'}</td>
-      <td>${fwEndpointCell(r.from)}</td>
-      <td>${fwEndpointCell(r.to)}</td>
-      <td>${fwPortCell(r.port)}</td>
-      <td style="color:var(--text-faint);font-size:12px;font-style:italic;max-width:160px;overflow:hidden;text-overflow:ellipsis">${r.comment ? esc(r.comment) : ''}</td>
-      <td>
-        <div style="display:flex;gap:4px" onclick="event.stopPropagation()">
-          <button class="iconbtn" onclick="fwEditRule('${esc(r.id)}')" title="Edit rule" aria-label="Bearbeiten"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button>
-          <button class="iconbtn danger" onclick="fwDeleteRule('${esc(r.id)}')" title="Delete rule" aria-label="Löschen"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg></button>
-        </div>
-      </td>
+      <th scope="row">${fwPortCell(r.port, r.proto)}${r.iface ? ` <span class="badge">${esc(r.iface)}</span>` : ''}</th>
+      <td data-label="${esc(t('firewall.colAction'))}">${fwActionCell(r.action)}</td>
+      <td data-label="${esc(t('firewall.colDir'))}">${esc(fwDirText(r.direction))}</td>
+      <td data-label="${esc(t('firewall.colFrom'))}">${fwEndpointCell(r.from)}</td>
+      <td data-label="${esc(t('firewall.colTo'))}">${fwEndpointCell(r.to)}</td>
+      <td data-label="${esc(t('firewall.colComment'))}"><span class="muted fw-comment">${r.comment ? esc(r.comment) : '–'}</span></td>
+      <td><div class="actions">
+        <button class="ib" type="button" onclick="fwEditRule('${esc(r.id)}')" title="${esc(t('firewall.editRule'))}" aria-label="${esc(t('firewall.editRule'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" onclick="fwDeleteRule('${esc(r.id)}')" title="${esc(t('firewall.deleteRule'))}" aria-label="${esc(t('firewall.deleteRule'))}">${ico('trash')}</button>
+      </div></td>
     </tr>`;
   }).join('');
   if (!filter) fwInitDragDrop();
@@ -4699,24 +4688,32 @@ function fwRenderAliases() {
   const tbody   = document.getElementById('fw-aliases-tbody');
   const emptyEl = document.getElementById('fw-aliases-empty');
   if (!tbody) return;
+  const table = document.getElementById('fw-aliases-table');
   if (!_fwAliases.length) {
     tbody.innerHTML       = '';
     emptyEl.style.display = '';
+    if (table) table.hidden = true;
     return;
   }
   emptyEl.style.display = 'none';
+  if (table) table.hidden = false;
   tbody.innerHTML = _fwAliases.map(a => `
     <tr>
-      <td><code style="font-size:12px;font-family:var(--font-mono)">@${esc(a.name)}</code></td>
-      <td><span class="fw-dir-badge">${a.kind === 'port' ? (t('firewall.aliasKindPort') || 'Port') : (t('firewall.aliasKindNetwork') || 'Network')}</span></td>
-      <td style="color:var(--text-faint);font-size:12px;font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis">${esc(a.members.join(', '))}</td>
-      <td>
-        <div style="display:flex;gap:4px">
-          <button class="iconbtn" onclick="fwOpenAliasModal('${esc(a.id)}')" title="Edit alias" aria-label="Bearbeiten"><svg class="icon" aria-hidden="true"><use href="#icon-edit"/></svg></button>
-          <button class="iconbtn danger" onclick="fwDeleteAlias('${esc(a.id)}')" title="Delete alias" aria-label="Löschen"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg></button>
-        </div>
-      </td>
+      <th scope="row"><span class="mono">@${esc(a.name)}</span></th>
+      <td data-label="${esc(t('firewall.aliasKind'))}">${esc(a.kind === 'port' ? t('firewall.aliasKindPort') : t('firewall.aliasKindNetwork'))}</td>
+      <td data-label="${esc(t('firewall.aliasMembers'))}"><span class="mono muted">${esc(a.members.join(', '))}</span></td>
+      <td><div class="actions">
+        <button class="ib" type="button" onclick="fwOpenAliasModal('${esc(a.id)}')" title="${esc(t('firewall.editAlias'))}" aria-label="${esc(t('firewall.editAlias'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" onclick="fwDeleteAlias('${esc(a.id)}')" title="${esc(t('firewall.deleteAlias'))}" aria-label="${esc(t('firewall.deleteAlias'))}">${ico('trash')}</button>
+      </div></td>
     </tr>`).join('');
+}
+
+function fwToggleExternal(btn) {
+  const body = document.getElementById('fw-ext-body');
+  const open = btn.getAttribute('aria-expanded') !== 'true';
+  btn.setAttribute('aria-expanded', String(open));
+  body.hidden = !open;
 }
 
 function fwPopulateAliasDatalists() {
@@ -4844,7 +4841,8 @@ document.getElementById('fw-import-confirm-btn').addEventListener('click', async
 
 // Toggle UFW on/off
 async function fwToggleFirewall() {
-  const isActive = document.getElementById('fw-status-badge')?.classList.contains('active');
+  const isActive = document.getElementById('fw-status-badge')?.classList.contains('ok');
+  if (isActive && !await hearthConfirm({ title: t('firewall.disableConfirm'), text: t('firewall.disableText'), confirm: t('firewall.disable') })) return;
   try {
     await api('POST', '/api/firewall/toggle', { enable: !isActive });
     loadFirewall();
@@ -5045,34 +5043,59 @@ async function loadVpn() {
 
   document.getElementById('vpn-unavail').style.display  = data.available ? 'none' : '';
   document.getElementById('vpn-content').style.display  = data.available ? '' : 'none';
+  document.getElementById('vpn-add-peer-btn').style.display = data.available ? '' : 'none';
+  if (_currentView === 'vpn') updateFab('vpn');
 
-  const badge = document.getElementById('vpn-status-badge');
-  if (badge) {
-    badge.className = `vpn-status-badge ${data.running ? 'active' : 'inactive'}`;
-    badge.textContent = data.running ? t('vpn.running') : t('vpn.stopped');
+  const sub = document.getElementById('vpn-sub');
+  if (sub) {
+    const n = (data.peers || []).filter((p) => p.handshake && (Date.now() / 1000 - p.handshake) < 180).length;
+    sub.innerHTML = !data.available ? ''
+      : `<span class="status ${data.running ? 'ok' : 'off'}"><span class="dot"></span>${esc(data.running ? t('vpn.subRunning', { n }) : t('vpn.subStopped'))}</span>`;
   }
 
   if (!data.available) return;
 
-  document.getElementById('vpn-server').textContent = data.host ? `${data.host}:${data.port}` : t('vpn.configureInSettings');
-  document.getElementById('vpn-peer-count').textContent = (data.peers || []).length + ' configured';
+  const peers = data.peers || [];
+  const server = document.getElementById('vpn-server');
+  server.innerHTML = data.host ? `<span class="mono">${esc(data.host)}</span>` : `<span class="faint">${esc(t('vpn.hostNotSet'))}</span>`;
+  document.getElementById('vpn-host-missing').hidden = !!data.host;
+  document.getElementById('vpn-port').textContent = data.port || '–';
+  document.getElementById('vpn-peer-count').textContent = String(peers.length);
 
   const list = document.getElementById('vpn-peers-list');
-  if (!(data.peers || []).length) {
-    list.innerHTML = '<div class="empty" style="padding:20px">No VPN clients yet.<br><span class="muted" style="font-size:13px">Click "+ Client" above to add one.</span></div>';
+  if (!peers.length) {
+    list.innerHTML = `<div class="empty"><strong>${esc(t('vpn.emptyTitle'))}</strong><br><span class="muted">${esc(t('vpn.emptyText'))}</span></div>`;
     return;
   }
-
-  list.innerHTML = (data.peers || []).map(p => `
-    <div class="vpn-peer-row row-clickable" data-peer-name="${esc(p.name)}">
-      <span class="vpn-peer-name" title="${esc(p.name)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px">📱 ${esc(p.name)}</span>
-      <span class="row-chevron">›</span>
-    </div>`).join('');
+  const label = (p) => p.name.replace(/^peer_/, '');
+  list.innerHTML = `<table class="t cards kv"><thead><tr>
+      <th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('vpn.colAddress'))}</th>
+      <th scope="col">${esc(t('vpn.colLastSeen'))}</th><th scope="col">${esc(t('vpn.colTraffic'))}</th>
+      <th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th>
+    </tr></thead><tbody>${peers.map((p) => {
+      const recent = p.handshake && (Date.now() / 1000 - p.handshake) < 180;
+      const seen = p.handshake ? relTime(p.handshake * 1000) : t('vpn.never');
+      const traffic = p.rx || p.tx ? `↓ ${fmtBytes(p.rx)} · ↑ ${fmtBytes(p.tx)}` : '–';
+      const own = !p.pubkey;
+      return `<tr>
+        <th scope="row"><div class="name"><span class="avatar">${ico('user', 'icon icon-sm')}</span><div class="name-main"><div class="title">${esc(label(p))}</div></div></div></th>
+        <td data-label="${esc(t('vpn.colAddress'))}"><span class="mono">${esc(p.address || '–')}</span></td>
+        <td data-label="${esc(t('vpn.colLastSeen'))}"><span class="status ${recent ? 'ok' : 'off'}"><span class="dot"></span>${esc(recent ? t('vpn.connected') : seen)}</span></td>
+        <td data-label="${esc(t('vpn.colTraffic'))}"><span class="mono muted">${esc(traffic)}</span></td>
+        <td>${own ? `<div class="actions">
+          <button class="ib" type="button" data-vpn-qr="${esc(p.name)}" title="${esc(t('vpn.showQr'))}" aria-label="${esc(t('vpn.showQr'))}">${ico('image')}</button>
+          <a class="ib" href="/api/vpn/peers/${encodeURIComponent(p.name)}/conf" download="${esc(p.name)}.conf" title="${esc(t('vpn.downloadConf'))}" aria-label="${esc(t('vpn.downloadConf'))}">${ico('download')}</a>
+          <button class="ib danger" type="button" data-vpn-del="${esc(p.name)}" title="${esc(t('vpn.deleteClient'))}" aria-label="${esc(t('vpn.deleteClient'))}">${ico('trash')}</button>
+        </div>` : ''}</td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
 }
 
 document.getElementById('vpn-peers-list').addEventListener('click', (e) => {
-  const row = e.target.closest('[data-peer-name]');
-  if (row) openVpnQr(row.dataset.peerName);
+  const qr = e.target.closest('[data-vpn-qr]');
+  if (qr) return openVpnQr(qr.dataset.vpnQr);
+  const del = e.target.closest('[data-vpn-del]');
+  if (del) return vpnDeletePeer(del.dataset.vpnDel, del);
 });
 
 let _vpnCurrentPeer = null;
@@ -5092,17 +5115,17 @@ document.getElementById('vpn-add-peer-btn')?.addEventListener('click', async fun
   if (!name) return;
   const btn = this;
   btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+  btn.textContent = t('vpn.restarting');
   try {
     const { name: dirName } = await api('POST', '/api/vpn/peers', { name });
-    toast(`Client "${name}" hinzugefügt`);
+    toast(t('vpn.added', { name }));
     await loadVpn();
     openVpnQr(dirName);
   } catch (e) {
     toast(e.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = '+ Client';
+    btn.textContent = t('vpn.addClient');
   }
 });
 
@@ -5111,10 +5134,10 @@ document.getElementById('vpn-rename-btn')?.addEventListener('click', async funct
   if (!newName || !_vpnCurrentPeer) return;
   const btn = this;
   btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+  btn.textContent = t('vpn.restarting');
   try {
     const { name: newDir } = await api('PATCH', `/api/vpn/peers/${encodeURIComponent(_vpnCurrentPeer)}`, { name: newName });
-    toast('Client umbenannt');
+    toast(t('vpn.renamed'));
     await loadVpn();
     openVpnQr(newDir);
   } catch (e) {
@@ -5125,24 +5148,23 @@ document.getElementById('vpn-rename-btn')?.addEventListener('click', async funct
   }
 });
 
-document.getElementById('vpn-delete-btn')?.addEventListener('click', async function () {
-  if (!_vpnCurrentPeer) return;
-  if (!await hearthConfirm({ title: `Client "${_vpnCurrentPeer}" wirklich löschen? Der Zugang wird sofort entzogen und der VPN-Container kurz neu gestartet.`, confirm: t('confirm.delete') })) return;
-  const btn = this;
-  btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+async function vpnDeletePeer(name, btn) {
+  if (!name) return;
+  if (!await hearthConfirm({ title: t('vpn.deleteConfirm', { name: name.replace(/^peer_/, '') }), text: t('vpn.deleteConfirmText'), confirm: t('confirm.delete') })) return;
+  if (btn) btn.disabled = true;
   try {
-    await api('DELETE', `/api/vpn/peers/${encodeURIComponent(_vpnCurrentPeer)}`);
-    toast('Client gelöscht');
+    await api('DELETE', `/api/vpn/peers/${encodeURIComponent(name)}`);
+    toast(t('vpn.deleted'));
     closeModal('modal-vpn-qr');
     await loadVpn();
   } catch (e) {
     toast(e.message, 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = t('vpn.delete');
+    if (btn) btn.disabled = false;
   }
-});
+}
+
+document.getElementById('vpn-delete-btn')?.addEventListener('click', function () { vpnDeletePeer(_vpnCurrentPeer, this); });
 
 document.getElementById('vpn-settings-btn')?.addEventListener('click', () => {
   document.getElementById('vpn-settings-host').value = _vpnLastStatus?.host || '';
@@ -5158,7 +5180,7 @@ document.getElementById('vpn-settings-save-btn')?.addEventListener('click', asyn
 
   const btn = this;
   btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+  btn.textContent = t('vpn.restarting');
   try {
     await api('POST', '/api/vpn/settings', { host, port });
     toast('Gespeichert — VPN wurde neu gestartet');

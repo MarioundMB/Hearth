@@ -252,123 +252,124 @@
 
             <!-- Streams -->
             <div class="proxy-subview" id="proxy-subview-streams">
-              <div class="proxy-info-bar"><span data-i18n="proxy.streamsInfoBar">Raw TCP/UDP port forwarding — bypasses HTTP/SSL entirely</span></div>
+              <p class="caption page-caption" data-i18n="proxy.streamsInfoBar">Raw TCP/UDP port forwarding — bypasses HTTP/SSL entirely</p>
               <div class="list" id="stream-rules-list"></div>
             </div>
 
             <!-- 404 Hosts -->
             <div class="proxy-subview" id="proxy-subview-404hosts">
-              <div class="proxy-info-bar"><span data-i18n="proxy.notFoundInfoBar">Claims a domain with a trusted certificate and always returns 404 — useful to avoid nginx's untrusted default certificate for domains you don't proxy anywhere</span></div>
+              <p class="caption page-caption" data-i18n="proxy.notFoundInfoBar">Claims a domain with a trusted certificate and always returns 404 — useful to avoid nginx's untrusted default certificate for domains you don't proxy anywhere</p>
               <div class="list" id="notfound-rules-list"></div>
             </div>
           </section>
 
           <!-- Firewall -->
           <section class="view" id="view-firewall">
-            <!-- Top bar -->
             <div class="page-head">
               <div>
                 <h1 class="page-title" data-i18n="firewall.tab">Firewall</h1>
-                <p class="page-sub fw-topbar"><span class="fw-status-badge" id="fw-status-badge"></span>
-                <span class="fw-stat-chip" id="fw-stat-managed" style="display:none"></span>
-                <span class="fw-stat-chip" id="fw-stat-external" style="display:none"></span></p>
+                <p class="page-sub" id="fw-sub"><span class="status off" id="fw-status-badge"><span class="dot"></span><span id="fw-status-text"></span></span></p>
               </div>
               <div class="page-actions">
-              <button class="btn sm ghost" id="fw-toggle-btn" onclick="fwToggleFirewall()" style="display:none"></button>
-              <button class="btn sm ghost" id="fw-export-btn" onclick="fwExportRules()" style="display:none" data-i18n="firewall.export">Export</button>
-              <button class="btn sm ghost" id="fw-import-btn" onclick="document.getElementById('fw-import-file').click()" style="display:none" data-i18n="firewall.import">Import</button>
-              <input type="file" id="fw-import-file" accept="application/json" style="display:none" onchange="fwImportRules(this.files[0])">
-              <button class="btn primary sm has-fab" id="fw-add-rule-btn" style="display:none" data-i18n="firewall.addRule">Regel anlegen</button>
+                <button class="btn" id="fw-import-btn" onclick="document.getElementById('fw-import-file').click()" style="display:none" data-i18n="firewall.import">Importieren</button>
+                <input type="file" id="fw-import-file" accept="application/json" style="display:none" onchange="fwImportRules(this.files[0])">
+                <button class="btn" id="fw-export-btn" onclick="fwExportRules()" style="display:none" data-i18n="firewall.export">Exportieren</button>
+                <button class="btn primary has-fab" id="fw-add-rule-btn" style="display:none" data-i18n="firewall.addRule">Regel anlegen</button>
               </div>
             </div>
 
-            <!-- Unavailable notice -->
             <div id="fw-unavail" style="display:none">
               <div class="empty">
-                <span data-i18n="firewall.unavailable">Firewall container not running.</span>
-                <div class="muted" style="margin-top:8px;font-size:13px" data-i18n="firewall.unavailableHint">Start the hearth-firewall container or add it to your docker-compose.yml.</div>
+                <strong data-i18n="firewall.unavailable">Firewall-Container läuft nicht.</strong>
+                <div class="muted" style="margin-top:8px" data-i18n="firewall.unavailableHint">Starte den hearth-firewall Container oder füge ihn zur docker-compose.yml hinzu.</div>
               </div>
             </div>
 
-            <div id="fw-normal-content" style="display:none">
+            <div id="fw-normal-content" class="fw-page" style="display:none">
               <datalist id="fw-network-aliases"></datalist>
               <datalist id="fw-port-aliases"></datalist>
 
-              <!-- Quick Presets -->
-              <div>
-                <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--text-faint);margin-bottom:0">Quick Presets</div>
+              <section class="page-section">
+                <div class="section-head">
+                  <h2 class="section-title" data-i18n="firewall.quickTitle">Schnell freigeben</h2>
+                  <span class="caption" data-i18n="firewall.quickHint">Ein Klick legt die passende Regel an oder entfernt sie.</span>
+                </div>
                 <div class="fw-presets-row" id="fw-quick-ports"></div>
-              </div>
+              </section>
 
-              <!-- Aliases -->
-              <div class="fw-rules-wrap" id="fw-aliases-wrap">
-                <div class="fw-rules-head">
-                  <span style="font-size:13px;font-weight:700" data-i18n="firewall.aliases">Aliases</span>
-                  <button class="btn sm ghost" id="fw-add-alias-btn" data-i18n="firewall.addAlias">+ Add Alias</button>
+              <section class="page-section">
+                <div class="section-head">
+                  <h2 class="section-title" data-i18n="firewall.rules">Eigene Regeln</h2>
+                  <span class="caption" data-i18n="firewall.orderHint">Reihenfolge per Ziehen ändern, oben wird zuerst geprüft</span>
+                  <label class="searchbox fw-filter">
+                    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+                    <span class="sr-only" data-i18n="firewall.filterLabel">Regeln filtern</span>
+                    <input type="text" id="fw-rule-filter" class="input" placeholder="Port, IP, Kommentar …" data-i18n-ph="firewall.filterPH" oninput="fwRenderRulesTable()">
+                  </label>
                 </div>
-                <table class="fw-table">
+                <table class="t cards kv fw-tbl">
                   <thead>
                     <tr>
-                      <th data-i18n="firewall.aliasName">Name</th>
-                      <th data-i18n="firewall.aliasKind">Kind</th>
-                      <th style="width:99%" data-i18n="firewall.aliasMembers">Members</th>
-                      <th style="width:64px"></th>
-                    </tr>
-                  </thead>
-                  <tbody id="fw-aliases-tbody"></tbody>
-                </table>
-                <div id="fw-aliases-empty" style="display:none;padding:20px 14px;color:var(--text-faint);font-size:13px;text-align:center" data-i18n="firewall.aliasesEmpty">No aliases configured.</div>
-              </div>
-
-              <!-- Managed rules table -->
-              <div class="fw-rules-wrap">
-                <div class="fw-rules-head">
-                  <span style="font-size:13px;font-weight:700" data-i18n="firewall.rules">Rules</span>
-                  <div style="display:flex;align-items:center;gap:10px">
-                    <input type="text" id="fw-rule-filter" class="input fw-rule-filter" placeholder="Filter…" data-i18n-ph="firewall.filterPH" oninput="fwRenderRulesTable()">
-                    <span style="font-size:11px;color:var(--text-faint)">drag to reorder</span>
-                  </div>
-                </div>
-                <table class="fw-table">
-                  <thead>
-                    <tr>
-                      <th style="width:28px"></th>
-                      <th style="width:36px"></th>
-                      <th>Action</th>
-                      <th>Dir</th>
-                      <th>Proto</th>
-                      <th>Source</th>
-                      <th>Destination</th>
-                      <th>Port</th>
-                      <th style="width:99%">Comment</th>
-                      <th style="width:64px"></th>
+                      <th scope="col" class="fw-col-drag"><span class="sr-only" data-i18n="firewall.colMove">Verschieben</span></th>
+                      <th scope="col" data-i18n="proxy.colActive">Aktiv</th>
+                      <th scope="col" data-i18n="firewall.colPort">Port</th>
+                      <th scope="col" data-i18n="firewall.colAction">Aktion</th>
+                      <th scope="col" data-i18n="firewall.colDir">Richtung</th>
+                      <th scope="col" data-i18n="firewall.colFrom">Von</th>
+                      <th scope="col" data-i18n="firewall.colTo">Nach</th>
+                      <th scope="col" data-i18n="firewall.colComment">Kommentar</th>
+                      <th scope="col"><span class="sr-only" data-i18n="col.actions">Aktionen</span></th>
                     </tr>
                   </thead>
                   <tbody id="fw-rules-tbody"></tbody>
                 </table>
-                <div id="fw-rules-empty" style="display:none;padding:20px 14px;color:var(--text-faint);font-size:13px;text-align:center" data-i18n="firewall.empty">No rules configured.</div>
-              </div>
+                <div class="empty" id="fw-rules-empty" style="display:none" data-i18n="firewall.empty">Noch keine Regeln.</div>
+              </section>
 
-              <!-- External / unmanaged UFW rules -->
-              <div class="fw-rules-wrap" id="fw-external-wrap" style="display:none">
-                <div class="fw-rules-head">
-                  <span style="font-size:13px;font-weight:700">External UFW Rules</span>
-                  <span style="font-size:11px;color:var(--text-faint)">not managed by Hearth</span>
+              <section class="page-section" id="fw-aliases-wrap">
+                <div class="section-head">
+                  <h2 class="section-title" data-i18n="firewall.aliases">Aliase</h2>
+                  <button class="btn sm" id="fw-add-alias-btn" data-i18n="firewall.addAlias">Alias anlegen</button>
                 </div>
-                <table class="fw-table">
+                <table class="t cards kv fw-tbl" id="fw-aliases-table">
                   <thead>
                     <tr>
-                      <th>#</th>
-                      <th>Action</th>
-                      <th>Dir</th>
-                      <th>To</th>
-                      <th>From</th>
-                      <th></th>
+                      <th scope="col" data-i18n="firewall.aliasName">Name</th>
+                      <th scope="col" data-i18n="firewall.aliasKind">Art</th>
+                      <th scope="col" data-i18n="firewall.aliasMembers">Mitglieder</th>
+                      <th scope="col"><span class="sr-only" data-i18n="col.actions">Aktionen</span></th>
                     </tr>
                   </thead>
-                  <tbody id="fw-ext-tbody"></tbody>
+                  <tbody id="fw-aliases-tbody"></tbody>
                 </table>
-              </div>
+                <div class="empty fw-empty-aliases" id="fw-aliases-empty" style="display:none">
+                  <strong data-i18n="firewall.aliasesEmpty">Noch keine Aliase</strong>
+                  <p data-i18n="firewall.aliasesEmptyText">Ein Alias fasst IPs oder Netze unter einem Namen zusammen, zum Beispiel „Heimnetz“ für 192.168.0.0/24. Regeln nutzen dann den Namen statt der Adressen.</p>
+                </div>
+              </section>
+
+              <section class="page-section fw-ext" id="fw-external-wrap" style="display:none">
+                <button class="fw-ext-toggle" type="button" aria-expanded="false" aria-controls="fw-ext-body" onclick="fwToggleExternal(this)">
+                  <svg class="icon fw-ext-chev" aria-hidden="true"><use href="#icon-chevron-right"/></svg>
+                  <span class="section-title" data-i18n="firewall.externalTitle">Externe UFW-Regeln</span>
+                  <span class="caption" id="fw-ext-count"></span>
+                </button>
+                <div id="fw-ext-body" hidden>
+                  <table class="t cards kv fw-tbl">
+                    <thead>
+                      <tr>
+                        <th scope="col" data-i18n="firewall.colNum">Nr.</th>
+                        <th scope="col" data-i18n="firewall.colPort">Port</th>
+                        <th scope="col" data-i18n="firewall.colAction">Aktion</th>
+                        <th scope="col" data-i18n="firewall.colDir">Richtung</th>
+                        <th scope="col" data-i18n="firewall.colFrom">Von</th>
+                        <th scope="col"><span class="sr-only" data-i18n="col.actions">Aktionen</span></th>
+                      </tr>
+                    </thead>
+                    <tbody id="fw-ext-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
 
               <!-- Live log -->
               <div class="fw-log-panel" id="fw-log-panel">
@@ -383,13 +384,18 @@
                 </div>
               </div>
 
-              <!-- Raw UFW output (collapsible) -->
+              <!-- UFW-Rohausgabe (aufklappbar) -->
               <div class="fw-accordion">
                 <button class="fw-accordion-btn" onclick="const p=this.nextElementSibling;p.style.display=p.style.display==='none'?'':'none'">
-                  <span>Raw UFW Output</span><span>▾</span>
+                  <span data-i18n="firewall.rawOutput">UFW-Rohausgabe</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
                 </button>
                 <pre class="fw-raw-pre" id="fw-raw-output" style="display:none">Loading…</pre>
               </div>
+
+              <section class="danger-zone" id="fw-danger">
+                <div><div class="dz-title" id="fw-toggle-title"></div><div class="dz-text" id="fw-toggle-text"></div></div>
+                <button class="btn danger" id="fw-toggle-btn" onclick="fwToggleFirewall()" style="display:none"></button>
+              </section>
             </div>
           </section>
 
@@ -401,15 +407,15 @@
                 <p class="page-sub" id="vpn-sub"></p>
               </div>
               <div class="page-actions">
-                <span class="vpn-status-badge" id="vpn-status-badge"></span>
                 <button class="btn" id="vpn-settings-btn" data-i18n="vpn.settingsBtn">VPN-Einstellungen</button>
+                <button class="btn primary has-fab" id="vpn-add-peer-btn" data-i18n="vpn.addClient">Client hinzufügen</button>
               </div>
             </div>
 
             <div id="vpn-unavail" style="display:none">
               <div class="empty">
-                <span data-i18n="vpn.unavailable">WireGuard container not running.</span>
-                <div class="muted" style="margin-top:8px;font-size:13px" data-i18n-html="vpn.unavailableHint">
+                <strong data-i18n="vpn.unavailable">WireGuard-Container läuft nicht.</strong>
+                <div class="muted" style="margin-top:8px" data-i18n-html="vpn.unavailableHint">
                   Add the <code style="font-family:var(--font-mono);background:var(--panel-2);padding:1px 5px;border-radius:4px">hearth-vpn</code>
                   service to your <code style="font-family:var(--font-mono);background:var(--panel-2);padding:1px 5px;border-radius:4px">docker-compose.yml</code>
                   service, then set the server's public IP or domain as <strong>VPN_HOST</strong> in your <code style="font-family:var(--font-mono);background:var(--panel-2);padding:1px 5px;border-radius:4px">.env</code> file.
@@ -418,29 +424,23 @@
             </div>
 
             <div id="vpn-content" style="display:none">
-              <!-- Info box -->
-              <div class="vpn-info-box" id="vpn-info-box">
-                <div class="vpn-info-row">
-                  <span class="vpn-info-key" data-i18n="vpn.server">Server</span>
-                  <span class="vpn-info-val mono" id="vpn-server">–</span>
-                </div>
-                <div class="vpn-info-row">
-                  <span class="vpn-info-key" data-i18n="vpn.protocol">Protocol</span>
-                  <span class="vpn-info-val mono">WireGuard · UDP</span>
-                </div>
-                <div class="vpn-info-row">
-                  <span class="vpn-info-key" data-i18n="vpn.clients">Clients</span>
-                  <span class="vpn-info-val mono" id="vpn-peer-count">–</span>
-                </div>
+              <div class="note warn vpn-host-missing" id="vpn-host-missing" role="status" hidden>
+                <div><strong data-i18n="vpn.hostMissingTitle">Server-Adresse fehlt</strong>
+                <div data-i18n="vpn.hostMissingText">Trag deine öffentliche Adresse oder Domain ein, sonst können sich Clients nicht verbinden.</div></div>
+                <button class="btn sm" type="button" onclick="document.getElementById('vpn-settings-btn').click()" data-i18n="vpn.hostSetNow">Jetzt festlegen</button>
               </div>
 
-              <!-- Peer list -->
-              <div class="toolbar" style="margin-top:20px">
-                <h2 style="font-size:16px" data-i18n="vpn.clients">VPN Clients</h2>
-                <div class="spacer"></div>
-                <button class="btn sm ghost" id="vpn-add-peer-btn" data-i18n="vpn.addClient">+ Client</button>
-              </div>
-              <div class="list" id="vpn-peers-list"></div>
+              <section class="vpn-facts">
+                <div><div class="k" data-i18n="vpn.server">Server-Adresse</div><div class="v" id="vpn-server">–</div></div>
+                <div><div class="k" data-i18n="vpn.protocol">Protokoll</div><div class="v">WireGuard · UDP</div></div>
+                <div><div class="k" data-i18n="firewall.port">Port</div><div class="v mono" id="vpn-port">–</div></div>
+                <div><div class="k" data-i18n="vpn.clients">Clients</div><div class="v" id="vpn-peer-count">–</div></div>
+              </section>
+
+              <section class="page-section">
+                <div class="section-head"><h2 class="section-title" data-i18n="vpn.clients">Clients</h2></div>
+                <div id="vpn-peers-list"></div>
+              </section>
             </div>
 
             <!-- VPN Client Modal (view QR, rename, delete) -->
@@ -516,7 +516,7 @@
                 <button class="btn primary" id="setup-run-all-btn" data-i18n="setup.runAll">Alles prüfen</button>
               </div>
             </div>
-            <div class="proxy-info-bar"><span data-i18n="setup.intro">Prüft Reverse Proxy, Firewall und VPN auf typische Stolpersteine — inklusive echter Erreichbarkeit von außen über check-host.net.</span></div>
+            <p class="caption page-caption" data-i18n="setup.intro">Prüft Reverse Proxy, Firewall und VPN auf typische Stolpersteine — inklusive echter Erreichbarkeit von außen über check-host.net.</p>
 
             <div class="setup-section">
               <div class="setup-section-head">
