@@ -544,6 +544,7 @@ function mapContainer(c) {
     shortId: c.Id.slice(0, 12),
     name,
     image: c.Image,
+    imageId: c.ImageID,
     state: c.State, // running, exited, ...
     status: c.Status,
     created: c.Created,

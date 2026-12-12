@@ -5,1681 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hearth · Admin</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>(function(){var d=document.documentElement;try{var p=d.getAttribute('data-mode-pref')||localStorage.getItem('hearth-mode');if(p!=='light'&&p!=='dark')p=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.setAttribute('data-mode',p)}catch(e){d.setAttribute('data-mode','dark')}})();</script>
+    <script src="/js/mode.js"></script>
     <link rel="stylesheet" href="/css/style.css" />
+    <link rel="stylesheet" href="/css/admin.css" />
     <link rel="stylesheet" href="/custom.css" />
     <script src="/js/i18n.js"></script>
-    <style>
-      .tabs-wrap {
-        position: relative;
-        border-top: 1px solid var(--border);
-      }
-      /* right-side scroll fade */
-      .tabs-wrap::after {
-        content: '';
-        position: absolute;
-        right: 0; top: 0; bottom: 0;
-        width: 56px;
-        background: linear-gradient(to right, transparent, var(--bg));
-        pointer-events: none;
-        z-index: 1;
-      }
-      .tabs {
-        display: flex;
-        gap: 4px;
-        padding: 8px 0 8px;
-        margin-bottom: 0;
-        overflow-x: auto;
-        flex-wrap: nowrap;
-        scrollbar-width: none;
-        -ms-overflow-style: none;
-        background: transparent;
-        position: relative;
-      }
-      .tabs::-webkit-scrollbar { display: none; }
-      /* unused — kept for JS compat */
-      .tab-indicator { display: none; }
-      .tab {
-        padding: 7px 16px;
-        cursor: pointer;
-        color: var(--text-faint);
-        font-weight: 600;
-        font-size: 14px;
-        border-radius: 9px;
-        transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-        white-space: nowrap;
-        flex-shrink: 0;
-      }
-      .tab:hover {
-        color: var(--text-dim);
-        background: rgba(255,255,255,0.05);
-      }
-      .tab.active {
-        color: var(--accent);
-        background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
-        box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--border)),
-                    0 2px 8px -2px rgba(0,0,0,0.35);
-      }
-      /* Glass content panel */
-      .admin-layout { padding-top: 10px; }
-      .admin-main {
-        background: color-mix(in srgb, var(--panel) 65%, transparent);
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 0 20px;
-      }
-      .view {
-        display: none;
-        padding-top: 22px;
-        padding-bottom: 28px;
-      }
-      .view.active {
-        display: block;
-        animation: viewFadeIn .24s cubic-bezier(.4,0,.2,1);
-      }
-      @keyframes viewFadeIn {
-        from { opacity: 0; transform: translateY(8px); }
-        to   { opacity: 1; transform: translateY(0); }
-      }
-      .tab-glow-inner { display: none; }
-      /* Store */
-      .store-category { margin-bottom: 32px; }
-      .store-cat-bar { display: none; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 0 0 12px; scrollbar-width: none; }
-      .store-cat-bar::-webkit-scrollbar { display: none; }
-      .store-cat-chip { flex-shrink: 0; padding: 5px 12px; font-size: 12px; font-weight: 600; background: var(--panel); border: 1px solid var(--border); border-radius: 20px; color: var(--text-dim); cursor: pointer; transition: border-color .15s, color .15s; }
-      .store-cat-chip:hover { border-color: var(--accent-dim); color: var(--text); }
-      .store-category-title {
-        font-family: var(--font-display);
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--text-faint);
-        margin-bottom: 12px;
-      }
-      .store-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-        gap: 12px;
-      }
-      .store-card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 16px;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        transition: border-color 0.15s ease;
-      }
-      .store-card:hover { border-color: var(--border-bright); }
-      .store-card-head {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-      .store-icon {
-        width: 44px;
-        height: 44px;
-        border-radius: 12px;
-        background: var(--bg-soft);
-        border: 1px solid var(--border);
-        display: grid;
-        place-items: center;
-        font-size: 22px;
-        flex-shrink: 0;
-        overflow: hidden;
-      }
-      .store-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 10px; }
-      .store-name { font-weight: 700; font-size: 14px; }
-      .store-desc { font-size: 12px; color: var(--text-dim); line-height: 1.5; flex: 1; }
-      .store-card .btn { align-self: flex-start; font-size: 12px; padding: 6px 14px; }
-
-      .toolbar {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 16px;
-        flex-wrap: wrap;
-      }
-      .toolbar h2 {
-        font-family: var(--font-display);
-        font-size: 22px;
-        font-weight: 700;
-        letter-spacing: -0.01em;
-      }
-
-      /* Tabelle / Listen */
-      .list {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .row {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 15px 18px;
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        transition: border-color 0.15s ease;
-      }
-      .row:hover {
-        border-color: var(--border-bright);
-      }
-      .row .main {
-        flex: 1;
-        min-width: 0;
-      }
-      .row .title {
-        font-weight: 700;
-        font-size: 15px;
-        display: flex;
-        align-items: center;
-        gap: 9px;
-      }
-      .row .meta {
-        font-family: var(--font-mono);
-        font-size: 12px;
-        color: var(--text-dim);
-        margin-top: 3px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .row .actions {
-        display: flex;
-        gap: 6px;
-        flex-shrink: 0;
-      }
-      .ports {
-        display: flex;
-        gap: 5px;
-        flex-wrap: wrap;
-        margin-top: 5px;
-      }
-      .port {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        padding: 1px 7px;
-        border-radius: 5px;
-        background: var(--panel-2);
-        border: 1px solid var(--border);
-        color: var(--text-dim);
-      }
-
-      /* Dateimanager */
-      .crumbs {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        flex-wrap: wrap;
-        font-family: var(--font-mono);
-        font-size: 13px;
-        margin-bottom: 14px;
-        color: var(--text-dim);
-      }
-      .crumbs a {
-        padding: 3px 8px;
-        border-radius: 6px;
-      }
-      .crumbs a:hover {
-        background: var(--panel-2);
-        color: var(--accent);
-      }
-      .file-row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 11px 14px;
-        border-radius: var(--radius-sm);
-        border: 1px solid transparent;
-        cursor: default;
-      }
-      .file-row:hover {
-        background: var(--panel);
-        border-color: var(--border);
-      }
-      .file-row .fname {
-        flex: 1;
-        font-size: 14px;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-      }
-      .file-row .fname .ficon {
-        font-size: 18px;
-      }
-      .file-row .fname.dir {
-        cursor: pointer;
-        font-weight: 600;
-      }
-      .file-row .fname.dir:hover {
-        color: var(--accent);
-      }
-      .file-row .fmeta {
-        font-family: var(--font-mono);
-        font-size: 12px;
-        color: var(--text-faint);
-        white-space: nowrap;
-      }
-      .fileops {
-        display: flex;
-        gap: 6px;
-        opacity: 0;
-        transition: opacity 0.15s ease;
-      }
-      .file-row:hover .fileops {
-        opacity: 1;
-      }
-      @media (hover: none) {
-        .fileops { opacity: 1; gap: 2px; }
-        .fileops .iconbtn { min-width: 36px; min-height: 36px; display: flex; align-items: center; justify-content: center; }
-      }
-      .iconbtn {
-        background: none;
-        border: none;
-        color: var(--text-dim);
-        cursor: pointer;
-        padding: 5px;
-        border-radius: 6px;
-        display: grid;
-        place-items: center;
-      }
-      .iconbtn:hover {
-        background: var(--panel-2);
-        color: var(--text);
-      }
-      .iconbtn.danger:hover {
-        color: var(--danger);
-      }
-      .dropzone {
-        border: 1.5px dashed var(--border-bright);
-        border-radius: var(--radius);
-        padding: 18px;
-        text-align: center;
-        color: var(--text-faint);
-        margin-bottom: 16px;
-        transition: all 0.15s ease;
-        cursor: pointer;
-        font-size: 13.5px;
-      }
-      .dropzone.drag {
-        border-color: var(--accent);
-        background: var(--accent-glow);
-        color: var(--accent);
-      }
-
-      .port-builder,
-      .vol-builder,
-      .env-builder {
-        display: flex;
-        flex-direction: column;
-        gap: 0;
-        margin-bottom: 6px;
-      }
-      .triple {
-        display: grid;
-        grid-template-columns: 1fr 1fr auto;
-        gap: 8px;
-        margin-bottom: 8px;
-      }
-      .pair {
-        display: grid;
-        grid-template-columns: 1fr 1fr auto;
-        gap: 8px;
-        margin-bottom: 8px;
-      }
-      .addrow {
-        font-size: 12.5px;
-        color: var(--accent);
-        cursor: pointer;
-        font-weight: 600;
-        width: fit-content;
-        margin-top: 2px;
-      }
-      pre.logs {
-        background: var(--bg);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        padding: 16px;
-        font-family: var(--font-mono);
-        font-size: 12px;
-        line-height: 1.55;
-        max-height: 440px;
-        overflow: auto;
-        white-space: pre-wrap;
-        word-break: break-word;
-        color: var(--text-dim);
-      }
-      .hint {
-        font-size: 12px;
-        color: var(--text-faint);
-        margin-top: -8px;
-        margin-bottom: 14px;
-      }
-
-      /* ===== Create-Modal Methoden-Tabs ===== */
-      .cm-head {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 0;
-        padding-bottom: 0;
-      }
-      .cm-head > .iconbtn {
-        position: absolute;
-        top: 16px;
-        right: 18px;
-      }
-      .cm-tabs {
-        display: flex;
-        gap: 4px;
-        align-items: center;
-        padding-right: 40px; /* Platz für X-Button */
-      }
-      .cm-tab {
-        padding: 10px 16px;
-        border: none;
-        background: none;
-        color: var(--text-dim);
-        font-size: 13.5px;
-        font-weight: 600;
-        cursor: pointer;
-        border-bottom: 2px solid transparent;
-        margin-bottom: -1px;
-        transition: all 0.15s;
-      }
-      .cm-tab:hover { color: var(--text); }
-      .cm-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
-      .cm-head + * { border-top: 1px solid var(--border); }
-
-      /* Icon-Vorschau */
-      .c-icon-preview {
-        width: 42px; height: 42px;
-        border-radius: var(--radius-sm);
-        background: var(--panel-2);
-        border: 1px solid var(--border);
-        display: grid;
-        place-items: center;
-        font-size: 22px;
-        flex-shrink: 0;
-        overflow: hidden;
-      }
-      .c-icon-preview img { width: 100%; height: 100%; object-fit: cover; }
-      .c-icon-preview.loading { animation: iconSpin .8s linear infinite; }
-      @keyframes iconSpin { to { filter: hue-rotate(360deg); } }
-
-      /* App-Details Akkordeon */
-      .c-app-details {
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        padding: 10px 14px;
-        margin-bottom: 14px;
-        background: var(--bg-soft);
-      }
-      .c-app-details summary {
-        cursor: pointer;
-        font-size: 13.5px;
-        font-weight: 600;
-        color: var(--text-dim);
-        list-style: none;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .c-app-details summary::before { content: '▶'; font-size: 10px; transition: transform .15s; }
-      .c-app-details[open] summary::before { transform: rotate(90deg); }
-      .c-app-details .field { margin-bottom: 10px; }
-
-      /* ===== Fehler-Modal ===== */
-      .err-modal { max-width: 520px; }
-      .err-head-bar {
-        border-left: 3px solid var(--danger);
-        background: var(--danger-bg);
-        border-radius: var(--radius) var(--radius) 0 0;
-      }
-      .err-code-badge {
-        font-family: var(--font-mono);
-        font-size: 10px;
-        letter-spacing: .12em;
-        text-transform: uppercase;
-        color: var(--danger);
-        margin-bottom: 5px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .err-step {
-        display: flex;
-        gap: 10px;
-        font-size: 13px;
-        padding: 7px 10px;
-        border-radius: var(--radius-sm);
-        background: var(--bg-soft);
-        border: 1px solid var(--border);
-      }
-      .err-step-arrow { color: var(--accent); flex-shrink: 0; font-weight: 700; }
-      .err-step code {
-        font-family: var(--font-mono);
-        font-size: 11.5px;
-        background: var(--panel-2);
-        border: 1px solid var(--border);
-        padding: 1px 5px;
-        border-radius: 4px;
-      }
-      .err-raw {
-        background: var(--bg);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        padding: 10px 12px;
-        font-family: var(--font-mono);
-        font-size: 11.5px;
-        color: var(--danger);
-        overflow: auto;
-        max-height: 100px;
-        white-space: pre-wrap;
-        word-break: break-all;
-        margin-top: 12px;
-      }
-      .err-section-label {
-        font-family: var(--font-mono);
-        font-size: 10px;
-        letter-spacing: .1em;
-        text-transform: uppercase;
-        color: var(--text-faint);
-        margin-bottom: 8px;
-      }
-
-      /* Update-Badge auf Container-Zeilen */
-      .update-dot {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 20px; height: 20px;
-        border-radius: 50%;
-        background: var(--warn);
-        color: #0c0e0d;
-        font-size: 12px;
-        font-weight: 800;
-        cursor: pointer;
-        flex-shrink: 0;
-      }
-      .update-dot:hover { opacity: 0.8; }
-      .update-available {
-        background: rgba(245,196,81,.15) !important;
-        border-color: var(--warn) !important;
-        color: var(--warn) !important;
-      }
-
-      /* ===== VPN ===== */
-      #view-vpn { padding-bottom: 260px; }
-      .vpn-status-badge { font-family: var(--font-mono); font-size: 11px; padding: 3px 10px; border-radius: 20px; }
-      .vpn-status-badge.active   { background: rgba(88,214,141,.15); color: var(--ok); border: 1px solid rgba(88,214,141,.3); }
-      .vpn-status-badge.inactive { background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }
-      .vpn-info-box { background: var(--bg-soft); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px 18px; margin-bottom: 4px; }
-      .vpn-info-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-      .vpn-info-row:last-child { border-bottom: none; }
-      .vpn-info-key { color: var(--text-dim); }
-      .vpn-info-val { font-size: 12px; }
-      .vpn-peer-row { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; }
-      .vpn-peer-name { font-weight: 700; font-size: 14px; flex: 1; }
-      /* Keep header/footer (incl. Close button) reachable on short windows —
-         only the QR itself scrolls, and shrinks proactively before that. */
-      #modal-vpn-qr .modal { max-height: calc(100vh - 120px); display: flex; flex-direction: column; }
-      #modal-vpn-qr .modal-head, #modal-vpn-qr .modal-foot { flex-shrink: 0; }
-      #modal-vpn-qr .modal-body { overflow-y: auto; min-height: 0; }
-      #vpn-qr-png { width: clamp(140px, 32vh, 220px); height: clamp(140px, 32vh, 220px); }
-
-      /* ===== Setup Assistant ===== */
-      .setup-section { margin-bottom: 26px; }
-      .setup-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-      .setup-section-head h2 { font-size: 15px; font-weight: 700; }
-      .check-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; }
-      .check-icon { font-size: 15px; flex-shrink: 0; width: 20px; text-align: center; line-height: 1.4; }
-      .check-item.ok .check-icon { color: var(--ok); }
-      .check-item.warn .check-icon { color: #ffbb33; }
-      .check-item.error .check-icon { color: var(--danger); }
-      .check-item.info .check-icon { color: #64b5f6; }
-      .check-item.checking .check-icon { color: var(--text-faint); }
-      .check-label { font-weight: 600; font-size: 13.5px; }
-      .check-hint { font-size: 12.5px; color: var(--text-faint); margin-top: 3px; line-height: 1.4; }
-
-      /* ===== Reverse Proxy ===== */
-      /* Sub-navigation: Proxy Hosts / Redirection Hosts / Streams / 404 Hosts */
-      .proxy-subnav { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }
-      .proxy-subnav-tab { padding: 10px 16px; font-size: 13px; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; color: var(--text-faint); background: none; border-top: none; border-left: none; border-right: none; white-space: nowrap; transition: color .15s, border-color .15s; }
-      .proxy-subnav-tab.active { color: var(--text); border-bottom-color: var(--accent); }
-      .proxy-subview { display: none; }
-      .proxy-subview.active { display: block; }
-      .stream-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; }
-      .stream-proto-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); text-transform: uppercase; }
-      /* Dashboard stat tiles */
-      .proxy-stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 16px; }
-      .proxy-stat-tile { display: flex; align-items: center; gap: 10px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-      .proxy-stat-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; background: rgba(88,214,141,.15); color: var(--ok); }
-      .proxy-stat-icon.warn { background: rgba(255,187,51,.15); color: #ffbb33; }
-      .proxy-stat-icon.info { background: rgba(100,181,246,.15); color: #64b5f6; }
-      .proxy-stat-icon.neutral { background: var(--panel-2); color: var(--text-faint); }
-      .proxy-stat-num { font-size: 20px; font-weight: 700; line-height: 1.1; }
-      .proxy-stat-label { font-size: 11.5px; color: var(--text-faint); margin-top: 1px; }
-      /* Access + locations badges */
-      .access-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; }
-      .access-badge.public { background: rgba(88,214,141,.15); color: var(--ok); border: 1px solid rgba(88,214,141,.3); }
-      .access-badge.restricted { background: rgba(255,187,51,.15); color: #ffbb33; border: 1px solid rgba(255,187,51,.3); }
-      .access-badge.blocked { background: rgba(255,90,90,.15); color: var(--danger); border: 1px solid rgba(255,90,90,.3); }
-      .loc-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }
-      .proxy-status-text { font-size: 11px; font-weight: 600; }
-      .proxy-status-text.online  { color: var(--ok); }
-      .proxy-status-text.offline { color: var(--danger); }
-      .proxy-status-text.checking, .proxy-status-text.off { color: var(--text-faint); }
-      /* Custom Locations rows in modal */
-      .prl-loc-row { display: grid; grid-template-columns: 1fr 90px 1.4fr 90px auto; gap: 8px; align-items: center; margin-bottom: 8px; padding: 10px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-      .prl-loc-row .rm-btn { color: var(--danger); cursor: pointer; font-size: 16px; padding: 2px 6px; }
-      @media (max-width: 640px) { .prl-loc-row { grid-template-columns: 1fr 1fr; } }
-      /* Proxy Modal Tabs */
-      .prl-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
-      .prl-tab { padding: 8px 16px; font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--text-faint); background: none; border-top: none; border-left: none; border-right: none; transition: color .15s, border-color .15s; }
-      .prl-tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-      .prl-tab-panel { display: none; }
-      .prl-tab-panel.active { display: block; }
-      /* Cert badge */
-      .cert-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; cursor: pointer; }
-      .cert-badge.le   { background: rgba(88,214,141,.15); color: var(--ok); border: 1px solid rgba(88,214,141,.3); }
-      .cert-badge.self { background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }
-      .cert-badge.warn { background: rgba(255,187,51,.15); color: #ffbb33; border: 1px solid rgba(255,187,51,.3); }
-      .cert-badge.custom { background: rgba(100,181,246,.15); color: #64b5f6; border: 1px solid rgba(100,181,246,.3); }
-      /* Log Modal */
-      .log-stats-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-      .log-stat-card { flex: 1; min-width: 70px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; text-align: center; }
-      .log-stat-num { font-size: 22px; font-weight: 700; }
-      .log-stat-num.s2xx { color: var(--ok); }
-      .log-stat-num.s3xx { color: #64b5f6; }
-      .log-stat-num.s4xx { color: #ffbb33; }
-      .log-stat-num.s5xx { color: var(--danger); }
-      .log-stat-label { font-size: 11px; color: var(--text-faint); margin-top: 3px; }
-      .log-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-      .log-table th { text-align: left; padding: 6px 8px; color: var(--text-faint); font-weight: 600; border-bottom: 1px solid var(--border); }
-      .log-table td { padding: 5px 8px; border-bottom: 1px solid var(--border-faint, var(--border)); font-family: var(--font-mono); }
-      .log-table tr:last-child td { border-bottom: none; }
-      .log-status { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; }
-      .log-status.s2 { background: var(--ok); }
-      .log-status.s3 { background: #64b5f6; }
-      .log-status.s4 { background: #ffbb33; }
-      .log-status.s5 { background: var(--danger); }
-      /* Cert panel in modal */
-      .cert-panel { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 14px; }
-      .cert-panel-title { font-size: 13px; font-weight: 700; color: var(--text-dim); margin-bottom: 10px; }
-      .cert-method-btns { display: flex; gap: 8px; flex-wrap: wrap; }
-      .proxy-info-bar {
-        font-size: 12.5px; color: var(--text-faint);
-        padding: 8px 0 16px; border-bottom: 1px solid var(--border);
-        margin-bottom: 16px;
-      }
-      .proxy-row { display: flex; align-items: center; gap: 10px; padding: 13px 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; transition: border-color .15s; }
-      .proxy-row:hover { border-color: var(--accent); }
-      .proxy-row .proxy-domain { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
-      .proxy-row .proxy-target { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); margin-top: 3px; }
-      .proxy-row .proxy-main { flex: 1; min-width: 0; }
-      .proxy-row .proxy-badges { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-      .proxy-row .proxy-extra-domains { font-size: 11px; color: var(--text-faint); margin-left: 4px; }
-      .proxy-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); display: inline-block; flex-shrink: 0; }
-      .proxy-status-dot.off { background: var(--text-faint); box-shadow: none; }
-      .proxy-row .proxy-actions { display: flex; align-items: center; gap: 4px; }
-      .proxy-test-btn { font-size: 11px !important; padding: 3px 8px !important; min-width: 0 !important; }
-      .proxy-test-ok  { color: var(--ok) !important; }
-      .proxy-test-err { color: var(--danger) !important; }
-      .proxy-copy-btn { opacity: .5; transition: opacity .15s; }
-      .proxy-copy-btn:hover { opacity: 1; }
-      .cf-badge { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; letter-spacing: .3px; }
-      .cf-badge.synced { background: rgba(249,130,52,.15); color: #f98234; border: 1px solid rgba(249,130,52,.3); }
-      .cf-badge.unsynced { background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }
-      /* CF settings panel */
-      .cf-settings-panel { border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 16px; overflow: hidden; }
-      .cf-settings-header { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--panel); border: none; padding: 12px 16px; cursor: pointer; color: var(--text); text-align: left; transition: background .15s; }
-      .cf-settings-header:hover { background: var(--panel-2); }
-      .cf-settings-chevron { font-size: 18px; color: var(--text-faint); transition: transform .2s; display: inline-block; }
-      .cf-settings-chevron.open { transform: rotate(90deg); }
-      .cf-settings-status { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 20px; }
-      .cf-settings-status.configured { background: rgba(249,130,52,.15); color: #f98234; border: 1px solid rgba(249,130,52,.3); }
-      .cf-settings-status.unconfigured { background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }
-      .cf-settings-body { padding: 16px; background: var(--panel-2); border-top: 1px solid var(--border); }
-      .cf-settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-      .cf-field label.cf-field-label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 3px; }
-      .cf-field-sub { font-size: 11px; color: var(--text-faint); margin-bottom: 6px; }
-      .cf-settings-foot { display: flex; justify-content: flex-end; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-      @media (max-width: 600px) { .cf-settings-grid { grid-template-columns: 1fr; } }
-      .cf-zones-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
-      .cf-zone-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
-      .cf-zone-row .cf-zone-main { flex: 1; min-width: 0; }
-      .cf-zone-row .cf-zone-name { font-weight: 600; font-size: 13px; }
-      .cf-zone-row .cf-zone-meta { font-size: 11px; color: var(--text-faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .cf-zone-form { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
-      .cf-zone-empty { font-size: 12px; color: var(--text-faint); padding: 6px 0; }
-      /* Tunnel card */
-      .proxy-tunnel-card { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 16px; }
-      .proxy-tunnel-card .tunnel-logo { width: 32px; height: 32px; flex-shrink: 0; }
-      .proxy-tunnel-card .tunnel-info { flex: 1; }
-      .proxy-tunnel-card .tunnel-title { font-weight: 700; font-size: 14px; }
-      .proxy-tunnel-card .tunnel-sub { font-size: 12px; color: var(--text-faint); margin-top: 2px; }
-      .tunnel-status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 5px; background: var(--text-faint); }
-      .tunnel-status-dot.running { background: var(--ok); box-shadow: 0 0 5px var(--ok); }
-      /* Container picker */
-      .prl-picker { display: flex; gap: 8px; margin-top: 6px; }
-      .prl-picker select { flex: 1; }
-      .prl-pick-btn { flex-shrink: 0; }
-      /* CF sync row in modal */
-      .cf-sync-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-top: 10px; }
-      .cf-sync-row .cf-sync-label { flex: 1; font-size: 13px; }
-      .cf-sync-row .cf-sync-sub { font-size: 11px; color: var(--text-faint); margin-top: 2px; }
-
-      /* ===== Firewall ===== */
-      .fw-topbar { display:flex; align-items:center; gap:10px; padding:14px 0 10px; flex-wrap:wrap; }
-      .fw-stat-chip { font-size:12px; padding:4px 10px; border-radius:20px; background:var(--panel); border:1px solid var(--border); color:var(--text-faint); font-family:var(--font-mono); }
-      .fw-status-badge { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; padding:4px 12px; border-radius:20px; }
-      .fw-status-badge::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; display:inline-block; flex-shrink:0; }
-      .fw-status-badge.active   { background:rgba(88,214,141,.12); color:var(--ok); border:1px solid rgba(88,214,141,.3); }
-      .fw-status-badge.inactive { background:var(--panel-2); color:var(--text-faint); border:1px solid var(--border); }
-      /* Quick presets */
-      .fw-presets-row { display:flex; flex-wrap:wrap; gap:6px; padding:8px 0 14px; }
-      .fw-preset-pill { display:inline-flex; align-items:center; gap:7px; padding:5px 12px; background:var(--panel); border:1px solid var(--border); border-radius:20px; cursor:pointer; font-size:12px; font-weight:600; transition:all .15s; user-select:none; }
-      .fw-preset-pill:hover { border-color:var(--border-bright); }
-      .fw-preset-pill.active { background:rgba(88,214,141,.07); border-color:rgba(88,214,141,.35); }
-      .fw-preset-dot { width:7px; height:7px; border-radius:50%; background:var(--border-bright); transition:all .2s; flex-shrink:0; }
-      .fw-preset-pill.active .fw-preset-dot { background:var(--ok); box-shadow:0 0 5px rgba(88,214,141,.5); }
-      .fw-preset-port { font-family:var(--font-mono); font-size:10px; color:var(--text-faint); margin-left:2px; }
-      /* Rules table */
-      .fw-rules-wrap { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; margin-top:6px; }
-      .fw-rules-head { display:flex; align-items:center; justify-content:space-between; padding:9px 14px; border-bottom:1px solid var(--border); background:var(--panel-2); }
-      .fw-table { width:100%; border-collapse:collapse; }
-      .fw-table th { text-align:left; padding:7px 10px; font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-faint); background:var(--panel-2); border-bottom:1px solid var(--border); white-space:nowrap; }
-      .fw-table td { padding:8px 10px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:middle; white-space:nowrap; }
-      .fw-table tbody tr:last-child td { border-bottom:none; }
-      .fw-table tbody tr:hover td { background:rgba(255,255,255,.018); }
-      .fw-table tbody tr.fw-row-disabled td { opacity:.38; }
-      .fw-drag-handle { color:var(--text-faint); font-size:14px; cursor:grab; padding:0 4px; user-select:none; display:inline-block; }
-      .fw-toggle { position:relative; display:inline-block; width:30px; height:17px; flex-shrink:0; cursor:pointer; }
-      .fw-toggle input { opacity:0; width:0; height:0; position:absolute; }
-      .fw-toggle-track { position:absolute; inset:0; background:var(--panel-2); border:1px solid var(--border-bright); border-radius:17px; transition:background .2s,border-color .2s; }
-      .fw-toggle-track::after { content:''; position:absolute; width:11px; height:11px; left:2px; top:2px; background:var(--text-faint); border-radius:50%; transition:transform .2s,background .2s; }
-      .fw-toggle input:checked + .fw-toggle-track { background:rgba(88,214,141,.18); border-color:rgba(88,214,141,.5); }
-      .fw-toggle input:checked + .fw-toggle-track::after { transform:translateX(13px); background:var(--ok); }
-      .fw-table tr.dragging { opacity:.3; cursor:grabbing; }
-      .fw-table tr.drag-over td:first-child { box-shadow:inset 3px 0 0 var(--accent); }
-      .fw-rule-action { font-family:var(--font-mono); font-size:11px; font-weight:700; padding:2px 8px; border-radius:4px; display:inline-block; }
-      .fw-rule-action.allow { background:rgba(88,214,141,.15); color:var(--ok); }
-      .fw-rule-action.deny  { background:rgba(255,107,94,.15);  color:var(--danger); }
-      .fw-rule-action.limit { background:rgba(255,187,51,.15);  color:#ffbb33; }
-      .fw-dir-badge { font-size:10px; padding:1px 5px; border-radius:3px; background:var(--panel-2); color:var(--text-faint); }
-      /* Aliases */
-      .fw-alias-pill { display:inline-block; font-family:var(--font-mono); font-size:11px; font-weight:600; padding:2px 8px; border-radius:20px; background:var(--accent-glow); color:var(--accent-dim); border:1px solid rgba(196,240,66,.3); white-space:nowrap; }
-      .fw-rule-filter { height:26px; font-size:11px; padding:0 8px; width:160px; }
-      /* Live Logs */
-      .fw-log-panel { margin-top:10px; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; }
-      .fw-log-header { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--border); }
-      .fw-log-title { font-size:13px; font-weight:700; flex:1; }
-      .fw-log-dot { width:7px; height:7px; border-radius:50%; background:var(--text-faint); flex-shrink:0; }
-      .fw-log-dot.live { background:var(--ok); box-shadow:0 0 5px var(--ok); animation:fw-pulse 1.5s infinite; }
-      @keyframes fw-pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
-      .fw-log-body { max-height:220px; overflow-y:auto; font-family:var(--font-mono); font-size:11.5px; }
-      .fw-log-entry { display:grid; grid-template-columns:52px 1fr 1fr 110px; gap:8px; padding:5px 14px; border-bottom:1px solid var(--border); align-items:center; }
-      .fw-log-entry:last-child { border-bottom:none; }
-      /* Container Auto-Update */
-      .cu-time { display:flex; align-items:center; gap:4px; transition:opacity .15s; }
-      .cu-time-disabled { opacity:.35; pointer-events:none; }
-      .fw-log-action { font-weight:700; }
-      .fw-log-action.BLOCK { color:var(--danger); }
-      .fw-log-action.ALLOW { color:var(--ok); }
-      .fw-log-meta { color:var(--text-faint); font-size:11px; overflow:hidden; text-overflow:ellipsis; }
-      /* Raw UFW accordion */
-      .fw-accordion { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden; margin-top:10px; }
-      .fw-accordion-btn { width:100%; display:flex; align-items:center; justify-content:space-between; padding:10px 14px; font-size:12px; font-weight:600; color:var(--text-faint); background:none; border:none; cursor:pointer; }
-      .fw-accordion-btn:hover { color:var(--text); }
-      .fw-raw-pre { margin:0; padding:14px; font-size:11px; font-family:var(--font-mono); line-height:1.6; white-space:pre-wrap; word-break:break-all; max-height:300px; overflow:auto; border-top:1px solid var(--border); }
-
-      /* ===== Container-Detail-Modal ===== */
-      .row-clickable { cursor: pointer; }
-      .row-clickable:hover { border-color: var(--accent-dim); background: rgba(196,240,66,0.03); }
-      .c-row-icon { width:36px;height:36px;border-radius:8px;background:var(--bg2);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:18px;overflow:hidden; }
-      .c-row-icon img { width:100%;height:100%;object-fit:contain;border-radius:8px; }
-      .row-chevron { color: var(--text-faint); font-size: 18px; flex-shrink: 0; padding: 0 2px; transition: color .15s; }
-      .row-clickable:hover .row-chevron { color: var(--accent); }
-      .row-open-btn { opacity: 0; transition: opacity .15s; flex-shrink: 0; }
-      .row-clickable:hover .row-open-btn { opacity: 1; }
-
-      .cd-modal { max-width: 620px; }
-
-      /* Info-View */
-      .cd-info-body { padding: 24px; }
-      .cd-status-row {
-        display: flex; align-items: center; gap: 10px;
-        margin-bottom: 18px;
-      }
-      .cd-status-name {
-        font-family: var(--font-display);
-        font-size: 20px; font-weight: 700;
-        flex: 1; min-width: 0;
-        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .cd-meta-grid {
-        display: grid; grid-template-columns: 1fr 1fr;
-        gap: 8px; margin-bottom: 22px;
-      }
-      .cd-meta-cell {
-        background: var(--bg-soft); border: 1px solid var(--border);
-        border-radius: var(--radius-sm); padding: 10px 12px;
-      }
-      .cd-meta-k { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 3px; }
-      .cd-meta-v { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .cd-action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-      .cd-action-btn { justify-content: center; padding: 13px; font-size: 14px; }
-      .cd-foot-ops { display: flex; gap: 8px; align-items: center; padding: 14px 24px; border-top: 1px solid var(--border); }
-
-      /* Edit-View */
-      .cd-edit-body { padding: 0 !important; max-height: 68vh; overflow-y: auto; scrollbar-width: thin; }
-      .cd-section { padding: 16px 22px; border-bottom: 1px solid var(--border); }
-      .cd-section:last-child { border-bottom: none; }
-      .cd-section-title {
-        font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em;
-        text-transform: uppercase; color: var(--text-faint); margin-bottom: 12px;
-      }
-      .cd-recreate-note {
-        font-size: 12px; color: var(--text-faint);
-        display: flex; align-items: center; gap: 6px;
-      }
-      .quad { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 8px; }
-
-      /* ===== Quick Install – Drop-Overlay ===== */
-      #drop-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 300;
-        background: rgba(12, 14, 13, 0.9);
-        backdrop-filter: blur(10px);
-        display: none;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        pointer-events: none;
-      }
-      #drop-overlay.active { display: flex; }
-      .drop-box {
-        border: 2px dashed var(--accent);
-        border-radius: 22px;
-        padding: 52px 90px;
-        text-align: center;
-        animation: dropGlow 1.4s ease-in-out infinite;
-      }
-      @keyframes dropGlow {
-        0%,100% { box-shadow: 0 0 40px var(--accent-glow); border-color: var(--accent); }
-        50%      { box-shadow: 0 0 12px var(--accent-glow); border-color: var(--accent-dim); }
-      }
-      .drop-whale { font-size: 60px; margin-bottom: 14px; }
-      .drop-title { font-family: var(--font-display); font-size: 26px; font-weight: 800; color: var(--text); }
-      .drop-sub   { font-size: 14px; color: var(--text-dim); margin-top: 8px; }
-
-      /* ===== Quick Install – Modal ===== */
-      .qi-info-card {
-        background: var(--bg-soft);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        padding: 14px 16px;
-        margin-bottom: 18px;
-        display: flex;
-        gap: 14px;
-        align-items: flex-start;
-      }
-      .qi-logo {
-        width: 44px; height: 44px;
-        border-radius: 10px;
-        background: var(--panel-2);
-        border: 1px solid var(--border);
-        display: grid;
-        place-items: center;
-        font-size: 22px;
-        flex-shrink: 0;
-        overflow: hidden;
-      }
-      .qi-logo img { width: 100%; height: 100%; object-fit: cover; }
-      .qi-meta-name {
-        font-family: var(--font-display);
-        font-size: 16px;
-        font-weight: 700;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .qi-official {
-        font-family: var(--font-mono);
-        font-size: 10px;
-        padding: 2px 7px;
-        border-radius: 20px;
-        background: rgba(196,240,66,0.15);
-        color: var(--accent);
-        border: 1px solid rgba(196,240,66,0.3);
-        font-weight: 600;
-      }
-      .qi-meta-desc {
-        font-size: 12.5px;
-        color: var(--text-dim);
-        margin-top: 4px;
-        line-height: 1.5;
-      }
-      .qi-stats {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        color: var(--text-faint);
-        margin-top: 6px;
-        display: flex;
-        gap: 12px;
-      }
-      .qi-hint {
-        font-size: 12px;
-        color: var(--text-faint);
-        margin-top: 6px;
-        margin-bottom: 0;
-      }
-      .qi-drop-hint {
-        font-size: 12px;
-        color: var(--text-faint);
-        margin-top: 6px;
-      }
-      .qi-loading { display: flex; align-items: center; gap: 10px; color: var(--text-dim); font-size: 13px; margin-bottom: 16px; }
-
-      /* ===== Admin-Layout (Main + Monitoring-Sidebar) ===== */
-      .admin-layout {
-        display: flex;
-        gap: 16px;
-        align-items: flex-start;
-        padding-top: 18px;
-      }
-      .admin-main {
-        flex: 1;
-        min-width: 0;
-      }
-      .monitor-panel {
-        width: 272px;
-        flex-shrink: 0;
-        position: sticky;
-        top: 72px;
-        max-height: calc(100vh - 82px);
-        overflow-y: auto;
-        scrollbar-width: thin;
-        scrollbar-color: var(--border-bright) transparent;
-        padding-bottom: 40px;
-      }
-      .monitor-panel::-webkit-scrollbar { width: 4px; }
-      .monitor-panel::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 4px; }
-
-      /* Monitoring cards */
-      .mon-row2 {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-        margin-bottom: 8px;
-      }
-      .mon-card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        padding: 12px;
-        margin-bottom: 8px;
-      }
-      .mon-section-divider { height: 1px; background: var(--border); margin: 8px 0; }
-      .mon-row2 .mon-card { margin-bottom: 0; }
-      .mon-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 9px;
-        gap: 4px;
-      }
-      .mon-title {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--text-dim);
-        font-weight: 600;
-        flex-shrink: 0;
-      }
-      .mon-value {
-        font-family: var(--font-mono);
-        font-size: 15px;
-        font-weight: 700;
-        color: var(--text);
-        line-height: 1;
-      }
-      .mon-sub {
-        font-family: var(--font-mono);
-        font-size: 10px;
-        color: var(--text-faint);
-        margin-top: 5px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .mon-bar {
-        height: 5px;
-        background: var(--bg);
-        border-radius: 3px;
-        overflow: hidden;
-        margin-top: 8px;
-      }
-      .mon-bar-fill {
-        height: 100%;
-        border-radius: 3px;
-        background: var(--accent);
-        transition: width 0.6s ease;
-        min-width: 2px;
-      }
-      .mon-bar-fill.warn { background: var(--warn); }
-      .mon-bar-fill.crit { background: var(--danger); }
-
-      /* Network chart */
-      .mon-net-badges { display: flex; gap: 6px; align-items: baseline; }
-      .mon-net-rx { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--accent); }
-      .mon-net-tx { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--warn); }
-      .mon-net-unit { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); }
-      .mon-chart-svg { width: 100%; height: 52px; display: block; margin-top: 4px; overflow: visible; }
-      .mon-chart-legend { font-size: 10px; color: var(--text-faint); margin-top: 5px; }
-
-      /* Disk mini-tabs */
-      .mon-tabs { display: flex; gap: 2px; }
-      .mon-tab {
-        font-size: 10px;
-        font-family: var(--font-mono);
-        padding: 2px 7px;
-        border-radius: 4px;
-        background: transparent;
-        border: 1px solid var(--border-bright);
-        color: var(--text-faint);
-        cursor: pointer;
-        transition: all 0.12s;
-      }
-      .mon-tab.active {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #0c0e0d;
-        font-weight: 700;
-      }
-      .mon-disk-row { margin-bottom: 9px; }
-      .mon-disk-row:last-child { margin-bottom: 0; }
-      .mon-disk-label {
-        display: flex;
-        justify-content: space-between;
-        font-family: var(--font-mono);
-        font-size: 10px;
-        color: var(--text-dim);
-        margin-bottom: 4px;
-      }
-
-      /* Temperatures */
-      .mon-temp-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 5px 0;
-        border-bottom: 1px solid var(--border);
-        font-size: 12px;
-      }
-      .mon-temp-row:last-child { border-bottom: none; }
-      .mon-temp-key { color: var(--text-dim); font-size: 11px; }
-      .mon-temp-val { font-family: var(--font-mono); font-size: 13px; font-weight: 600; }
-      .mon-temp-val.warm { color: var(--warn); }
-      .mon-temp-val.hot { color: var(--danger); }
-
-      /* System info grid */
-      .mon-info-grid {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 5px 10px;
-        font-size: 11px;
-      }
-      .mon-info-key { color: var(--text-faint); }
-      .mon-info-val { font-family: var(--font-mono); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-      /* Brand als Klick-Ziel (sekundärer Weg zu Einstellungen) */
-      button.brand {
-        appearance: none;
-        background: none;
-        border: none;
-        cursor: pointer;
-        padding: 5px 10px;
-        margin-left: -10px;
-        border-radius: var(--radius-sm);
-        transition: background 0.15s ease;
-      }
-      button.brand:hover { background: rgba(196, 240, 66, 0.06); }
-      button.brand:hover .flame { box-shadow: 0 0 28px rgba(196, 240, 66, 0.3); }
-
-      /* ===== Notification bell ===== */
-      .notif-wrap { position: relative; }
-      .notif-btn  { position: relative; }
-      .notif-badge {
-        position: absolute; top: 2px; right: 2px;
-        background: var(--danger, #e74c3c); color: #fff;
-        font-size: 10px; font-weight: 700; line-height: 1;
-        padding: 2px 4px; border-radius: 99px; pointer-events: none;
-      }
-      .notif-panel {
-        position: fixed; z-index: 9999;
-        width: 340px;
-        background: var(--panel-2);
-        border: 1px solid var(--border-bright);
-        border-radius: var(--radius); box-shadow: 0 20px 60px -10px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.04);
-        display: flex; flex-direction: column; overflow: hidden;
-      }
-      .notif-list-wrap { max-height: 340px; overflow-y: auto; }
-      .notif-footer {
-        display: flex; align-items: center; justify-content: center;
-        padding: 10px 14px; border-top: 1px solid var(--border);
-        font-size: 12px; color: var(--accent); cursor: pointer;
-        font-weight: 600; gap: 5px;
-        transition: background 0.12s;
-      }
-      .notif-footer:hover { background: rgba(196,240,66,0.05); }
-      .notif-archive-item { cursor: default !important; }
-      .notif-archive-item:hover { background: transparent !important; }
-      .notif-head {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 10px 14px 8px; border-bottom: 1px solid var(--border);
-        font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-dim);
-      }
-      .notif-empty { padding: 20px; text-align: center; color: var(--text-dim); font-size: 13px; }
-      .notif-item {
-        display: flex; gap: 10px; padding: 10px 14px;
-        border-bottom: 1px solid var(--border); cursor: pointer;
-        transition: background 0.12s;
-      }
-      .notif-item:last-child { border-bottom: none; }
-      .notif-item:hover { background: var(--panel-2); }
-      .notif-item.unread { background: rgba(196,240,66,.04); }
-      .notif-item-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
-      .notif-item-body { min-width: 0; }
-      .notif-item-title { font-size: 13px; font-weight: 600; }
-      .notif-item-msg   { font-size: 12px; color: var(--text-dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .notif-item-time  { font-size: 11px; color: var(--text-dim); margin-top: 3px; }
-
-      /* ===== Einstellungs-Modal ===== */
-      .settings-modal { max-width: 560px; }
-      .settings-body {
-        padding: 0 !important;
-        max-height: 66vh;
-        overflow-y: auto;
-      }
-      /* Android-style settings nav */
-      .s-nav-item {
-        display: flex; align-items: center; gap: 14px;
-        padding: 14px 22px; cursor: pointer;
-        border-bottom: 1px solid var(--border);
-        transition: background .12s;
-      }
-      .s-nav-item:last-child { border-bottom: none; }
-      .s-nav-item:hover { background: rgba(255,255,255,0.04); }
-      .s-nav-item > div { flex: 1; min-width: 0; }
-      .s-chevron { color: var(--text-faint); font-size: 20px; flex-shrink: 0; margin-left: auto; }
-      .s-back-btn {
-        display: flex; align-items: center; gap: 6px;
-        width: 100%; padding: 11px 22px;
-        background: none; border: none;
-        border-bottom: 1px solid var(--border);
-        color: var(--accent); font-size: 13.5px; font-weight: 600;
-        cursor: pointer; text-align: left;
-        transition: background .12s;
-      }
-      .s-back-btn:hover { background: rgba(255,255,255,0.04); }
-      .s-cat-title {
-        font-family: var(--font-mono); font-size: 11px;
-        letter-spacing: .07em; text-transform: uppercase;
-        color: var(--accent); opacity: 0.8;
-        padding: 14px 22px 6px;
-      }
-
-      /* Gruppen */
-      .s-group {
-        padding: 0 22px 4px;
-        border-bottom: 1px solid var(--border);
-      }
-      .s-group:last-child { border-bottom: none; }
-      .s-group + .s-cat-title { padding-top: 4px; }
-      .s-group-title {
-        font-family: var(--font-mono);
-        font-size: 10px;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--text-faint);
-        padding: 14px 0 8px;
-      }
-
-      /* Zeilen */
-      .s-row {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 11px 0;
-        border-bottom: 1px solid var(--border);
-        min-height: 54px;
-      }
-      .s-row:last-child { border-bottom: none; }
-      .s-row-l {
-        display: flex;
-        align-items: center;
-        gap: 13px;
-        flex: 1;
-        min-width: 0;
-      }
-      .s-icon {
-        font-size: 19px;
-        width: 24px;
-        text-align: center;
-        flex-shrink: 0;
-        opacity: 0.85;
-      }
-      .s-label { font-size: 13.5px; font-weight: 500; }
-      .s-sub {
-        font-size: 11.5px;
-        color: var(--text-faint);
-        margin-top: 1px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 280px;
-      }
-      .s-input {
-        width: 150px;
-        flex-shrink: 0;
-        font-size: 13px !important;
-        padding: 7px 10px !important;
-      }
-      .s-select {
-        flex-shrink: 0;
-        font-size: 13px !important;
-        padding: 7px 10px !important;
-        width: auto !important;
-        max-width: 180px;
-      }
-      .s-autoupdate-row { border-bottom: none !important; }
-      .s-autoupdate-time {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 0 0 12px 52px;
-        border-bottom: 1px solid var(--border);
-        font-size: 12.5px;
-        color: var(--text-dim);
-      }
-      .s-autoupdate-time input {
-        width: 52px;
-        text-align: center;
-        padding: 5px 8px !important;
-        font-size: 13px !important;
-      }
-      .s-badge {
-        font-family: var(--font-mono);
-        font-size: 12px;
-        padding: 4px 10px;
-        border-radius: var(--radius-sm);
-        background: var(--panel-2);
-        border: 1px solid var(--border);
-        color: var(--text-dim);
-        white-space: nowrap;
-        flex-shrink: 0;
-      }
-
-      /* Toggle Switch */
-      .toggle {
-        position: relative;
-        width: 42px;
-        height: 24px;
-        flex-shrink: 0;
-        cursor: pointer;
-      }
-      .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
-      .toggle-track {
-        position: absolute;
-        inset: 0;
-        background: var(--border-bright);
-        border-radius: 24px;
-        transition: background 0.2s ease;
-      }
-      .toggle input:checked + .toggle-track { background: var(--accent); }
-      .toggle-track::after {
-        content: '';
-        position: absolute;
-        top: 3px; left: 3px;
-        width: 18px; height: 18px;
-        background: #fff;
-        border-radius: 50%;
-        transition: transform 0.2s ease;
-        box-shadow: 0 1px 4px rgba(0,0,0,0.35);
-      }
-      .toggle input:checked + .toggle-track::after { transform: translateX(18px); }
-
-      /* ===== Update-Fortschritts-Modal ===== */
-      .upd-bar-track {
-        height: 6px;
-        background: var(--border);
-        border-radius: 3px;
-        overflow: hidden;
-      }
-      .upd-bar-fill {
-        height: 100%;
-        background: var(--accent);
-        border-radius: 3px;
-        width: 0%;
-        transition: width 0.6s ease;
-      }
-
-
-      /* Passwort-Sektion */
-      .pw-toggle {
-        font-size: 13px;
-        color: var(--accent);
-        font-weight: 600;
-        background: none;
-        border: none;
-        padding: 0;
-        cursor: pointer;
-      }
-      .pw-toggle:hover { opacity: 0.8; }
-
-      /* Toggle-Button ist nur auf Mobile sichtbar */
-      .mon-toggle-btn { display: none; }
-
-      /* ── Mobile / Tablet ─────────────────────────────────────────────── */
-      @media (max-width: 768px) {
-
-        /* Sticky tabs: negativen Margin-Trick abschalten, voll opak damit
-           kein Inhalt von unten durchscheint (backdrop-filter oft unsupported) */
-        .tabs-wrap { padding-top: 0; }
-
-        /* Topbar: kompakt, Gäste-Link ausblenden */
-        .topbar-inner { gap: 8px; }
-        a[data-i18n="nav.guestView"] { display: none; }
-        #btn-settings { font-size: 0; padding: 6px 10px; min-width: 0; letter-spacing: 0; }
-        #btn-settings::before { content: '⚙'; font-size: 16px; }
-        #logout { font-size: 0; padding: 6px 10px; min-width: 0; letter-spacing: 0; }
-        #logout::before { content: '↩'; font-size: 16px; }
-
-        /* Layout: Hauptbereich oben, Monitor-Panel darunter als Klappleiste */
-        .admin-layout { flex-direction: column; gap: 0; padding-top: 12px; }
-        .admin-main   { order: 1; width: 100%; max-width: 100%; }
-        .monitor-panel {
-          order: 2;
-          width: 100%;
-          position: static;
-          max-height: none;
-          overflow-y: visible;
-          margin-top: 8px;
-          padding-bottom: 24px;
-          border-top: 1px solid var(--border);
-          padding-top: 16px;
-        }
-        /* Monitor-Panel: 2-Spalten-Grid für CPU/RAM/Disk-Karten */
-        .mon-row2  { gap: 8px; }
-        .mon-card  { padding: 12px 14px; }
-        .mon-chart-svg { height: 40px; }
-
-        /* Tabs */
-        .tab { font-size: 13px; padding: 9px 12px; }
-
-        /* Store: 2 Spalten auf Tablet, 1 Spalte auf kleinen Handys */
-        .store-grid { grid-template-columns: repeat(2, 1fr); }
-
-        /* Container-Zeilen */
-        .row { padding: 12px 14px; }
-        .c-row-icon { width: 30px; height: 30px; font-size: 15px; }
-        .ports { flex-wrap: wrap; gap: 4px; }
-
-        /* Dateimanager: Aktionsbuttons erst bei Touch/Hover */
-        .fm-file-meta   { display: none; }
-        .fm-file-actions { opacity: 1; visibility: visible; }
-
-        /* Modals: fast vollbild */
-        .modal { max-width: 94vw !important; }
-        .modal-body { max-height: 65vh; overflow-y: auto; }
-        .logs { max-height: 50vh; }
-
-        /* Monitoring-Toggle Button */
-        .mon-toggle-btn {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          width: 100%;
-          background: none;
-          border: none;
-          color: var(--text-dim);
-          font-size: 12px;
-          font-weight: 700;
-          letter-spacing: 0.08em;
-          text-transform: uppercase;
-          padding: 0 0 12px;
-          cursor: pointer;
-        }
-        .mon-toggle-btn::after { content: '▾'; font-size: 14px; }
-        .mon-toggle-btn.collapsed::after { content: '▸'; }
-        .monitor-panel.collapsed > *:not(.mon-toggle-btn) { display: none !important; }
-      }
-
-      @media (max-width: 768px) {
-        /* Drop-Hinweis in Container-Toolbar ausblenden */
-        span[title="Drag a Docker Hub URL here or press Ctrl+V"] { display: none; }
-
-        /* Store-Suche: volle Breite */
-        #store-search { width: 100% !important; }
-
-        /* Container-Zeilen: Hover-Buttons immer sichtbar */
-        .row-open-btn { opacity: 1; }
-
-        /* Dateimanager: Sidebar horizontal oben als Scroller */
-        .fm-layout { flex-direction: column; height: auto; min-height: auto; }
-        .fm-sidebar {
-          width: 100%;
-          border-right: none;
-          border-bottom: 1px solid var(--border);
-          display: flex;
-          flex-direction: row;
-          overflow-x: auto;
-          padding: 8px 8px;
-          gap: 4px;
-          scrollbar-width: none;
-        }
-        .fm-sidebar::-webkit-scrollbar { display: none; }
-        .fm-sidebar-section { display: contents; }
-        .fm-sidebar-label { display: none; }
-        .fm-vol-item {
-          flex-direction: column;
-          align-items: center;
-          gap: 4px;
-          padding: 8px 12px;
-          border-left: none;
-          border-bottom: 2px solid transparent;
-          white-space: nowrap;
-          border-radius: var(--radius-sm);
-          min-width: 80px;
-        }
-        .fm-vol-item.active { border-bottom-color: var(--accent); border-left-color: transparent; }
-        .fm-vol-info { text-align: center; }
-        .fm-vol-bar, .fm-vol-usage { display: none; }
-        .fm-main { min-height: 50vh; }
-
-        /* 4-Spalten-Grid auf 2 Spalten reduzieren (Port/Vol/Env-Builder im Modal) */
-        .quad { grid-template-columns: 1fr 1fr; }
-
-        /* Proxy und Firewall Zeilen: Actions immer sichtbar */
-        .proxy-row, .fw-rule-row { flex-wrap: wrap; }
-        .proxy-row .proxy-actions { flex-wrap: wrap; gap: 3px; }
-        .cf-tunnel-card { flex-wrap: wrap; }
-      }
-
-      @media (max-width: 480px) {
-        .wrap { padding: 0 12px; }
-        .store-grid { grid-template-columns: 1fr; }
-        .store-cat-bar { display: flex; }
-        .store-card { padding: 14px; }
-        /* Topbar Brand: nur Logo */
-        .brand span { display: none; }
-        /* Quad auf Mobile: zwei-spaltig plus auto */
-        .quad { grid-template-columns: 1fr auto; }
-        .triple { grid-template-columns: 1fr auto; }
-        /* Modal-Footer: Buttons stacken */
-        .modal-foot { flex-wrap: wrap; }
-        /* Container-Detail-Grid: 2 Spalten bleiben, aber volle Breite */
-        .cd-meta-grid { grid-template-columns: 1fr; }
-      }
-
-      /* ══════════════════════════════════════════════════════
-         LOADING OVERLAY — "Ember Forge" animation
-         Sequence: ember ignites → two arms rise simultaneously
-         → meet at apex with spark → fill blazes up → exit
-      ══════════════════════════════════════════════════════ */
-      #loading-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        background: #0c0e0d;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        animation: lo-bg-fade .45s ease 2.25s forwards;
-      }
-      @keyframes lo-bg-fade {
-        to { opacity: 0; pointer-events: none; }
-      }
-      .lo-scene {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 24px;
-        animation: lo-scene-exit .4s ease 2.0s forwards;
-      }
-      @keyframes lo-scene-exit {
-        to { transform: scale(1.14); opacity: 0; }
-      }
-      .lo-svg {
-        width: 92px;
-        height: 92px;
-        overflow: visible;
-      }
-      .lo-label {
-        font-family: var(--font-display, 'Space Grotesk', sans-serif);
-        font-size: 21px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        color: #e8ede9;
-        margin: 0;
-        opacity: 0;
-        transform: translateY(5px);
-        animation: lo-label-in .35s ease .18s forwards;
-      }
-      @keyframes lo-label-in {
-        to { opacity: 1; transform: none; }
-      }
-      /* Ember: ignites at base center, pulses, fades when fill rises */
-      .lo-ember {
-        fill: #c4f042;
-        opacity: 0;
-        transform-box: fill-box;
-        transform-origin: center;
-        animation:
-          lo-ember-in .28s cubic-bezier(0.34,1.56,0.64,1) 0s forwards,
-          lo-ember-out .2s ease 1.02s forwards;
-      }
-      @keyframes lo-ember-in {
-        from { opacity: 0; transform: scale(0); }
-        to   { opacity: 1; transform: scale(1); }
-      }
-      @keyframes lo-ember-out {
-        to { opacity: 0; }
-      }
-      /* Ember glow ring: expanding ring at ignition */
-      .lo-ember-ring {
-        fill: none;
-        stroke: #c4f042;
-        stroke-width: 1;
-        opacity: 0;
-        transform-box: fill-box;
-        transform-origin: center;
-        animation: lo-ring-burst .5s ease .05s forwards;
-      }
-      @keyframes lo-ring-burst {
-        0%   { opacity: 0.6; transform: scale(0.3); stroke-width: 2; }
-        100% { opacity: 0;   transform: scale(2);   stroke-width: 0.3; }
-      }
-      /* Left arm: rises from bottom-left (12,81) to apex (50,19) */
-      .lo-arm {
-        fill: none;
-        stroke: #c4f042;
-        stroke-width: 1.8;
-        stroke-linecap: round;
-      }
-      .lo-arm-l {
-        stroke-dasharray: 73;
-        stroke-dashoffset: 73;
-        animation: lo-draw .52s cubic-bezier(0.4,0,0.15,1) .2s forwards;
-      }
-      /* Right arm: rises from bottom-right (88,81) to apex (50,19) */
-      .lo-arm-r {
-        stroke-dasharray: 73;
-        stroke-dashoffset: 73;
-        animation: lo-draw .52s cubic-bezier(0.4,0,0.15,1) .2s forwards;
-      }
-      @keyframes lo-draw {
-        to { stroke-dashoffset: 0; }
-      }
-      /* Base: draws quickly after arms meet */
-      .lo-base {
-        stroke: #c4f042;
-        stroke-width: 1.8;
-        stroke-linecap: round;
-        stroke-dasharray: 76;
-        stroke-dashoffset: 76;
-        animation: lo-draw .22s ease .74s forwards;
-      }
-      /* Apex spark: energy burst when both arms meet at top */
-      .lo-apex {
-        fill: #c4f042;
-        opacity: 0;
-        transform-box: fill-box;
-        transform-origin: center;
-        animation: lo-apex-flash .45s cubic-bezier(0,0,0.2,1) .7s forwards;
-      }
-      @keyframes lo-apex-flash {
-        0%   { opacity: 0;   transform: scale(0); }
-        25%  { opacity: 1;   transform: scale(1.2); }
-        100% { opacity: 0;   transform: scale(2.5); }
-      }
-      /* Fill: blazes up from base — gradient via linearGradient in SVG */
-      .lo-fill {
-        opacity: 0;
-        transform-box: fill-box;
-        transform-origin: 50% 100%;
-        transform: scaleY(0);
-        animation: lo-fill-up .55s cubic-bezier(0.4,0,0.2,1) 1.0s forwards;
-      }
-      @keyframes lo-fill-up {
-        from { transform: scaleY(0); opacity: 0; }
-        to   { transform: scaleY(1); opacity: 1; }
-      }
-      /* Glow (blurred fill behind the outline) */
-      .lo-glow {
-        opacity: 0;
-        transform-box: fill-box;
-        transform-origin: 50% 100%;
-        transform: scaleY(0);
-        animation:
-          lo-fill-up .55s cubic-bezier(0.4,0,0.2,1) 1.0s forwards,
-          lo-glow-pulse .75s ease 1.58s forwards;
-      }
-      @keyframes lo-glow-pulse {
-        0%   { opacity: 0.45; }
-        35%  { opacity: 0.75; }
-        100% { opacity: 0.1;  }
-      }
-      /* Fire sparks: tiny embers that float upward from the flame */
-      .lo-spark {
-        fill: #c4f042;
-        opacity: 0;
-        animation: lo-spark-fly var(--sp-dur,.6s) ease var(--sp-del,1.1s) forwards;
-      }
-      @keyframes lo-spark-fly {
-        0%   { opacity: 0.85; transform: translate(0,0) scale(1); }
-        100% { opacity: 0;    transform: translate(var(--sp-x,0px),var(--sp-y,-30px)) scale(0.3); }
-      }
-    </style>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
-    <style>
-      #modal-terminal { position:fixed; inset:0; z-index:600; background:rgba(0,0,0,0.92); display:none; flex-direction:column; }
-      #modal-terminal.open { display:flex; }
-      #term-topbar { display:flex; align-items:center; gap:10px; padding:7px 16px; background:var(--panel); border-bottom:1px solid var(--border); flex-shrink:0; }
-      #term-topbar .term-title { font-family:var(--font-mono); font-size:13px; color:var(--text); flex:1; }
-      #term-topbar .term-close { background:none; border:none; color:var(--text-faint); font-size:18px; cursor:pointer; padding:0 4px; line-height:1; }
-      #term-topbar .term-close:hover { color:var(--text); }
-      #term-container { flex:1; padding:8px; background:#0c0c0c; overflow:hidden; }
-      #term-container .xterm { height:100%; }
-      #term-container .xterm-viewport { overflow-y:auto !important; }
-
-      #modal-terminal-login { z-index:620; }
-    </style>
   </head>
   <body>
-
-    <!-- ══ Ember Forge Loading Overlay ══════════════════════════════════════ -->
-    <div id="loading-overlay" role="status" aria-label="Hearth wird geladen">
-      <div class="lo-scene">
-        <svg class="lo-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <filter id="lo-blur" x="-60%" y="-60%" width="220%" height="220%">
-              <feGaussianBlur stdDeviation="4"/>
-            </filter>
-            <!-- Fire gradient: bright at base, dimmer at top -->
-            <linearGradient id="lo-fire-grad" x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0%"   stop-color="#c4f042" stop-opacity="0.32"/>
-              <stop offset="60%"  stop-color="#c4f042" stop-opacity="0.14"/>
-              <stop offset="100%" stop-color="#c4f042" stop-opacity="0.04"/>
-            </linearGradient>
-          </defs>
-
-          <!-- Blurred glow (behind everything) -->
-          <path class="lo-glow" d="M50,19 L88,81 L12,81 Z"
-                fill="#c4f042" filter="url(#lo-blur)"/>
-
-          <!-- Fire fill with gradient -->
-          <path class="lo-fill" d="M50,19 L88,81 L12,81 Z"
-                fill="url(#lo-fire-grad)"/>
-
-          <!-- Left arm: (12,81) → (50,19) -->
-          <polyline class="lo-arm lo-arm-l" points="12,81 50,19"/>
-
-          <!-- Right arm: (88,81) → (50,19) -->
-          <polyline class="lo-arm lo-arm-r" points="88,81 50,19"/>
-
-          <!-- Base: (12,81) → (88,81) -->
-          <line class="lo-base" x1="12" y1="81" x2="88" y2="81"/>
-
-          <!-- Apex spark -->
-          <circle class="lo-apex" cx="50" cy="19" r="4"/>
-
-          <!-- Ember ignition ring -->
-          <circle class="lo-ember-ring" cx="50" cy="81" r="5"/>
-
-          <!-- Ember dot -->
-          <circle class="lo-ember" cx="50" cy="81" r="3"/>
-
-          <!-- Fire sparks (embers floating up) -->
-          <circle class="lo-spark" cx="36" cy="74" r="1.4"
-                  style="--sp-del:1.08s;--sp-dur:.65s;--sp-x:-7px;--sp-y:-32px"/>
-          <circle class="lo-spark" cx="50" cy="68" r="1.0"
-                  style="--sp-del:1.16s;--sp-dur:.55s;--sp-x:2px;--sp-y:-42px"/>
-          <circle class="lo-spark" cx="43" cy="72" r="1.2"
-                  style="--sp-del:1.12s;--sp-dur:.60s;--sp-x:5px;--sp-y:-36px"/>
-          <circle class="lo-spark" cx="60" cy="71" r="1.0"
-                  style="--sp-del:1.22s;--sp-dur:.62s;--sp-x:9px;--sp-y:-29px"/>
-          <circle class="lo-spark" cx="55" cy="62" r="1.5"
-                  style="--sp-del:1.28s;--sp-dur:.50s;--sp-x:-3px;--sp-y:-44px"/>
-          <circle class="lo-spark" cx="46" cy="58" r="1.0"
-                  style="--sp-del:1.35s;--sp-dur:.58s;--sp-x:6px;--sp-y:-38px"/>
-        </svg>
-        <p class="lo-label">Hearth</p>
-      </div>
-    </div>
-    <script>
-      (function() {
-        var lo = document.getElementById('loading-overlay');
-        if (!lo) return;
-        // Disable pointer-events before the fade starts so clicks pass through immediately
-        setTimeout(function() { lo.style.pointerEvents = 'none'; }, 2100);
-        // Hide when animation completes
-        setTimeout(function() { lo.style.display = 'none'; }, 2800);
-        // Belt-and-suspenders: animationend as secondary trigger
-        lo.addEventListener('animationend', function(e) {
-          if (e.animationName === 'lo-bg-fade') lo.style.display = 'none';
-        });
-      })();
-    </script>
 
     <!-- SVG icon sprite -->
     <div style="display:none" id="svg-sprite-placeholder"></div>
@@ -1688,47 +22,81 @@
         document.getElementById('svg-sprite-placeholder').outerHTML=t;
       });
     </script>
-    <header class="topbar">
-      <div class="wrap topbar-inner">
-        <button class="brand" id="open-settings" title="Hearth-Einstellungen">
-          <img src="/favicon.svg" alt="Hearth" class="flame" width="28" height="28">
-          <span>Hearth <small>Admin</small></span>
-        </button>
-        <button class="btn-community-nav" id="btn-community-nav" onclick="openCommunityHub()" data-i18n-title="community.hubTitle" title="Community Hub">
-          🌐 <span data-i18n="community.nav">Community</span>
-        </button>
-        <div class="spacer"></div>
-        <!-- Aufgaben (task center) -->
-        <button class="btn ghost sm tasks-btn" id="btn-tasks" type="button" onclick="openTasks()">
-          <svg class="tasks-spin" id="tasks-spin" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" hidden><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border)" stroke-width="2"/><path d="M8 2a6 6 0 016 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg>
-          <span id="tasks-label" data-i18n="tasks.title">Aufgaben</span>
+    <div class="app">
+
+    <!-- ── Seitenleiste (ab 1024 px) ───────────────────────────────── -->
+    <aside class="side" id="side">
+      <a class="brand" href="#overview" data-view="overview">
+        <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="var(--accent)"/><path d="M7 19V11.5L13 7l6 4.5V19h-4v-4.5h-4V19z" fill="var(--on-accent)"/></svg>
+        <span>Hearth</span>
+      </a>
+
+      <div class="host-card" title="Server">
+        <span class="host-name" id="side-hostname">–</span>
+        <span class="host-ip" id="side-hostip"></span>
+      </div>
+
+      <nav class="nav" id="nav" aria-label="Hauptnavigation">
+        <span class="nav-marker" aria-hidden="true"></span>
+        <div class="nav-group">
+          <a class="nav-item" href="#overview" data-view="overview"><svg class="icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg><span data-i18n="nav.overview">Übersicht</span></a>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label" data-i18n="nav.groupApps">Apps</div>
+          <a class="nav-item" href="#containers" data-view="containers"><svg class="icon" viewBox="0 0 16 16"><path d="M2 5l6-3 6 3v6l-6 3-6-3z"/><path d="M2 5l6 3 6-3M8 8v6"/></svg><span data-i18n="tab.containers">Container</span><span class="count" id="nav-count-containers"></span></a>
+          <a class="nav-item" href="#store" data-view="store"><svg class="icon" viewBox="0 0 16 16"><path d="M3 5h10l-1 8H4z"/><path d="M6 5V4a2 2 0 014 0v1"/></svg><span data-i18n="tab.store">App-Store</span></a>
+          <a class="nav-item" href="#images" data-view="images"><svg class="icon" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="4" rx="1"/><rect x="2" y="9" width="12" height="4" rx="1"/></svg><span data-i18n="tab.images">Images</span></a>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label" data-i18n="nav.groupNetwork">Netzwerk</div>
+          <a class="nav-item" href="#proxy" data-view="proxy"><svg class="icon" viewBox="0 0 16 16"><path d="M2 8h9M8 4l4 4-4 4"/><path d="M14 3v10"/></svg><span data-i18n="proxy.tab">Reverse Proxy</span></a>
+          <a class="nav-item" href="#firewall" data-view="firewall"><svg class="icon" viewBox="0 0 16 16"><path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg><span data-i18n="firewall.tab">Firewall</span></a>
+          <a class="nav-item" href="#vpn" data-view="vpn"><svg class="icon" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 016 0v2"/></svg><span>VPN</span></a>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label" data-i18n="nav.groupSystem">System</div>
+          <a class="nav-item" href="#files" data-view="files"><svg class="icon" viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 013.5 3H6l1.5 1.5h5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/></svg><span data-i18n="tab.files">Dateien</span></a>
+          <a class="nav-item" href="#setup-assistant" data-view="setup-assistant"><svg class="icon" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg><span data-i18n="setup.tab">Einrichtung</span></a>
+          <a class="nav-item" href="#settings" data-view="settings"><svg class="icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg><span data-i18n="nav.settings">Einstellungen</span></a>
+        </div>
+      </nav>
+
+      <div class="side-foot">
+        <button class="side-tasks tasks-btn" id="btn-tasks" type="button" onclick="openTasks()">
+          <svg class="tasks-spin" id="tasks-spin" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" hidden><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 016 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg class="icon" id="tasks-idle-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>
+          <span class="tasks-label" id="tasks-label" data-i18n="tasks.title">Aufgaben</span>
           <span class="tasks-fail-badge" id="tasks-fail-badge" hidden></span>
         </button>
-        <!-- Notification bell -->
         <div class="notif-wrap" id="notif-wrap">
-          <button class="btn ghost sm notif-btn" id="btn-bell" onclick="toggleNotifPanel()" title="Notifications" style="position:relative">
-            <svg class="icon icon-md"><use href="#icon-bell"/></svg>
+          <button class="side-link" type="button" id="btn-bell" onclick="toggleNotifPanel()">
+            <span data-i18n="nav.notifications">Benachrichtigungen</span>
             <span class="notif-badge" id="notif-badge" style="display:none">0</span>
           </button>
         </div>
-        <a class="btn ghost sm" href="/" target="_blank" data-i18n="nav.guestView">Gäste-Ansicht ↗</a>
-        <button class="btn sm" id="btn-settings" data-i18n="nav.settings">⚙ Einstellungen</button>
-        <button class="btn sm" id="logout" data-i18n="nav.logout">Abmelden</button>
-      </div>
-      <div class="tabs-wrap">
-        <div class="wrap tabs" style="max-width:1440px">
-          <div class="tab-indicator" id="tab-indicator"></div>
-          <div class="tab active" data-view="containers" data-i18n="tab.containers">Container</div>
-          <div class="tab" data-view="store" data-i18n="tab.store">Store</div>
-          <div class="tab" data-view="images" data-i18n="tab.images">Images</div>
-          <div class="tab" data-view="files" data-i18n="tab.files">Dateimanager</div>
-          <div class="tab" data-view="proxy" data-i18n="proxy.tab">Reverse Proxy</div>
-          <div class="tab" data-view="firewall" data-i18n="firewall.tab">Firewall</div>
-          <div class="tab" data-view="vpn">VPN</div>
-          <div class="tab" data-view="setup-assistant" data-i18n="setup.tab">Einrichtungshilfe</div>
+        <a class="side-link" href="/" target="_blank" rel="noopener"><span data-i18n="nav.guestView">Gäste-Ansicht öffnen</span><svg class="icon icon-sm" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3h6v6M11 3L4 10"/></svg></a>
+        <div class="side-account">
+          <span class="avatar" id="side-avatar" aria-hidden="true">?</span>
+          <span class="who" id="side-user">–</span>
+          <button data-orbit data-size="34"></button>
+          <button class="ib" id="logout" type="button" data-i18n-title="nav.logout" title="Abmelden" aria-label="Abmelden"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5A1.5 1.5 0 002 4.5v7A1.5 1.5 0 003.5 13H6"/><path d="M10 11l3-3-3-3M13 8H6"/></svg></button>
         </div>
       </div>
+    </aside>
+
+    <!-- ── Handy-Kopf (unter 1024 px) ──────────────────────────────── -->
+    <header class="mhead">
+      <a class="brand" href="#overview" data-view="overview">
+        <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="var(--accent)"/><path d="M7 19V11.5L13 7l6 4.5V19h-4v-4.5h-4V19z" fill="var(--on-accent)"/></svg>
+        <span>Hearth</span>
+      </a>
+      <button class="iconbtn" type="button" onclick="openQuickSearch()" data-i18n-title="search.open" title="Suchen" aria-label="Suchen"><svg class="icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></button>
+      <button class="iconbtn tasks-mini" type="button" onclick="openTasks()" data-i18n-title="tasks.title" title="Aufgaben" aria-label="Aufgaben"><svg class="icon" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6"/></svg><span class="tasks-fail-badge" id="tasks-fail-badge-m" hidden></span></button>
+      <button data-orbit data-size="34" style="margin:0 5px"></button>
     </header>
+
+    <main class="main" id="main">
+     <div class="main-inner">
 
     <div class="offline-banner" id="offline-banner" role="alert" hidden>
       <span class="offline-dot" aria-hidden="true"></span>
@@ -1737,26 +105,37 @@
       <button class="btn sm" id="offline-retry-btn" type="button" data-i18n="offline.retryNow">Jetzt versuchen</button>
     </div>
 
-    <!-- Tab accent glow — position:fixed, top set by JS to sit right at the tab border -->
-    <div style="position:fixed;top:var(--tab-glow-top,104px);left:0;right:0;height:0;overflow:visible;pointer-events:none;z-index:19" aria-hidden="true">
-      <div class="tab-glow-inner" id="tab-glow-inner"></div>
-    </div>
-
-    <div class="wrap" style="max-width:1440px">
-      <div class="admin-layout">
-
-        <!-- ── Hauptbereich ───────────────────────────────────── -->
-        <div class="admin-main">
+          <!-- Übersicht -->
+          <section class="view" id="view-overview">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="overview.title">Übersicht</h1>
+                <p class="page-sub" id="overview-sub"></p>
+              </div>
+              <div class="page-actions">
+                <button class="btn qs-open-btn" type="button" onclick="openQuickSearch()"><svg class="icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><span data-i18n="search.open">Suchen</span><kbd>/</kbd></button>
+                <button class="btn primary has-fab" type="button" onclick="document.getElementById('new-container').click()" data-i18n="containers.new">Neuer Container</button>
+              </div>
+            </div>
+            <div class="sysbar-slot" data-sysbar></div>
+            <div id="overview-body"></div>
+          </section>
 
           <!-- Container -->
           <section class="view active" id="view-containers">
-            <div class="toolbar">
-              <button class="btn sm update-available" id="topbar-updates" style="display:none" onclick="updateAllContainers()"></button>
-              <div class="spacer"></div>
-              <span style="font-size:12px;color:var(--text-faint)" title="Drag a Docker Hub URL here or press Ctrl+V" data-i18n="drop.hint">🐳 Drop or paste URL</span>
-              <button class="btn sm ghost" id="refresh-containers">⟳ <span data-i18n="nav.refresh">Aktualisieren</span></button>
-              <button class="btn primary sm" id="new-container" data-i18n="containers.new">+ Neuer Container</button>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="containers.title">Container</h1>
+                <p class="page-sub" id="containers-sub"></p>
+              </div>
+              <div class="page-actions">
+                <label class="searchbox"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><span class="sr-only" data-i18n="containers.search">Container suchen</span><input type="search" id="containers-search" data-i18n-ph="search.short" placeholder="Suchen …"><kbd>/</kbd></label>
+                <button class="btn ghost" id="refresh-containers" data-i18n-title="nav.refresh" title="Aktualisieren" aria-label="Aktualisieren"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3"/></svg></button>
+                <button class="btn" id="topbar-updates" style="display:none" onclick="updateAllContainers()"></button>
+                <button class="btn primary has-fab" id="new-container" data-i18n="containers.new">Neuer Container</button>
+              </div>
             </div>
+            <div data-sysbar></div>
             <!-- Stack-Gruppen (erscheinen wenn erkannte Stacks vorhanden) -->
             <div id="stack-groups"></div>
             <div class="list" id="containers"></div>
@@ -1764,9 +143,15 @@
 
           <!-- Store -->
           <section class="view" id="view-store">
-            <div class="toolbar">
-              <input class="input" id="store-search" style="flex:1;max-width:320px;padding:8px 12px;font-size:13px;margin-left:16px" data-i18n-ph="store.search" placeholder="Search apps…" oninput="filterStore(this.value)">
-              <div class="spacer"></div>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="store.title">App-Store</h1>
+                <p class="page-sub" id="store-sub"></p>
+              </div>
+              <div class="page-actions">
+                <label class="searchbox"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input type="search" id="store-search" data-i18n-ph="store.search" placeholder="Apps suchen …" oninput="filterStore(this.value)"></label>
+                <button class="btn" id="btn-community-nav" type="button" data-i18n="community.nav">Community</button>
+              </div>
             </div>
             <div id="store-categories"></div>
           </section>
@@ -1774,27 +159,36 @@
 
           <!-- Images -->
           <section class="view" id="view-images">
-            <div class="toolbar">
-              <h2 data-i18n="images.title">Images</h2>
-              <div class="spacer"></div>
-              <button class="btn ghost sm" id="prune-images" onclick="pruneImages()" data-i18n-title="images.pruneTitle" title="Ungenutzte Images löschen" style="font-size:11px" data-i18n="images.prune">🧹 Aufräumen</button>
-              <button class="btn primary sm" id="pull-image" data-i18n="images.pull">↓ Image ziehen</button>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="images.title">Images</h1>
+                <p class="page-sub" id="images-sub"></p>
+              </div>
+              <div class="page-actions">
+                <button class="btn" id="prune-images" onclick="pruneImages()" data-i18n-title="images.pruneTitle" title="Ungenutzte Images löschen" data-i18n="images.prune">Ungenutzte löschen</button>
+                <button class="btn primary has-fab" id="pull-image" data-i18n="images.pull">Image laden</button>
+              </div>
             </div>
             <div class="list" id="images"></div>
           </section>
 
           <!-- Dateimanager -->
           <section class="view" id="view-files">
-            <div class="toolbar">
-              <div class="fm-nav-btns">
-                <button class="btn ghost sm" id="fm-back" title="Zurück">&#8592;</button>
-                <button class="btn ghost sm" id="fm-forward" title="Vorwärts">&#8594;</button>
-                <button class="btn ghost sm" id="fm-up" title="Hoch">&#8593;</button>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="files.title">Dateien</h1>
+                <p class="page-sub" id="files-sub"></p>
               </div>
-              <div class="spacer"></div>
-              <button class="btn ghost sm" id="fm-paste-btn" style="display:none" data-i18n="files.paste">&#x1F4CB; Einfügen</button>
-              <button class="btn sm" id="mkdir" data-i18n="files.newFolder">+ Ordner</button>
-              <button class="btn primary sm" id="fm-upload-btn" data-i18n="files.upload">&#8679; Hochladen</button>
+              <div class="page-actions">
+                <div class="fm-nav-btns">
+                  <button class="iconbtn" id="fm-back" data-i18n-title="files.back" title="Zurück" aria-label="Zurück">&#8592;</button>
+                  <button class="iconbtn" id="fm-forward" data-i18n-title="files.forward" title="Vorwärts" aria-label="Vorwärts">&#8594;</button>
+                  <button class="iconbtn" id="fm-up" data-i18n-title="files.up" title="Eine Ebene hoch" aria-label="Eine Ebene hoch">&#8593;</button>
+                </div>
+                <button class="btn ghost" id="fm-paste-btn" style="display:none" data-i18n="files.paste">Einfügen</button>
+                <button class="btn" id="mkdir" data-i18n="files.newFolder">Neuer Ordner</button>
+                <button class="btn primary has-fab" id="fm-upload-btn" data-i18n="files.upload">Hochladen</button>
+              </div>
             </div>
             <div class="fm-layout">
               <aside class="fm-sidebar">
@@ -1816,17 +210,16 @@
           </section>
           <!-- Reverse Proxy -->
           <section class="view" id="view-proxy">
-            <div class="toolbar">
-              <div class="spacer"></div>
-              <div class="proxy-status" id="proxy-status-badge"></div>
-              <button class="btn sm ghost" id="proxy-settings-btn" title="Proxy-Einstellungen">⚙</button>
-              <button class="btn primary sm" id="add-proxy-btn" data-i18n="proxy.addRule">+ Add Rule</button>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="proxy.tab">Reverse Proxy</h1>
+                <p class="page-sub" id="proxy-sub"></p>
+              </div>
+              <div class="page-actions">
+                <button class="btn" id="proxy-settings-btn" data-i18n="proxy.settingsBtn">Proxy-Einstellungen</button>
+                <button class="btn primary has-fab" id="add-proxy-btn" data-i18n="proxy.addRule">Proxy-Host anlegen</button>
+              </div>
             </div>
-            <div class="proxy-info-bar" id="proxy-info-bar">
-              <span data-i18n="proxy.infoBar">Routes incoming requests by domain to containers · WebSocket supported</span>
-            </div>
-
-            <div class="proxy-stats-row" id="proxy-stats-row"></div>
 
             <div class="proxy-subnav" id="proxy-subnav">
               <button class="proxy-subnav-tab active" data-proxy-view="hosts" data-i18n="proxy.navHosts">Proxy Hosts</button>
@@ -1873,22 +266,25 @@
           <!-- Firewall -->
           <section class="view" id="view-firewall">
             <!-- Top bar -->
-            <div class="fw-topbar">
-              <span class="fw-status-badge" id="fw-status-badge"></span>
-              <span class="fw-stat-chip" id="fw-stat-managed" style="display:none"></span>
-              <span class="fw-stat-chip" id="fw-stat-external" style="display:none"></span>
-              <div class="spacer"></div>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="firewall.tab">Firewall</h1>
+                <p class="page-sub fw-topbar"><span class="fw-status-badge" id="fw-status-badge"></span>
+                <span class="fw-stat-chip" id="fw-stat-managed" style="display:none"></span>
+                <span class="fw-stat-chip" id="fw-stat-external" style="display:none"></span></p>
+              </div>
+              <div class="page-actions">
               <button class="btn sm ghost" id="fw-toggle-btn" onclick="fwToggleFirewall()" style="display:none"></button>
               <button class="btn sm ghost" id="fw-export-btn" onclick="fwExportRules()" style="display:none" data-i18n="firewall.export">Export</button>
               <button class="btn sm ghost" id="fw-import-btn" onclick="document.getElementById('fw-import-file').click()" style="display:none" data-i18n="firewall.import">Import</button>
               <input type="file" id="fw-import-file" accept="application/json" style="display:none" onchange="fwImportRules(this.files[0])">
-              <button class="btn primary sm" id="fw-add-rule-btn" style="display:none" data-i18n="firewall.addRule">+ Add Rule</button>
+              <button class="btn primary sm has-fab" id="fw-add-rule-btn" style="display:none" data-i18n="firewall.addRule">Regel anlegen</button>
+              </div>
             </div>
 
             <!-- Unavailable notice -->
             <div id="fw-unavail" style="display:none">
               <div class="empty">
-                <div class="big">🛡</div>
                 <span data-i18n="firewall.unavailable">Firewall container not running.</span>
                 <div class="muted" style="margin-top:8px;font-size:13px" data-i18n="firewall.unavailableHint">Start the hearth-firewall container or add it to your docker-compose.yml.</div>
               </div>
@@ -1999,15 +395,19 @@
 
           <!-- VPN (WireGuard) -->
           <section class="view" id="view-vpn">
-            <div class="toolbar">
-              <div class="spacer"></div>
-              <button class="btn sm ghost" id="vpn-settings-btn" data-i18n="nav.settings">⚙ Einstellungen</button>
-              <span class="vpn-status-badge" id="vpn-status-badge"></span>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="vpn.title">VPN</h1>
+                <p class="page-sub" id="vpn-sub"></p>
+              </div>
+              <div class="page-actions">
+                <span class="vpn-status-badge" id="vpn-status-badge"></span>
+                <button class="btn" id="vpn-settings-btn" data-i18n="vpn.settingsBtn">VPN-Einstellungen</button>
+              </div>
             </div>
 
             <div id="vpn-unavail" style="display:none">
               <div class="empty">
-                <div class="big">🔒</div>
                 <span data-i18n="vpn.unavailable">WireGuard container not running.</span>
                 <div class="muted" style="margin-top:8px;font-size:13px" data-i18n-html="vpn.unavailableHint">
                   Add the <code style="font-family:var(--font-mono);background:var(--panel-2);padding:1px 5px;border-radius:4px">hearth-vpn</code>
@@ -2048,7 +448,7 @@
               <div class="modal" style="max-width:400px">
                 <div class="modal-head">
                   <h3 id="vpn-qr-title">VPN Client</h3>
-                  <button class="iconbtn" data-close>✕</button>
+                  <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
                 </div>
                 <div class="modal-body" style="text-align:center">
                   <div class="field" style="text-align:left;margin-bottom:18px">
@@ -2069,9 +469,9 @@
                   </p>
                 </div>
                 <div class="modal-foot" style="justify-content:space-between">
-                  <a id="vpn-qr-download" href="#" download class="btn ghost sm" data-i18n="vpn.downloadConf">⬇ Download .conf</a>
+                  <a id="vpn-qr-download" href="#" download class="btn ghost sm" data-i18n="vpn.downloadConf">Download .conf</a>
                   <div style="display:flex;gap:8px">
-                    <button class="btn sm danger" id="vpn-delete-btn" data-i18n="vpn.delete">🗑 Löschen</button>
+                    <button class="btn sm danger" id="vpn-delete-btn" data-i18n="vpn.delete">Löschen</button>
                     <button class="btn ghost" data-close data-i18n="vpn.close">Close</button>
                   </div>
                 </div>
@@ -2083,7 +483,7 @@
               <div class="modal" style="max-width:420px">
                 <div class="modal-head">
                   <h3 data-i18n="vpn.settingsTitle">VPN-Einstellungen</h3>
-                  <button class="iconbtn" data-close>✕</button>
+                  <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
                 </div>
                 <div class="modal-body">
                   <div class="field">
@@ -2094,7 +494,7 @@
                   <div class="field">
                     <label data-i18n="firewall.port">Port</label>
                     <input class="input" id="vpn-settings-port" type="number" min="1" max="65535" placeholder="51820" />
-                    <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="vpn.portHint">⚠ Jede Änderung hier erfordert einen kurzen Neustart des VPN-Containers — bereits verbundene Clients werden kurz getrennt.</div>
+                    <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="vpn.portHint">Jede Änderung hier erfordert einen kurzen Neustart des VPN-Containers — bereits verbundene Clients werden kurz getrennt.</div>
                   </div>
                 </div>
                 <div class="modal-foot" style="justify-content:space-between">
@@ -2107,9 +507,14 @@
 
           <!-- Setup Assistant -->
           <section class="view" id="view-setup-assistant">
-            <div class="toolbar">
-              <div class="spacer"></div>
-              <button class="btn primary sm" id="setup-run-all-btn" data-i18n="setup.runAll">Alle prüfen</button>
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="setup.tab">Einrichtung</h1>
+                <p class="page-sub" id="setup-sub"></p>
+              </div>
+              <div class="page-actions">
+                <button class="btn primary" id="setup-run-all-btn" data-i18n="setup.runAll">Alles prüfen</button>
+              </div>
             </div>
             <div class="proxy-info-bar"><span data-i18n="setup.intro">Prüft Reverse Proxy, Firewall und VPN auf typische Stolpersteine — inklusive echter Erreichbarkeit von außen über check-host.net.</span></div>
 
@@ -2138,292 +543,18 @@
             </div>
           </section>
 
-        </div><!-- /.admin-main -->
-
-        <!-- ── Monitoring-Sidebar (immer sichtbar) ────────────── -->
-        <aside class="monitor-panel collapsed" id="monitor-panel">
-          <button class="mon-toggle-btn collapsed" id="mon-toggle" onclick="
-            const p=document.getElementById('monitor-panel');
-            const b=document.getElementById('mon-toggle');
-            p.classList.toggle('collapsed');
-            b.classList.toggle('collapsed');
-          ">System-Monitoring</button>
-
-          <!-- CPU + RAM -->
-          <div class="mon-row2">
-            <div class="mon-card">
-              <div class="mon-head">
-                <span class="mon-title" data-i18n="mon.cpu">CPU</span>
-                <span class="mon-value" id="mon-cpu-pct">–</span>
-              </div>
-              <div class="mon-bar"><div class="mon-bar-fill" id="mon-cpu-bar" style="width:0%"></div></div>
-              <div class="mon-sub" id="mon-cpu-cores">– cores</div>
-            </div>
-            <div class="mon-card">
-              <div class="mon-head">
-                <span class="mon-title" data-i18n="mon.ram">RAM</span>
-                <span class="mon-value" id="mon-ram-pct">–</span>
-              </div>
-              <div class="mon-bar"><div class="mon-bar-fill" id="mon-ram-bar" style="width:0%"></div></div>
-              <div class="mon-sub" id="mon-ram-detail">– / –</div>
-            </div>
-          </div>
-
-          <div class="mon-section-divider"></div>
-          <!-- Network -->
-          <div class="mon-card">
-            <div class="mon-head">
-              <span class="mon-title" data-i18n="mon.network">Network</span>
-              <div class="mon-net-badges">
-                <span class="mon-net-rx" id="mon-rx">↓ 0.00</span>
-                <span class="mon-net-tx" id="mon-tx">↑ 0.00</span>
-                <span class="mon-net-unit">Mbit/s</span>
+          <!-- Einstellungen: Menü links, ein Abschnitt rechts -->
+          <section class="view" id="view-settings">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="settings.title">Einstellungen</h1>
+                <p class="page-sub" id="settings-sub"></p>
               </div>
             </div>
-            <svg class="mon-chart-svg" id="mon-net-svg" viewBox="0 0 248 52" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="rxGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#c4f042" stop-opacity="0.25"/>
-                  <stop offset="100%" stop-color="#c4f042" stop-opacity="0"/>
-                </linearGradient>
-                <linearGradient id="txGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#f5c451" stop-opacity="0.25"/>
-                  <stop offset="100%" stop-color="#f5c451" stop-opacity="0"/>
-                </linearGradient>
-              </defs>
-              <polygon id="mon-rx-area" fill="url(#rxGrad)"/>
-              <polygon id="mon-tx-area" fill="url(#txGrad)"/>
-              <polyline id="mon-rx-line" fill="none" stroke="#c4f042" stroke-width="1.5" stroke-linejoin="round"/>
-              <polyline id="mon-tx-line" fill="none" stroke="#f5c451" stroke-width="1.5" stroke-linejoin="round"/>
-            </svg>
-            <div class="mon-chart-legend">
-              <span style="color:var(--accent)">▬</span> <span data-i18n="mon.download">Download</span> &nbsp;
-              <span style="color:var(--warn)">▬</span> <span data-i18n="mon.upload">Upload</span>
-            </div>
-          </div>
+            <div class="settings-page">
+              <nav class="settings-menu nav" id="s-overview" aria-label="Einstellungen">
+                <span class="nav-marker" aria-hidden="true"></span>
 
-          <div class="mon-section-divider"></div>
-          <!-- Storage -->
-          <div class="mon-card">
-            <div class="mon-head">
-              <span class="mon-title" data-i18n="mon.storage">Storage</span>
-              <div class="mon-tabs">
-                <button class="mon-tab active" data-disktab="total" data-i18n="mon.diskTotal">Total</button>
-                <button class="mon-tab" data-disktab="each" data-i18n="mon.diskEach">Each</button>
-              </div>
-            </div>
-            <div id="mon-disk-total"><div class="mon-sub">Loading…</div></div>
-            <div id="mon-disk-each" style="display:none"></div>
-          </div>
-
-          <div class="mon-section-divider"></div>
-          <!-- Temperatures -->
-          <div class="mon-card" id="mon-temps-card">
-            <div class="mon-head">
-              <span class="mon-title" data-i18n="mon.temperature">Temperature</span>
-            </div>
-            <div id="mon-temps-body">
-              <div class="mon-sub">Reading sensors…</div>
-            </div>
-          </div>
-
-          <!-- System -->
-          <div class="mon-card">
-          <div class="mon-section-divider"></div>
-            <div class="mon-title" style="margin-bottom:10px" data-i18n="mon.system">System</div>
-            <div class="mon-info-grid">
-              <span class="mon-info-key" data-i18n="mon.host">Host</span>
-              <span class="mon-info-val" id="mon-hostname">–</span>
-              <span class="mon-info-key" data-i18n="mon.uptime">Uptime</span>
-              <span class="mon-info-val" id="mon-uptime">–</span>
-              <span class="mon-info-key" data-i18n="mon.loadAvg">Load avg</span>
-              <span class="mon-info-val" id="mon-load">–</span>
-              <span class="mon-info-key" data-i18n="mon.containers">Containers</span>
-              <span class="mon-info-val" id="mon-ctr-stat">–</span>
-              <span class="mon-info-key" data-i18n="mon.docker">Docker</span>
-              <span class="mon-info-val" id="mon-docker-ver">–</span>
-            </div>
-          </div>
-
-        </aside><!-- /.monitor-panel -->
-
-      </div><!-- /.admin-layout -->
-    </div>
-
-    <!-- Modals -->
-    <div class="modal-backdrop" id="modal-create">
-      <div class="modal" style="max-width:660px">
-
-        <!-- Header mit Methoden-Tabs -->
-        <div class="modal-head cm-head">
-          <div class="cm-tabs">
-            <button class="cm-tab active" data-ctab="form" data-i18n="create.methodForm">🖊 Form</button>
-            <button class="cm-tab" data-ctab="run" data-i18n="create.methodRun">▶ docker run</button>
-            <button class="cm-tab" data-ctab="compose" data-i18n="create.methodCompose">🗋 Compose</button>
-          </div>
-          <button class="iconbtn" data-close>✕</button>
-        </div>
-
-        <!-- Panel: docker run -->
-        <div class="modal-body" id="ctab-run" style="display:none">
-          <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px">
-            Paste a <code style="font-family:var(--font-mono)">docker run</code> command — it will be parsed and the form pre-filled.
-          </p>
-          <div class="field">
-            <textarea class="input" id="docker-run-input" rows="7"
-              placeholder="docker run -d \&#10;  --name jellyfin \&#10;  -p 8096:8096 \&#10;  -v /data/jellyfin:/config \&#10;  -e TZ=Europe/Berlin \&#10;  --restart unless-stopped \&#10;  jellyfin/jellyfin:latest"
-              style="font-family:var(--font-mono);font-size:12.5px;resize:vertical"></textarea>
-          </div>
-          <button class="btn primary" id="parse-run-btn" data-i18n="create.parseRun">Parse & open form →</button>
-        </div>
-
-        <!-- Panel: docker-compose -->
-        <div class="modal-body" id="ctab-compose" style="display:none">
-          <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px">
-            Paste a <code style="font-family:var(--font-mono)">docker-compose.yml</code> service block — the first service will be imported.
-          </p>
-          <div class="field">
-            <textarea class="input" id="compose-input" rows="12"
-              placeholder="services:&#10;  jellyfin:&#10;    image: jellyfin/jellyfin:latest&#10;    ports:&#10;      - '8096:8096'&#10;    volumes:&#10;      - /data/jellyfin:/config&#10;    environment:&#10;      - TZ=Europe/Berlin&#10;    restart: unless-stopped"
-              style="font-family:var(--font-mono);font-size:12.5px;resize:vertical"></textarea>
-          </div>
-          <button class="btn primary" id="parse-compose-btn" data-i18n="create.parseCompose">Parse & open form →</button>
-        </div>
-
-        <!-- Panel: Form -->
-        <div class="modal-body" id="ctab-form">
-
-          <!-- Image + Icon-Vorschau -->
-          <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:flex-end">
-            <div class="field" style="margin:0">
-              <label data-i18n="modal.image">Image *</label>
-              <input class="input" id="c-image" placeholder="nginx:latest" autocomplete="off" />
-            </div>
-            <div class="c-icon-preview" id="c-icon-preview" title="Auto-fetched from Docker Hub">🐳</div>
-          </div>
-          <p class="hint" style="margin-top:6px" data-i18n="create.pullHint">Pull from Docker Hub automatically if not available locally.</p>
-
-          <div class="field">
-            <label data-i18n="modal.name">Name</label>
-            <input class="input" id="c-name" placeholder="meine-app" />
-          </div>
-
-          <!-- App-Einstellungen (Hearth-Labels) -->
-          <details class="c-app-details">
-            <summary><span data-i18n="create.appSettings">App Settings</span> <span style="color:var(--text-faint);font-size:12px">(name, icon, URL for guest view)</span></summary>
-            <div style="padding-top:12px">
-              <div class="field">
-                <label>Display Name</label>
-                <input class="input" id="c-display-name" placeholder="My App" />
-              </div>
-              <div style="display:grid;grid-template-columns:1fr 42px;gap:8px;align-items:flex-end">
-                <div class="field" style="margin:0">
-                  <label>Icon <span style="color:var(--text-faint);font-size:11px">(auto-fetched · emoji or URL)</span></label>
-                  <input class="input" id="c-icon-field" placeholder="auto / 🚀 / https://…" />
-                </div>
-                <div class="c-icon-preview" id="c-icon-preview-sm" title="Preview">🐳</div>
-              </div>
-              <div class="field" style="margin-top:10px;margin-bottom:0">
-                <label>Web URL <span style="color:var(--text-faint);font-size:11px">(overrides auto-detection)</span></label>
-                <input class="input" id="c-web-url" placeholder="http://server:port" />
-              </div>
-            </div>
-          </details>
-
-          <div class="field">
-            <label data-i18n="modal.ports">Port-Mappings (Host → Container)</label>
-            <div class="port-builder" id="c-ports"></div>
-            <span class="addrow" id="add-port" data-i18n="modal.addPort">+ Port hinzufügen</span>
-          </div>
-
-          <div class="field">
-            <label data-i18n="modal.volumes">Volumes (Host-Pfad → Container-Pfad)</label>
-            <div class="vol-builder" id="c-vols"></div>
-            <span class="addrow" id="add-vol" data-i18n="modal.addVolume">+ Volume hinzufügen</span>
-          </div>
-
-          <div class="field">
-            <label data-i18n="modal.env">Umgebungsvariablen</label>
-            <div class="env-builder" id="c-envs"></div>
-            <span class="addrow" id="add-env" data-i18n="modal.addEnv">+ Variable hinzufügen</span>
-          </div>
-
-          <div class="field">
-            <label data-i18n="modal.restartPolicy">Neustart-Richtlinie</label>
-            <select class="input" id="c-restart">
-              <option value="unless-stopped">unless-stopped (empfohlen)</option>
-              <option value="always">always</option>
-              <option value="on-failure">on-failure</option>
-              <option value="no">no</option>
-            </select>
-          </div>
-
-          <div class="field" style="flex-direction:row;align-items:center;gap:10px">
-            <input type="checkbox" id="c-pull" checked style="width:auto" />
-            <label for="c-pull" style="margin:0" data-i18n="modal.pullFirst">Image vorher ziehen (docker pull)</label>
-          </div>
-
-          <div class="field" style="margin-bottom:0">
-            <label data-i18n="modal.labels">Custom Labels</label>
-            <div class="env-builder" id="c-labels"></div>
-            <span class="addrow" id="add-label" data-i18n="modal.addLabel">+ Label hinzufügen</span>
-          </div>
-        </div>
-
-        <div class="modal-foot" id="create-modal-foot">
-          <button class="btn ghost" data-close data-i18n="modal.cancel">Abbrechen</button>
-          <button class="btn primary" id="c-submit" data-i18n="modal.createStart">Erstellen & starten</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="modal-backdrop" id="modal-logs">
-      <div class="modal" style="max-width: 760px">
-        <div class="modal-head">
-          <h3 id="logs-title">Logs</h3>
-          <div style="display:flex;gap:8px;align-items:center">
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;color:var(--text-sub)">
-              <input type="checkbox" id="logs-live" style="accent-color:var(--accent)"> Live
-            </label>
-            <button class="iconbtn" data-close>✕</button>
-          </div>
-        </div>
-        <div class="modal-body"><pre class="logs" id="logs-body">…</pre></div>
-      </div>
-    </div>
-
-    <!-- Text-Editor-Modal -->
-    <div class="modal-backdrop" id="modal-editor">
-      <div class="modal" style="max-width:800px">
-        <div class="modal-head">
-          <h3 id="editor-title">Datei bearbeiten</h3>
-          <button class="iconbtn" data-close>✕</button>
-        </div>
-        <div class="modal-body" style="padding:0">
-          <textarea id="editor-body" spellcheck="false" style="width:100%;min-height:400px;padding:16px;border:none;background:var(--bg2);color:var(--text);font-family:monospace;font-size:13px;line-height:1.5;resize:vertical;box-sizing:border-box;outline:none"></textarea>
-        </div>
-        <div class="modal-foot">
-          <button class="btn ghost" data-close data-i18n="modal.cancel">Abbrechen</button>
-          <button class="btn primary" id="editor-save-btn" data-i18n="settings.save">Speichern</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Einstellungs-Modal -->
-    <div class="modal-backdrop" id="modal-settings">
-      <div class="modal settings-modal">
-        <div class="modal-head">
-          <h3 style="display:flex;align-items:center;gap:10px">
-            <img src="/favicon.svg" width="24" height="24" alt="Hearth">
-            Hearth · <span data-i18n="settings.title" style="font-weight:700">Einstellungen</span>
-          </h3>
-          <button class="iconbtn" data-close>✕</button>
-        </div>
-
-        <div class="modal-body settings-body">
-
-          <!-- ── Level 1: Übersicht ──────────────────────────────────── -->
-          <div id="s-overview">
 
             <div class="s-nav-item" onclick="openSettingsCat('general')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-server"/></svg></span>
@@ -2497,12 +628,11 @@
               <span class="s-chevron">›</span>
             </div>
 
-          </div><!-- /#s-overview -->
-
-
-          <!-- ── Level 2: Allgemein ─────────────────────────────────── -->
-          <div class="s-detail" id="s-cat-general" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+          
+              </nav>
+              <div class="settings-content settings-body" id="settings-content">
+<div class="s-detail" id="s-cat-general" style="display:none">
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.general">Allgemein</div>
             <div class="s-group">
               <div class="s-row">
@@ -2541,7 +671,7 @@
 
           <!-- ── Level 2: Ports ────────────────────────────────────── -->
           <div class="s-detail" id="s-cat-ports" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.ports">Ports</div>
             <div class="s-group">
               <div class="s-row">
@@ -2566,14 +696,14 @@
               </div>
             </div>
             <div style="padding:8px 22px 14px;font-size:12px;color:var(--text-faint)" data-i18n="settings.portsNote">
-              ⚠ ENV-Variablen PORT/GUEST_PORT haben Vorrang gegenüber diesen Einstellungen.
+              ENV-Variablen PORT/GUEST_PORT haben Vorrang gegenüber diesen Einstellungen.
             </div>
           </div><!-- /#s-cat-ports -->
 
 
           <!-- ── Level 2: Gäste-Ansicht ─────────────────────────────── -->
           <div class="s-detail" id="s-cat-guest" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.guestView">Gäste-Ansicht</div>
             <div class="s-group">
               <div class="s-row">
@@ -2595,7 +725,7 @@
 
           <!-- ── Level 2: Verhalten ─────────────────────────────────── -->
           <div class="s-detail" id="s-cat-behavior" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.behavior">Verhalten</div>
             <div class="s-group">
               <div class="s-row">
@@ -2639,7 +769,7 @@
 
           <!-- ── Level 2: Updates ──────────────────────────────────── -->
           <div class="s-detail" id="s-cat-updates" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.checkUpdates">Updates</div>
             <div class="s-group">
               <div class="s-row">
@@ -2758,7 +888,7 @@
 
           <!-- ── Level 2: Container-Updates ───────────────────────── -->
           <div class="s-detail" id="s-cat-containerUpdates" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.containerUpdates">Container-Updates</div>
             <div class="s-group">
               <p class="s-sub" style="padding:10px 16px 4px;margin:0;font-size:13px" data-i18n="settings.containerUpdatesSub">Wähle Container aus und lege eine tägliche Update-Zeit fest.</p>
@@ -2772,45 +902,43 @@
 
           <!-- ── Level 2: Erscheinungsbild ──────────────────────────── -->
           <div class="s-detail" id="s-cat-appearance" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.appearance">Erscheinungsbild</div>
             <div class="s-group">
               <div class="s-row">
                 <div class="s-row-l">
-                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-layers"/></svg></span>
                   <div>
-                    <div class="s-label" data-i18n="settings.activeTheme">Aktives Theme</div>
-                    <div class="s-sub" id="theme-active-name">Standard (kein Custom Theme)</div>
+                    <div class="s-label" data-i18n="mode.title">Hell oder dunkel</div>
+                    <div class="s-sub" data-i18n="mode.sub">Gilt für dein Konto, auf jedem Gerät.</div>
                   </div>
                 </div>
-                <button class="btn sm ghost" id="theme-reset-btn" style="display:none">Zurücksetzen</button>
-              </div>
-              <div style="padding:0 22px 6px">
-                <div style="font-size:12px;font-weight:600;margin-bottom:8px;color:var(--text-dim)">Community Themes</div>
-                <div id="theme-community-list" style="display:flex;flex-wrap:wrap;gap:8px">
-                  <span style="font-size:12px;color:var(--text-faint)">Lädt…</span>
+                <div class="seg" id="s-mode" role="group" aria-label="Modus">
+                  <button type="button" data-mode="light" data-i18n="mode.light">Hell</button>
+                  <button type="button" data-mode="dark" data-i18n="mode.dark">Dunkel</button>
+                  <button type="button" data-mode="system" data-i18n="mode.system">Wie das System</button>
                 </div>
               </div>
-              <div style="padding:6px 22px 16px">
-                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-                  <div style="font-size:12px;font-weight:600;color:var(--text-dim)">Eigenes CSS</div>
-                  <button class="btn sm ghost" style="font-size:11px;padding:2px 8px" id="theme-css-toggle">Anzeigen ▾</button>
-                </div>
-                <div id="theme-css-area" style="display:none;flex-direction:column;gap:8px">
-                  <textarea class="input" id="theme-css-input" rows="8" placeholder=":root { --accent: #ff6b35; }" style="font-family:monospace;font-size:12px;resize:vertical"></textarea>
-                  <div style="display:flex;gap:8px">
-                    <input class="input" id="theme-url-input" placeholder="CSS-URL (optional)" style="flex:1;font-size:12px">
-                    <button class="btn sm primary" id="theme-apply-btn">Anwenden</button>
-                  </div>
-                </div>
+            </div>
+            <div class="note warn" id="theme-legacy-note" hidden><span class="note-text" id="theme-legacy-text"></span></div>
+            <div class="s-group-title" data-i18n="theme.title">Theme</div>
+            <div class="theme-list" id="theme-list"><div class="hearth-loading"></div></div>
+            <div class="s-group-title" data-i18n="theme.ownTitle">Eigenes Theme</div>
+            <div class="s-group theme-own">
+              <p class="caption" style="padding-top:12px" data-i18n-html="theme.ownHint">Ein Theme braucht einen hellen und einen dunklen Modus: je einen Block <code>:root[data-mode="light"]</code> und <code>:root[data-mode="dark"]</code>. Text muss in beiden Modi 4,5:1 Kontrast haben.</p>
+              <textarea class="input mono" id="theme-css-input" rows="7" spellcheck="false" placeholder=':root[data-mode="dark"] { --bg: #0f1012; … }
+:root[data-mode="light"] { --bg: #f6f5f3; … }' style="margin:10px 0"></textarea>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;padding-bottom:14px">
+                <input class="input mono" id="theme-url-input" type="url" data-i18n-ph="theme.urlPh" placeholder="https://… (CSS oder JSON, optional)" style="flex:1;min-width:200px">
+                <button class="btn primary" id="theme-apply-btn" type="button" data-i18n="theme.applyOwn">Theme prüfen und anwenden</button>
               </div>
+              <div class="note danger" id="theme-errors" hidden><span class="note-text" id="theme-errors-text"></span></div>
             </div>
           </div><!-- /#s-cat-appearance -->
 
 
           <!-- ── Level 2: Sicherheit ────────────────────────────────── -->
           <div class="s-detail" id="s-cat-security" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.security">Sicherheit</div>
             <div class="s-group">
               <div class="s-row">
@@ -2849,10 +977,10 @@
 
           <!-- ── Level 2: Neuigkeiten ───────────────────────────────── -->
           <div class="s-detail" id="s-cat-news" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" style="display:flex;align-items:center;gap:10px">
               <span data-i18n="settings.news">Neuigkeiten</span>
-              <button class="btn sm ghost" style="font-size:11px;padding:2px 8px;margin-left:auto" id="changelog-refresh-btn">⟳</button>
+              <button class="btn sm ghost" style="font-size:11px;padding:2px 8px;margin-left:auto" id="changelog-refresh-btn" aria-label="Neu laden" title="Neu laden"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg></button>
             </div>
             <div id="changelog-list" style="padding:0 22px 16px;display:flex;flex-direction:column;gap:0">
               <span style="font-size:12px;color:var(--text-faint);padding:8px 0">Lädt…</span>
@@ -2862,7 +990,7 @@
 
           <!-- ── Level 2: System ────────────────────────────────────── -->
           <div class="s-detail" id="s-cat-system" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.system">System</div>
             <div class="s-group">
               <div class="s-row">
@@ -2957,7 +1085,7 @@
 
           <!-- ── Notifications ──────────────────────────────────── -->
           <div class="s-detail" id="s-cat-notifications" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()">‹ <span data-i18n="settings.back">Zurück</span></button>
+            <button class="s-back-btn" onclick="closeSettingsCat()"><span data-i18n="settings.back">Zurück</span></button>
             <div class="s-cat-title" data-i18n="settings.notifications">Benachrichtigungen</div>
 
             <div class="s-group">
@@ -2991,7 +1119,7 @@
               <div class="s-cat-title" style="padding-top:4px" data-i18n="settings.notif.futureSection">Externe Benachrichtigungen</div>
               <div class="s-row" style="opacity:0.5;pointer-events:none">
                 <div class="s-row-l">
-                  <span class="s-icon">📱</span>
+                  <span class="s-icon"><svg class="icon icon-md" aria-hidden="true"><use href="#icon-bell"/></svg></span>
                   <div>
                     <div class="s-label" data-i18n="settings.notif.pushLabel">Push / Webhook</div>
                     <div class="s-sub" data-i18n="settings.notif.pushSub">Telegram · Webhook · NTFY (demnächst)</div>
@@ -3004,7 +1132,7 @@
 
           <!-- ── Level 2: Speicher (RAID) ─────────────────────────────── -->
           <div class="s-detail" id="s-cat-storage" style="display:none">
-            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">‹ Zurück</button>
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.storage">Speicher</div>
 
             <!-- mdadm nicht verfügbar -->
@@ -3057,7 +1185,7 @@
                       <div id="raid-disk-list" style="font-size:11px;color:var(--text-faint)" data-i18n="raid.loadingDisks">Lade Festplatten…</div>
                     </div>
                     <div style="background:rgba(255,80,80,.08);border:1px solid rgba(255,80,80,.2);border-radius:6px;padding:8px 10px;font-size:11px;color:rgba(255,130,130,.9);margin-bottom:12px">
-                      <span data-i18n-html="raid.deleteWarning">⚠ Alle Daten auf den gewählten Geräten werden <strong>unwiderruflich gelöscht!</strong></span>
+                      <span data-i18n-html="raid.deleteWarning">Alle Daten auf den gewählten Geräten werden <strong>unwiderruflich gelöscht!</strong></span>
                     </div>
                     <div style="display:flex;gap:8px">
                       <button class="btn primary" style="flex:1;font-size:12px" onclick="raidCreate()" data-i18n="raid.createArray">Array erstellen</button>
@@ -3073,21 +1201,217 @@
             </div><!-- /#raid-main -->
           </div><!-- /#s-cat-storage -->
 
+        
+                <div class="settings-save" id="settings-save">
+                  <button class="btn primary" id="s-save" data-i18n="settings.save">Einstellungen speichern</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+     </div><!-- /.main-inner -->
+    </main>
+
+    <!-- ── Handy: vier Tabs unten und "+" ──────────────────────────── -->
+    <nav class="mtabs" id="mtabs" aria-label="Navigation">
+      <button type="button" data-mtab="overview"><svg class="icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg><span data-i18n="nav.overview">Übersicht</span></button>
+      <button type="button" data-mtab="containers"><svg class="icon" viewBox="0 0 16 16"><path d="M2 5l6-3 6 3v6l-6 3-6-3z"/><path d="M2 5l6 3 6-3M8 8v6"/></svg><span data-i18n="tab.containers">Container</span></button>
+      <button type="button" data-mtab="network"><svg class="icon" viewBox="0 0 16 16"><path d="M2 8h9M8 4l4 4-4 4"/><path d="M14 3v10"/></svg><span data-i18n="nav.groupNetwork">Netzwerk</span></button>
+      <button type="button" data-mtab="more"><svg class="icon" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg><span data-i18n="nav.more">Mehr</span></button>
+    </nav>
+    <button class="fab" id="fab" type="button" hidden aria-label="Neu"><svg class="icon" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+
+    <!-- Handy: "Mehr" -->
+    <div class="modal-backdrop" id="modal-more">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="more-title">
+        <div class="modal-head"><h3 id="more-title" data-i18n="nav.more">Mehr</h3><button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
+        <div class="modal-body more-list" id="more-list"></div>
+      </div>
+    </div>
+
+    <!-- Schnellsuche (Strg K oder /) -->
+    <div class="qs-backdrop" id="qs" role="dialog" aria-modal="true" aria-label="Suche">
+      <div class="qs">
+        <div class="qs-input">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+          <input id="qs-input" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search.placeholder" placeholder="Container, Hosts, Seiten suchen …" aria-controls="qs-list">
+          <kbd>Esc</kbd>
+        </div>
+        <div class="qs-list" id="qs-list" role="listbox"></div>
+        <div class="qs-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> <span data-i18n="search.move">auswählen</span></span><span><kbd>Enter</kbd> <span data-i18n="search.go">öffnen</span></span></div>
+      </div>
+    </div>
+
+    </div><!-- /.app -->
+
+    <!-- Modals -->
+    <div class="modal-backdrop" id="modal-create">
+      <div class="modal" style="max-width:660px">
+
+        <!-- Header mit Methoden-Tabs -->
+        <div class="modal-head">
+          <h3 data-i18n="create.title">Neuer Container</h3>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+        </div>
+        <div class="modal-tabs cm-tabs" role="tablist">
+            <button class="cm-tab active" data-ctab="form" data-i18n="create.methodForm">Form</button>
+            <button class="cm-tab" data-ctab="run" data-i18n="create.methodRun">docker run</button>
+            <button class="cm-tab" data-ctab="compose" data-i18n="create.methodCompose">Compose</button>
         </div>
 
-        <div class="modal-foot" style="justify-content:flex-end;gap:8px">
-          <button class="btn ghost" data-close data-i18n="modal.cancel">Cancel</button>
-          <button class="btn primary" id="s-save" data-i18n="settings.save">Save</button>
+        <!-- Panel: docker run -->
+        <div class="modal-body" id="ctab-run" style="display:none">
+          <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px">
+            Paste a <code style="font-family:var(--font-mono)">docker run</code> command — it will be parsed and the form pre-filled.
+          </p>
+          <div class="field">
+            <textarea class="input" id="docker-run-input" rows="7"
+              placeholder="docker run -d \&#10;  --name jellyfin \&#10;  -p 8096:8096 \&#10;  -v /data/jellyfin:/config \&#10;  -e TZ=Europe/Berlin \&#10;  --restart unless-stopped \&#10;  jellyfin/jellyfin:latest"
+              style="font-family:var(--font-mono);font-size:12.5px;resize:vertical"></textarea>
+          </div>
+          <button class="btn primary" id="parse-run-btn" data-i18n="create.parseRun">Parse & open form</button>
+        </div>
+
+        <!-- Panel: docker-compose -->
+        <div class="modal-body" id="ctab-compose" style="display:none">
+          <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px">
+            Paste a <code style="font-family:var(--font-mono)">docker-compose.yml</code> service block — the first service will be imported.
+          </p>
+          <div class="field">
+            <textarea class="input" id="compose-input" rows="12"
+              placeholder="services:&#10;  jellyfin:&#10;    image: jellyfin/jellyfin:latest&#10;    ports:&#10;      - '8096:8096'&#10;    volumes:&#10;      - /data/jellyfin:/config&#10;    environment:&#10;      - TZ=Europe/Berlin&#10;    restart: unless-stopped"
+              style="font-family:var(--font-mono);font-size:12.5px;resize:vertical"></textarea>
+          </div>
+          <button class="btn primary" id="parse-compose-btn" data-i18n="create.parseCompose">Parse & open form</button>
+        </div>
+
+        <!-- Panel: Form -->
+        <div class="modal-body" id="ctab-form">
+
+          <!-- Image + Icon-Vorschau -->
+          <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:flex-end">
+            <div class="field" style="margin:0">
+              <label data-i18n="modal.image">Image *</label>
+              <input class="input" id="c-image" placeholder="nginx:latest" autocomplete="off" />
+            </div>
+            <div class="c-icon-preview" id="c-icon-preview" title="Auto-fetched from Docker Hub"><svg class="icon icon-lg" aria-hidden="true"><use href="#icon-whale"/></svg></div>
+          </div>
+          <p class="hint" style="margin-top:6px" data-i18n="create.pullHint">Pull from Docker Hub automatically if not available locally.</p>
+
+          <div class="field">
+            <label data-i18n="modal.name">Name</label>
+            <input class="input" id="c-name" placeholder="meine-app" />
+          </div>
+
+          <!-- App-Einstellungen (Hearth-Labels) -->
+          <details class="c-app-details">
+            <summary><span data-i18n="create.appSettings">App Settings</span> <span style="color:var(--text-faint);font-size:12px">(name, icon, URL for guest view)</span></summary>
+            <div style="padding-top:12px">
+              <div class="field">
+                <label>Display Name</label>
+                <input class="input" id="c-display-name" placeholder="My App" />
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 42px;gap:8px;align-items:flex-end">
+                <div class="field" style="margin:0">
+                  <label>Icon <span style="color:var(--text-faint);font-size:11px">(auto-fetched · emoji or URL)</span></label>
+                  <input class="input" id="c-icon-field" placeholder="auto / https://…" />
+                </div>
+                <div class="c-icon-preview" id="c-icon-preview-sm" title="Preview"><svg class="icon icon-lg" aria-hidden="true"><use href="#icon-whale"/></svg></div>
+              </div>
+              <div class="field" style="margin-top:10px;margin-bottom:0">
+                <label>Web URL <span style="color:var(--text-faint);font-size:11px">(overrides auto-detection)</span></label>
+                <input class="input" id="c-web-url" placeholder="http://server:port" />
+              </div>
+            </div>
+          </details>
+
+          <div class="field">
+            <label data-i18n="modal.ports">Port-Mappings (Host → Container)</label>
+            <div class="port-builder" id="c-ports"></div>
+            <span class="addrow" id="add-port" data-i18n="modal.addPort">+ Port hinzufügen</span>
+          </div>
+
+          <div class="field">
+            <label data-i18n="modal.volumes">Volumes (Host-Pfad → Container-Pfad)</label>
+            <div class="vol-builder" id="c-vols"></div>
+            <span class="addrow" id="add-vol" data-i18n="modal.addVolume">+ Volume hinzufügen</span>
+          </div>
+
+          <div class="field">
+            <label data-i18n="modal.env">Umgebungsvariablen</label>
+            <div class="env-builder" id="c-envs"></div>
+            <span class="addrow" id="add-env" data-i18n="modal.addEnv">+ Variable hinzufügen</span>
+          </div>
+
+          <div class="field">
+            <label data-i18n="modal.restartPolicy">Neustart-Richtlinie</label>
+            <select class="input" id="c-restart">
+              <option value="unless-stopped">unless-stopped (empfohlen)</option>
+              <option value="always">always</option>
+              <option value="on-failure">on-failure</option>
+              <option value="no">no</option>
+            </select>
+          </div>
+
+          <div class="field" style="flex-direction:row;align-items:center;gap:10px">
+            <input type="checkbox" id="c-pull" checked style="width:auto" />
+            <label for="c-pull" style="margin:0" data-i18n="modal.pullFirst">Image vorher ziehen (docker pull)</label>
+          </div>
+
+          <div class="field" style="margin-bottom:0">
+            <label data-i18n="modal.labels">Custom Labels</label>
+            <div class="env-builder" id="c-labels"></div>
+            <span class="addrow" id="add-label" data-i18n="modal.addLabel">+ Label hinzufügen</span>
+          </div>
+        </div>
+
+        <div class="modal-foot" id="create-modal-foot">
+          <button class="btn ghost" data-close data-i18n="modal.cancel">Abbrechen</button>
+          <button class="btn primary" id="c-submit" data-i18n="modal.createStart">Erstellen & starten</button>
         </div>
       </div>
     </div>
+
+    <div class="modal-backdrop" id="modal-logs">
+      <div class="modal" style="max-width: 760px">
+        <div class="modal-head">
+          <h3 id="logs-title">Logs</h3>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;color:var(--text-sub)">
+              <input type="checkbox" id="logs-live" style="accent-color:var(--accent)"> Live
+            </label>
+            <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+          </div>
+        </div>
+        <div class="modal-body"><pre class="logs" id="logs-body">…</pre></div>
+      </div>
+    </div>
+
+    <!-- Text-Editor-Modal -->
+    <div class="modal-backdrop" id="modal-editor">
+      <div class="modal" style="max-width:800px">
+        <div class="modal-head">
+          <h3 id="editor-title">Datei bearbeiten</h3>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+        </div>
+        <div class="modal-body" style="padding:0">
+          <textarea id="editor-body" spellcheck="false" style="width:100%;min-height:400px;padding:16px;border:none;background:var(--bg2);color:var(--text);font-family:monospace;font-size:13px;line-height:1.5;resize:vertical;box-sizing:border-box;outline:none"></textarea>
+        </div>
+        <div class="modal-foot">
+          <button class="btn ghost" data-close data-i18n="modal.cancel">Abbrechen</button>
+          <button class="btn primary" id="editor-save-btn" data-i18n="settings.save">Speichern</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Einstellungs-Modal -->
 
     <!-- Container-Detail-Modal -->
     <div class="modal-backdrop" id="modal-cd">
       <div class="modal cd-modal">
         <div class="modal-head">
           <h3 id="cd-title">Container</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
 
         <!-- ── Info-View ─────────────────────────────────────── -->
@@ -3106,7 +1430,7 @@
             <!-- Guest page visibility toggle -->
             <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border);margin-top:4px">
               <div>
-                <div style="font-size:13.5px;font-weight:500">🌐 Show on guest page</div>
+                <div style="font-size:13.5px;font-weight:500">Show on guest page</div>
                 <div style="font-size:12px;color:var(--text-faint);margin-top:2px">Visible even when offline</div>
               </div>
               <label class="toggle">
@@ -3115,16 +1439,16 @@
               </label>
             </div>
             <div class="cd-action-row">
-              <button class="btn primary cd-action-btn" id="cd-edit-btn" data-i18n="cd.edit">✎ Bearbeiten</button>
-              <button class="btn cd-action-btn" id="cd-open-btn" style="display:none" data-i18n="cd.open">↗ Öffnen</button>
+              <button class="btn primary cd-action-btn" id="cd-edit-btn" data-i18n="cd.edit">Bearbeiten</button>
+              <button class="btn cd-action-btn" id="cd-open-btn" style="display:none" data-i18n="cd.open">Öffnen</button>
             </div>
           </div>
           <div class="cd-foot-ops">
-            <button class="btn sm" id="cd-toggle-btn">■ Stop</button>
-            <button class="btn sm ghost" id="cd-restart-btn" data-i18n="cd.restart">⟳ Neustart</button>
+            <button class="btn sm" id="cd-toggle-btn">Stop</button>
+            <button class="btn sm ghost" id="cd-restart-btn" data-i18n="cd.restart">Neu starten</button>
             <button class="btn sm ghost" id="cd-logs-btn">Logs</button>
             <div class="spacer"></div>
-            <button class="btn sm danger" id="cd-delete-btn">🗑</button>
+            <button class="btn sm danger" id="cd-delete-btn" aria-label="Löschen" title="Löschen"><svg class="icon" aria-hidden="true"><use href="#icon-trash"/></svg></button>
           </div>
         </div>
 
@@ -3211,10 +1535,10 @@
 
           </div>
           <div class="modal-foot" style="justify-content:space-between;align-items:center">
-            <span class="cd-recreate-note" data-i18n="cd.recreateNote">⚠ Container will be stopped and recreated.</span>
+            <span class="cd-recreate-note" data-i18n="cd.recreateNote">Container will be stopped and recreated.</span>
             <div style="display:flex;gap:8px">
               <button class="btn ghost" id="cd-edit-cancel" data-i18n="modal.cancel">Cancel</button>
-              <button class="btn primary" id="cd-save-btn" data-i18n="cd.save">💾 Save & Restart</button>
+              <button class="btn primary" id="cd-save-btn" data-i18n="cd.save">Save & Restart</button>
             </div>
           </div>
         </div>
@@ -3227,7 +1551,7 @@
       <div class="modal" style="max-width:580px">
         <div class="modal-head">
           <h3 id="prl-title">Add Proxy Rule</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding-top:0">
           <!-- Tabs -->
@@ -3385,18 +1709,18 @@
               <div class="cert-panel-title" data-i18n="proxy.certReplace">Zertifikat holen / ersetzen</div>
               <div class="cert-method-btns">
                 <button class="btn sm primary" id="prl-le-btn" onclick="prlRequestLE()">
-                  🔒 Let's Encrypt
+                  Let's Encrypt
                 </button>
                 <label class="btn sm ghost" style="cursor:pointer">
-                  ⬆ Upload Custom Cert
+                  Upload Custom Cert
                   <input type="file" id="prl-cert-file" accept=".pem,.crt" style="display:none" />
                 </label>
                 <label class="btn sm ghost" style="cursor:pointer">
-                  ⬆ Upload Key
+                  Upload Key
                   <input type="file" id="prl-key-file" accept=".pem,.key" style="display:none" />
                 </label>
                 <button class="btn sm ghost" id="prl-upload-btn" onclick="prlUploadCert()">Apply Upload</button>
-                <button class="btn sm danger" id="prl-delete-cert-btn" onclick="prlDeleteCert()" data-i18n="proxy.deleteCert">🗑 Delete Certificate</button>
+                <button class="btn sm danger" id="prl-delete-cert-btn" onclick="prlDeleteCert()" data-i18n="proxy.deleteCert">Delete Certificate</button>
               </div>
               <div id="prl-cert-status" style="font-size:12px;color:var(--text-faint);margin-top:10px"></div>
             </div>
@@ -3440,7 +1764,7 @@
             <h3 id="tasks-title" data-i18n="tasks.title">Aufgaben</h3>
             <div class="s-sub" id="tasks-summary"></div>
           </div>
-          <button class="iconbtn" data-close aria-label="Schließen">✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body tasks-body" id="tasks-list"></div>
         <div class="modal-foot">
@@ -3456,7 +1780,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="task-log-title" style="max-width:720px">
         <div class="modal-head">
           <h3 id="task-log-title" data-i18n="tasks.log">Protokoll</h3>
-          <button class="iconbtn" data-close aria-label="Schließen">✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <pre class="task-log" id="task-log-body"></pre>
@@ -3472,7 +1796,7 @@
       <div class="modal" style="max-width:560px">
         <div class="modal-head">
           <h3 data-i18n="proxy.settingsTitle">Proxy-Einstellungen</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div class="s-cat-title" data-i18n="proxy.settingsPortsTitle">Ports</div>
@@ -3486,7 +1810,7 @@
               <input class="input" id="prxs-proxy-port" type="number" min="1" max="65535" />
             </div>
           </div>
-          <div class="s-sub" style="margin-bottom:22px" data-i18n="proxy.settingsPortsNote">⚠ Neustart erforderlich. ENV-Variablen HTTP_PORT/PROXY_PORT haben Vorrang.</div>
+          <div class="s-sub" style="margin-bottom:22px" data-i18n="proxy.settingsPortsNote">Neustart erforderlich. ENV-Variablen HTTP_PORT/PROXY_PORT haben Vorrang.</div>
 
           <div class="s-cat-title" data-i18n="proxy.settingsLogsTitle">Traffic-Logs</div>
           <div class="field">
@@ -3563,7 +1887,7 @@
       <div class="modal" style="max-width:560px">
         <div class="modal-head">
           <h3 id="rdl-title" data-i18n="proxy.redirectAddTitle">Add Redirection Host</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div class="prl-tabs">
@@ -3609,9 +1933,9 @@
             <div id="rdl-cert-info" style="font-size:13px;color:var(--text-faint)" data-i18n="proxy.certSaveFirst">Save rule first to manage certificate.</div>
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
               <button class="btn sm primary" id="rdl-le-btn" onclick="rdlRequestLE()">
-                <span data-i18n="proxy.requestLE">🔒 Request Let's Encrypt</span>
+                <span data-i18n="proxy.requestLE">Request Let's Encrypt</span>
               </button>
-              <button class="btn sm danger" id="rdl-delete-cert-btn" onclick="rdlDeleteCert()" data-i18n="proxy.deleteCert">🗑 Delete Certificate</button>
+              <button class="btn sm danger" id="rdl-delete-cert-btn" onclick="rdlDeleteCert()" data-i18n="proxy.deleteCert">Delete Certificate</button>
             </div>
             <div id="rdl-cert-status" style="font-size:12px;color:var(--text-faint);margin-top:10px"></div>
 
@@ -3645,7 +1969,7 @@
       <div class="modal" style="max-width:520px">
         <div class="modal-head">
           <h3 id="nfh-title" data-i18n="proxy.notFoundAddTitle">Add 404 Host</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div class="prl-tabs">
@@ -3672,9 +1996,9 @@
             <div id="nfh-cert-info" style="font-size:13px;color:var(--text-faint)" data-i18n="proxy.certSaveFirst">Save rule first to manage certificate.</div>
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
               <button class="btn sm primary" id="nfh-le-btn" onclick="nfhRequestLE()">
-                <span data-i18n="proxy.requestLE">🔒 Request Let's Encrypt</span>
+                <span data-i18n="proxy.requestLE">Request Let's Encrypt</span>
               </button>
-              <button class="btn sm danger" id="nfh-delete-cert-btn" onclick="nfhDeleteCert()" data-i18n="proxy.deleteCert">🗑 Delete Certificate</button>
+              <button class="btn sm danger" id="nfh-delete-cert-btn" onclick="nfhDeleteCert()" data-i18n="proxy.deleteCert">Delete Certificate</button>
             </div>
             <div id="nfh-cert-status" style="font-size:12px;color:var(--text-faint);margin-top:10px"></div>
 
@@ -3704,7 +2028,7 @@
       <div class="modal" style="max-width:480px">
         <div class="modal-head">
           <h3 id="strm-title" data-i18n="proxy.streamAddTitle">Add Stream</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div class="field">
@@ -3752,7 +2076,7 @@
       <div class="modal" style="max-width:700px">
         <div class="modal-head">
           <h3 id="pll-title">Traffic Logs</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div class="log-stats-row" id="pll-stats"></div>
@@ -3765,7 +2089,7 @@
         </div>
         <div class="modal-foot">
           <button class="btn ghost" data-close>Close</button>
-          <button class="btn ghost sm" onclick="loadProxyLogs(_currentLogRuleId)">↺ Refresh</button>
+          <button class="btn ghost sm" onclick="loadProxyLogs(_currentLogRuleId)">Refresh</button>
         </div>
       </div>
     </div>
@@ -3775,7 +2099,7 @@
       <div class="modal" style="max-width:520px">
         <div class="modal-head">
           <h3 id="fw-modal-title" data-i18n="firewall.addTitle">Add Firewall Rule</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -3828,7 +2152,7 @@
             <input class="input" id="fw-comment" placeholder="e.g. SSH access" autocomplete="off" />
           </div>
           <div id="fw-limit-hint" style="display:none;margin-top:10px;padding:8px 12px;background:rgba(255,187,51,.08);border:1px solid rgba(255,187,51,.25);border-radius:var(--radius-sm);font-size:12px;color:#ffbb33" data-i18n="firewall.limitHint">
-            ⚡ Limit blocks IPs that make more than 6 connections in 30 seconds — ideal for SSH, admin ports.
+            Limit blocks IPs that make more than 6 connections in 30 seconds — ideal for SSH, admin ports.
           </div>
         </div>
         <div class="modal-foot">
@@ -3843,7 +2167,7 @@
       <div class="modal" style="max-width:440px">
         <div class="modal-head">
           <h3 id="fw-alias-modal-title" data-i18n="firewall.addAliasTitle">Add Alias</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -3877,7 +2201,7 @@
       <div class="modal" style="max-width:420px">
         <div class="modal-head">
           <h3 data-i18n="firewall.importTitle">Import Firewall Ruleset</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <div class="muted" style="font-size:13px" id="fw-import-summary"></div>
@@ -3889,7 +2213,7 @@
             </select>
           </div>
           <div id="fw-import-replace-warning" style="display:none;margin-top:10px;padding:8px 12px;background:rgba(255,107,94,.08);border:1px solid rgba(255,107,94,.25);border-radius:var(--radius-sm);font-size:12px;color:var(--danger)" data-i18n="firewall.importReplaceWarning">
-            ⚠ This deletes all current rules and aliases and replaces them with the imported file.
+            This deletes all current rules and aliases and replaces them with the imported file.
           </div>
         </div>
         <div class="modal-foot">
@@ -3905,12 +2229,12 @@
         <div class="modal-head err-head-bar">
           <div>
             <div class="err-code-badge">
-              <span>⚠</span>
+              <svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg>
               <span id="err-code">ERROR</span>
             </div>
             <h3 id="err-title" style="color:var(--danger)">Error</h3>
           </div>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <p id="err-description" style="color:var(--text-dim);font-size:13.5px;line-height:1.6;margin-bottom:0"></p>
@@ -3928,10 +2252,10 @@
         <div class="modal-foot" style="justify-content:space-between;align-items:center">
           <a id="err-link" href="#" target="_blank" rel="noopener"
              style="font-size:13px;color:var(--accent);display:none;text-decoration:none" data-i18n="err.viewDocs">
-            📖 View documentation ↗
+            View documentation
           </a>
           <div style="display:flex;gap:8px;margin-left:auto">
-            <a id="err-search-link" href="#" target="_blank" rel="noopener" class="btn ghost sm" data-i18n="err.searchFix">🔍 Search fix</a>
+            <a id="err-search-link" href="#" target="_blank" rel="noopener" class="btn ghost sm" data-i18n="err.searchFix">Search fix</a>
             <button class="btn ghost sm" data-close data-i18n="err.close">Close</button>
           </div>
         </div>
@@ -3941,7 +2265,7 @@
     <!-- Drop-Overlay (erscheint beim Drag einer URL über die Seite) -->
     <div id="drop-overlay">
       <div class="drop-box">
-        <div class="drop-whale">🐳</div>
+        <div class="drop-whale"><svg class="icon icon-lg" aria-hidden="true"><use href="#icon-whale"/></svg></div>
         <div class="drop-title" data-i18n="drop.title">Drop to Quick Install</div>
         <div class="drop-sub" data-i18n="drop.sub">Docker Hub URL or image name</div>
       </div>
@@ -3951,8 +2275,8 @@
     <div class="modal-backdrop" id="modal-qi">
       <div class="modal" style="max-width:500px">
         <div class="modal-head">
-          <h3 data-i18n="qi.title">⚡ Quick Install</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <h3 data-i18n="qi.title">Quick Install</h3>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body">
           <!-- Lade-Zustand -->
@@ -3962,7 +2286,7 @@
           </div>
           <!-- Info-Karte (nach Laden) -->
           <div class="qi-info-card" id="qi-info" style="display:none">
-            <div class="qi-logo" id="qi-logo">🐳</div>
+            <div class="qi-logo" id="qi-logo"><svg class="icon icon-lg" aria-hidden="true"><use href="#icon-whale"/></svg></div>
             <div style="min-width:0">
               <div class="qi-meta-name">
                 <span id="qi-meta-name">–</span>
@@ -3990,10 +2314,10 @@
           <p class="qi-hint" id="qi-hint" data-i18n="qi.hint">Installs with default settings. Use the full editor for custom configuration.</p>
         </div>
         <div class="modal-foot" style="justify-content:space-between">
-          <button class="btn ghost sm" id="qi-open-full" data-i18n="qi.openFull">Open in full editor ↗</button>
+          <button class="btn ghost sm" id="qi-open-full" data-i18n="qi.openFull">Open in full editor</button>
           <div style="display:flex;gap:8px">
             <button class="btn ghost" data-close data-i18n="modal.cancel">Cancel</button>
-            <button class="btn primary" id="qi-install" data-i18n="qi.install">⚡ Install</button>
+            <button class="btn primary" id="qi-install" data-i18n="qi.install">Install</button>
           </div>
         </div>
       </div>
@@ -4004,7 +2328,7 @@
       <div class="modal" style="max-width:520px">
         <div class="modal-head">
           <h3><svg class="icon icon-lg" style="margin-right:6px;vertical-align:-3px"><use href="#icon-shield"/></svg><span data-i18n="security.title">Security &amp; Users</span></h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:0;max-height:70vh;overflow-y:auto">
 
@@ -4073,7 +2397,7 @@
             <div style="padding:0 22px 16px;display:flex;flex-direction:column;gap:10px">
               <div style="display:none;font-size:12px;color:var(--text-faint);flex-direction:column;gap:8px" id="passkey-unavail-hint">
                 <div data-i18n="security.passkeyHttpsRequired">Passkeys sind nur über HTTPS oder localhost verfügbar.</div>
-                <button class="btn sm ghost" id="passkey-goto-https-btn" style="align-self:flex-start" data-i18n="security.gotoHttpsSettings">Zu den HTTPS-Einstellungen →</button>
+                <button class="btn sm ghost" id="passkey-goto-https-btn" style="align-self:flex-start" data-i18n="security.gotoHttpsSettings">Zu den HTTPS-Einstellungen</button>
               </div>
               <div id="passkey-list" style="display:flex;flex-direction:column;gap:6px"></div>
               <div id="passkey-add-area" style="display:flex;flex-direction:column;gap:8px">
@@ -4111,7 +2435,7 @@
       <div class="modal" style="max-width:480px">
         <div class="modal-head">
           <h3><svg class="icon icon-lg" style="margin-right:6px;vertical-align:-3px"><use href="#icon-lock"/></svg><span data-i18n="security.localHttps">Lokales HTTPS</span></h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:0;max-height:70vh;overflow-y:auto">
           <div class="s-group">
@@ -4144,7 +2468,7 @@
       <div class="modal" style="max-width:480px">
         <div class="modal-head">
           <h3><svg class="icon icon-lg" style="margin-right:6px;vertical-align:-3px"><use href="#icon-lock"/></svg><span data-i18n="security.tapKeyTitle">Admin-Zugriff über 3000 freischalten</span></h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:0;max-height:70vh;overflow-y:auto">
           <div class="s-group">
@@ -4192,8 +2516,8 @@
     <div class="modal-backdrop" id="modal-stack-import">
       <div class="modal" style="max-width:580px">
         <div class="modal-head">
-          <h3 id="stack-import-title" data-i18n="stack.importTitle">📦 Custom Stack importieren</h3>
-          <button class="iconbtn" data-close>✕</button>
+          <h3 id="stack-import-title" data-i18n="stack.importTitle">Custom Stack importieren</h3>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:22px 24px;display:flex;flex-direction:column;gap:14px">
           <div class="field" style="margin:0">
@@ -4227,7 +2551,7 @@
       <div class="modal" style="max-width:660px">
         <div class="modal-head">
           <h3 id="stack-modal-title" style="display:flex;align-items:center;gap:10px;font-size:18px"></h3>
-          <button class="iconbtn" data-close>✕</button>
+          <button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:0;max-height:75vh;overflow-y:auto">
 
@@ -4249,140 +2573,32 @@
         <div class="modal-foot" style="display:flex;justify-content:space-between;align-items:center;padding:14px 22px;border-top:1px solid var(--border)">
           <div style="display:flex;gap:8px">
             <button class="btn primary" id="stack-deploy-missing-btn" data-i18n="stack.installMissing">Fehlende installieren</button>
-            <button class="btn ghost" id="stack-export-btn" title="Als JSON exportieren" data-i18n="stack.export" data-i18n-title="stack.exportTitle">⬇ Exportieren</button>
+            <button class="btn ghost" id="stack-export-btn" title="Als JSON exportieren" data-i18n="stack.export" data-i18n-title="stack.exportTitle">Exportieren</button>
           </div>
           <button class="btn ghost" data-close data-i18n="misc.close">Schließen</button>
         </div>
       </div>
     </div>
 
-    <style>
-      /* ── Stack-Gruppen im Container-Panel ── */
-      #stack-groups:not(:empty) { margin-bottom: 16px; }
-      .stack-group {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 12px 16px;
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        margin-bottom: 8px;
-        cursor: pointer;
-        transition: border-color .15s, background .15s;
-      }
-      .stack-group:hover { border-color: var(--accent); background: var(--panel-2); }
-      .stack-group-icon { font-size: 24px; flex-shrink: 0; }
-      .stack-group-info { flex: 1; min-width: 0; }
-      .stack-group-name { font-size: 14px; font-weight: 600; }
-      .stack-group-desc { font-size: 12px; color: var(--text-faint); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .stack-group-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-      .stack-pills { display: flex; gap: 4px; flex-wrap: wrap; }
-      .stack-pill {
-        font-size: 11px;
-        padding: 2px 7px;
-        border-radius: 20px;
-        font-weight: 600;
-        border: 1px solid transparent;
-      }
-      .stack-pill.running  { background: rgba(52,199,89,.15); color: #34c759; border-color: rgba(52,199,89,.3); }
-      .stack-pill.stopped  { background: rgba(255,159,10,.15); color: #ff9f0a; border-color: rgba(255,159,10,.3); }
-      .stack-pill.missing  { background: var(--panel-2); color: var(--text-faint); border-color: var(--border); }
-      .stack-pill.optional { opacity: .55; }
-      .stack-status-badge {
-        font-size: 11px; font-weight: 700; padding: 3px 9px;
-        border-radius: 20px; white-space: nowrap;
-      }
-      .stack-status-badge.ok      { background: rgba(52,199,89,.15); color: #34c759; border: 1px solid rgba(52,199,89,.3); }
-      .stack-status-badge.partial { background: rgba(255,159,10,.15); color: #ff9f0a; border: 1px solid rgba(255,159,10,.3); }
-      .stack-status-badge.missing { background: var(--panel-2); color: var(--text-faint); border: 1px solid var(--border); }
-
-      /* ── Stack-Karten im Store ── */
-      .stack-store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-      .stack-store-card {
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        padding: 16px;
-        cursor: pointer;
-        transition: border-color .15s;
-        display: flex; flex-direction: column; gap: 8px;
-      }
-      .stack-store-card:hover { border-color: var(--accent); }
-      .stack-store-head { display: flex; align-items: center; gap: 10px; }
-      .stack-store-icon { font-size: 28px; }
-      .stack-store-title { font-size: 15px; font-weight: 700; }
-      .stack-store-desc { font-size: 12px; color: var(--text-dim); line-height: 1.5; flex: 1; }
-      .stack-store-services { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
-      .stack-svc-chip {
-        font-size: 11px; padding: 2px 6px; border-radius: 4px;
-        background: var(--panel-2); border: 1px solid var(--border);
-        color: var(--text-faint);
-      }
-      .stack-svc-chip.optional { opacity: .6; font-style: italic; }
-
-      /* ── Community Nav Button (Topbar) ── */
-      .btn-community-nav {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 12px;
-        font-size: 13px;
-        font-weight: 600;
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: var(--radius-sm);
-        color: var(--text-dim);
-        cursor: pointer;
-        transition: all .15s;
-        white-space: nowrap;
-      }
-      .btn-community-nav:hover {
-        background: var(--panel-2);
-        border-color: var(--border);
-        color: var(--text);
-      }
-      .btn-community-nav.active {
-        background: var(--panel-2);
-        border-color: var(--accent);
-        color: var(--accent);
-      }
-
-      /* ── Stack-Modal Dienste-Liste ── */
-      .stack-svc-row {
-        display: flex; align-items: center; gap: 12px;
-        padding: 10px 12px;
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 6px;
-      }
-      .stack-svc-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-      .stack-svc-dot.running { background: #34c759; }
-      .stack-svc-dot.stopped { background: #ff9f0a; }
-      .stack-svc-dot.missing { background: var(--text-faint); }
-      .stack-svc-info { flex: 1; min-width: 0; }
-      .stack-svc-name { font-size: 13px; font-weight: 600; }
-      .stack-svc-meta { font-size: 11px; color: var(--text-faint); }
-    </style>
 
     <!-- Community Hub Fullscreen Overlay -->
     <div id="overlay-community" style="display:none">
       <div class="community-hub-inner">
         <div class="community-hub-header">
           <span style="font-size:19px;font-weight:700;display:flex;align-items:center;gap:10px">
-            🌐 <span data-i18n="community.hubTitle">Community Hub</span>
+            <span data-i18n="community.hubTitle">Community Hub</span>
           </span>
           <div class="spacer"></div>
           <button class="btn primary sm" id="btn-contribute" data-i18n="community.contribute">+ Beitragen</button>
           <button class="btn sm ghost" id="community-refresh-btn"><svg class="hearth-spin" width="14" height="14" viewBox="0 0 32 32" aria-hidden="true"><polygon class="hs-bg" points="16,4 29,27 3,27"/><polygon class="hs-run" points="16,4 29,27 3,27"/></svg> <span data-i18n="misc.refresh">Aktualisieren</span></button>
-          <button class="btn sm ghost" onclick="closeCommunityHub()" style="font-size:16px;padding:5px 10px">✕</button>
+          <button class="btn sm ghost" onclick="closeCommunityHub()" style="font-size:16px;padding:5px 10px" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
 
         <div class="community-hub-body">
           <!-- Community Stacks -->
           <div style="margin-bottom:36px">
             <div class="store-category-title" style="font-size:14px;margin-bottom:14px">
-              📦 <span data-i18n="community.stacksTitle">Community Stacks</span>
+              <span data-i18n="community.stacksTitle">Community Stacks</span>
               <span style="font-size:12px;font-weight:400;color:var(--text-faint);margin-left:8px" data-i18n="community.stacksDesc">Importiere &amp; deploye community-gepflegte Stack-Definitionen</span>
             </div>
             <div id="community-stacks-grid" class="stack-store-grid">
@@ -4393,7 +2609,7 @@
           <!-- Community Themes -->
           <div>
             <div class="store-category-title" style="font-size:14px;margin-bottom:14px">
-              🎨 <span data-i18n="community.themesTitle">Community Themes</span>
+              <span data-i18n="community.themesTitle">Community Themes</span>
               <span style="font-size:12px;font-weight:400;color:var(--text-faint);margin-left:8px" data-i18n="community.themesDesc">CSS-Themes für Hearth direkt anwenden</span>
             </div>
             <div id="community-themes-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">
@@ -4404,69 +2620,20 @@
       </div>
     </div>
 
-    <style>
-      #modal-contribute {
-        z-index: 350;
-      }
-      #overlay-community {
-        position: fixed;
-        inset: 0;
-        z-index: 300;
-        background: var(--bg);
-        overflow-y: auto;
-        animation: communityIn .18s ease;
-      }
-      @keyframes communityIn {
-        from { opacity: 0; transform: translateY(10px); }
-        to   { opacity: 1; transform: translateY(0); }
-      }
-      .community-hub-inner {
-        max-width: 1300px;
-        margin: 0 auto;
-        padding: 0 28px 60px;
-      }
-      .community-hub-header {
-        position: sticky;
-        top: 0;
-        z-index: 10;
-        background: var(--bg);
-        border-bottom: 1px solid var(--border);
-        padding: 16px 0;
-        margin-bottom: 32px;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      .community-hub-body {
-        padding-top: 4px;
-      }
-      @media (max-width: 640px) {
-        .community-hub-inner {
-          padding: 0 14px 40px;
-        }
-        .community-hub-header {
-          flex-wrap: wrap;
-          row-gap: 8px;
-        }
-        .community-hub-header > span {
-          flex: 1 1 100%;
-        }
-      }
-    </style>
 
     <!-- Contribute Modal -->
     <div class="modal-backdrop" id="modal-contribute" onclick="if(event.target===this)closeModal('modal-contribute')">
       <div class="modal" style="max-width:560px">
         <div class="modal-head">
           <span data-i18n="community.contributeTitle">An Community beitragen</span>
-          <button class="close" onclick="closeModal('modal-contribute')">✕</button>
+          <button class="close" onclick="closeModal('modal-contribute')" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:0">
           <div style="padding:16px 22px 0">
             <p style="font-size:13px;color:var(--text-dim);margin-bottom:14px" data-i18n="community.contributeDesc">Teile deine Stacks oder Themes mit der Hearth-Community über ein GitHub-Issue.</p>
             <div style="display:flex;gap:8px;margin-bottom:18px">
-              <button class="btn sm" id="contrib-type-stack" onclick="setContribType('stack')" data-i18n="community.submitStack">📦 Stack einreichen</button>
-              <button class="btn sm ghost" id="contrib-type-theme" onclick="setContribType('theme')" data-i18n="community.submitTheme">🎨 Theme einreichen</button>
+              <button class="btn sm" id="contrib-type-stack" onclick="setContribType('stack')" data-i18n="community.submitStack">Stack einreichen</button>
+              <button class="btn sm ghost" id="contrib-type-theme" onclick="setContribType('theme')" data-i18n="community.submitTheme">Theme einreichen</button>
             </div>
           </div>
 
@@ -4516,7 +2683,7 @@
           <span style="font-size:12px;color:var(--text-faint)" data-i18n="community.opensGithubIssue">Öffnet ein vorausgefülltes GitHub-Issue</span>
           <div class="spacer"></div>
           <button class="btn" onclick="closeModal('modal-contribute')" data-i18n="modal.cancel">Abbrechen</button>
-          <button class="btn primary" id="btn-contrib-submit" data-i18n="community.openGithubIssue">GitHub-Issue öffnen ↗</button>
+          <button class="btn primary" id="btn-contrib-submit" data-i18n="community.openGithubIssue">GitHub-Issue öffnen</button>
         </div>
       </div>
     </div>
@@ -4526,7 +2693,7 @@
       <div class="modal" style="max-width:360px">
         <div class="modal-head">
           <h3 data-i18n="settings.termLoginTitle">Terminal-Zugang</h3>
-          <button class="iconbtn" onclick="closeTerminalLogin()">✕</button>
+          <button class="iconbtn" onclick="closeTerminalLogin()" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:24px 24px 8px">
           <div class="field" style="margin-bottom:16px">
@@ -4549,7 +2716,7 @@
       <div id="term-topbar">
         <span style="font-size:15px">&#xbb;_</span>
         <span class="term-title" id="term-title">Terminal</span>
-        <button class="term-close" onclick="closeTerminal()" title="Schließen">✕</button>
+        <button class="term-close" onclick="closeTerminal()" title="Schließen" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
       </div>
       <div id="term-container"></div>
     </div>
