@@ -43,6 +43,8 @@ const cloudflare = require('./lib/cloudflare');
 const certsLib = require('./lib/certs');
 const { createTaskStore } = require('./lib/tasks');
 const restartLoop = require('./lib/restart-loop');
+const themeLib = require('./lib/theme');
+const vpnLib = require('./lib/vpn');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -223,6 +225,29 @@ if (!Array.isArray(runtimeConfig.hiddenStackSuggestions) || typeof runtimeConfig
     showStackSuggestions: typeof runtimeConfig.showStackSuggestions === 'boolean' ? runtimeConfig.showStackSuggestions : true,
   };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+
+// Themes and light/dark mode (v1.6.0). Every theme now brings a light and a
+// dark mode, and the mode (light, dark, system) is stored per account.
+//  - Accounts without a mode keep the dark look they had (new accounts start
+//    with "system"); the old "Hearth Light" theme becomes mode "light".
+//  - A stored one-mode theme (free CSS) cannot be shown in both modes. It is
+//    kept as customThemeLegacy, not deleted, and the built-in theme is used.
+{
+  const m = {};
+  const old = runtimeConfig.customTheme;
+  const wasLight = !!old && old.id === 'hearth-light' && !old.modes;
+  if (old && !old.modes) {
+    m.customTheme = null;
+    if (!wasLight) m.customThemeLegacy = { id: old.id || 'custom', name: old.name || 'Theme', css: old.css || '', sourceUrl: old.sourceUrl || null, setAsideAt: new Date().toISOString() };
+  }
+  if ((runtimeConfig.users || []).some((u) => !themeLib.VALID_MODES.includes(u.prefs?.mode))) {
+    m.users = runtimeConfig.users.map((u) => (themeLib.VALID_MODES.includes(u.prefs?.mode) ? u
+      : { ...u, prefs: { ...(u.prefs || {}), mode: wasLight ? 'light' : 'dark' } }));
+  }
+  if (Object.keys(m).length) {
+    if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+  }
 }
 
 // Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
@@ -520,6 +545,7 @@ function mapContainer(c) {
     shortId: c.Id.slice(0, 12),
     name,
     image: c.Image,
+    imageId: c.ImageID,
     state: c.State, // running, exited, ...
     status: c.Status,
     created: c.Created,
@@ -3718,7 +3744,7 @@ app.post('/api/setup', asyncHandler(async (req, res) => {
     adminUser: trimmedUser,
     adminPassword: hashedPassword,
     serverName: (serverName || 'Hearth').trim(),
-    users: [{ username: trimmedUser, password: hashedPassword, role: 'admin' }],
+    users: [{ username: trimmedUser, password: hashedPassword, role: 'admin', prefs: { mode: 'system' } }],
     ...(lang ? { lang } : {}),
   });
   res.json({ ok: true });
@@ -4127,12 +4153,29 @@ app.delete('/api/passkey/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+function _userMode(username) {
+  const u = (runtimeConfig.users || []).find((x) => x.username === username);
+  return themeLib.VALID_MODES.includes(u?.prefs?.mode) ? u.prefs.mode : 'system';
+}
+
 app.get('/api/me', (req, res) => {
+  const authed = !!(req.session?.authed);
   res.json({
-    authed: !!(req.session?.authed),
+    authed,
     user:   req.session?.user || null,
     role:   req.session?.role || null,
+    mode:   authed ? _userMode(req.session.user) : null,
   });
+});
+
+// Hell, Dunkel oder Wie das System, per account (also for viewers).
+app.post('/api/me/mode', requireAuth, (req, res) => {
+  const mode = req.body?.mode;
+  if (!themeLib.VALID_MODES.includes(mode)) return res.status(400).json({ ok: false, error: 'mode must be light, dark or system' });
+  const users = (runtimeConfig.users || []).map((u) =>
+    (u.username === req.session.user ? { ...u, prefs: { ...(u.prefs || {}), mode } } : u));
+  saveConfig({ users });
+  res.json({ ok: true, mode });
 });
 
 // ---------------------------------------------------------------------------
@@ -4150,7 +4193,7 @@ app.post('/api/users', requireAuth, requireAdmin, asyncHandler(async (req, res) 
   const users = runtimeConfig.users || [];
   if (users.find(u => u.username === username.trim())) return res.status(409).json({ error: 'Username already taken' });
   const hashed = await bcrypt.hash(password, BCRYPT_ROUNDS);
-  users.push({ username: username.trim(), password: hashed, role });
+  users.push({ username: username.trim(), password: hashed, role, prefs: { mode: 'system' } });
   saveConfig({ users });
   res.json({ ok: true });
 }));
@@ -4657,7 +4700,11 @@ app.get('/api/community/themes', requireAuth, asyncHandler(async (req, res) => {
   if (!_commThemesCache || now - _commThemesAt > COMMUNITY_TTL || req.query.refresh) {
     const r = await fetch(`${COMMUNITY_BASE}/themes/index.json`);
     if (!r.ok) throw new Error(`GitHub returned ${r.status}`);
-    _commThemesCache = (await r.json()).themes || [];
+    // Only themes with a light and a dark mode that pass the contrast rules;
+    // older one-mode entries in the catalog are left out.
+    _commThemesCache = ((await r.json()).themes || [])
+      .filter((t) => t && t.modes && themeLib.validateTheme(t).length === 0)
+      .map((t) => ({ ...themeLib.cleanTheme(t), author: String(t.author || ''), description: String(t.description || '') }));
     _commThemesAt = now;
   }
   res.json(_commThemesCache);
@@ -4665,34 +4712,52 @@ app.get('/api/community/themes', requireAuth, asyncHandler(async (req, res) => {
 
 // ── Theme (Custom CSS) ────────────────────────────────────────────────────────
 
+function _themeCss() {
+  const t = runtimeConfig.customTheme;
+  return t?.modes ? themeLib.themeToCss(t) : '';
+}
+
 app.get('/custom.css', (req, res) => {
-  const theme = runtimeConfig.customTheme;
   res.setHeader('Content-Type', 'text/css');
   res.setHeader('Cache-Control', 'no-store');
-  if (!theme?.css) return res.send('');
-  res.send(theme.css);
+  res.send(_themeCss());
 });
 
 app.get('/api/theme', requireAuth, (req, res) => {
-  const t = runtimeConfig.customTheme || null;
-  res.json(t ? { id: t.id, name: t.name, sourceUrl: t.sourceUrl || null } : null);
+  const t = runtimeConfig.customTheme?.modes ? runtimeConfig.customTheme : themeLib.DEFAULT_THEME;
+  const legacy = runtimeConfig.customThemeLegacy;
+  res.json({
+    id: t.id, name: t.name, sourceUrl: t.sourceUrl || null, modes: t.modes,
+    builtIn: t === themeLib.DEFAULT_THEME,
+    legacy: legacy ? { name: legacy.name, setAsideAt: legacy.setAsideAt || null } : null,
+  });
 });
 
+// A theme: { id, name, modes: { dark, light } }, or CSS with a
+// :root[data-mode="dark"] and a :root[data-mode="light"] block, or a url to
+// either. Both modes are required and text has to stay readable in both.
 app.post('/api/theme', requireAdmin, asyncHandler(async (req, res) => {
-  const { css, url, id, name } = req.body || {};
-  let finalCss = css || '';
+  let { css, url, id, name, modes } = req.body || {};
   let sourceUrl = null;
   if (url) {
+    if (!/^https:\/\//i.test(String(url))) return res.status(400).json({ error: 'Die Adresse muss mit https:// beginnen.' });
     const r = await fetch(url);
     if (!r.ok) throw new Error(`Fetch failed: ${r.status}`);
     const text = await r.text();
-    finalCss  = text;
+    try { const j = JSON.parse(text); modes = j.modes; id = id || j.id; name = name || j.name; } catch (_) { css = text; }
     sourceUrl = url;
   }
-  if (!finalCss.trim()) return res.status(400).json({ error: 'No CSS provided' });
-  const cssErrors = validateThemeCss(finalCss, { requireColorVars: false });
-  if (cssErrors.length) return res.status(400).json({ error: cssErrors[0] });
-  saveConfig({ customTheme: { id: id || 'custom', name: name || 'Custom Theme', css: finalCss, sourceUrl } });
+  if (!modes && css) {
+    const secErr = validateThemeCss(String(css), { requireColorVars: false });
+    if (secErr.length) return res.status(400).json({ error: secErr[0] });
+    const parsed = themeLib.parseThemeCss(String(css));
+    if (!parsed) return res.status(400).json({ error: 'Das Theme braucht einen hellen und einen dunklen Modus: je einen Block :root[data-mode="light"] und :root[data-mode="dark"].' });
+    modes = parsed.modes;
+  }
+  const candidate = { id: id || 'custom', name: name || 'Eigenes Theme', modes };
+  const errors = themeLib.validateTheme(candidate);
+  if (errors.length) return res.status(400).json({ error: errors[0], errors });
+  saveConfig({ customTheme: { ...themeLib.cleanTheme(candidate), sourceUrl } });
   res.json({ ok: true });
 }));
 
@@ -6626,24 +6691,43 @@ app.get(
   })
 );
 
+// Ordner oder mehrere Einträge als tar.gz. "./name" statt "name": ein Name, der
+// mit "-" beginnt, würde sonst als tar-Option gelesen.
+function streamTarGz(res, cwd, names, filename) {
+  const ascii = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  res.setHeader('Content-Type', 'application/gzip');
+  res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`);
+  const tar = spawn('tar', ['czf', '-', '-C', cwd, ...names.map((n) => './' + n)]);
+  tar.stdout.pipe(res);
+  tar.stderr.on('data', () => {});
+  tar.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.end(); });
+}
+
+// ?path=… einmal: Datei direkt, Ordner als tar.gz. Mehrmals (Auswahl im
+// Dateimanager): alle Einträge zusammen als tar.gz; sie müssen im selben
+// Ordner liegen.
 app.get(
   '/api/files/download',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const full = safeResolve(req.query.path);
-    const st = await fsp.stat(full);
-    if (st.isDirectory()) {
-      // Stream folder as tar.gz archive
-      const name = path.basename(full) || 'archive';
-      res.setHeader('Content-Type', 'application/gzip');
-      res.setHeader('Content-Disposition', `attachment; filename="${name}.tar.gz"`);
-      const tar = spawn('tar', ['czf', '-', '-C', path.dirname(full), name]);
-      tar.stdout.pipe(res);
-      tar.stderr.on('data', () => {});
-      tar.on('error', (e) => { if (!res.headersSent) res.status(500).end(); else res.end(); });
-      return;
+    const raw = [].concat(req.query.path || []).filter((p) => typeof p === 'string');
+    if (!raw.length) {
+      throw Object.assign(new Error('Pfad fehlt'), { statusCode: 400 });
     }
-    res.download(full, path.basename(full));
+    const fulls = [...new Set(raw.map((p) => safeResolve(p)))];
+    if (fulls.length === 1) {
+      const full = fulls[0];
+      const st = await fsp.stat(full);
+      if (!st.isDirectory()) return res.download(full, path.basename(full));
+      const name = path.basename(full) || 'archive';
+      return streamTarGz(res, path.dirname(full), [name], `${name}.tar.gz`);
+    }
+    const parent = path.dirname(fulls[0]);
+    if (fulls.some((f) => path.dirname(f) !== parent)) {
+      throw Object.assign(new Error('Alle Einträge müssen im selben Ordner liegen'), { statusCode: 400 });
+    }
+    await Promise.all(fulls.map((f) => fsp.stat(f)));
+    streamTarGz(res, parent, fulls.map((f) => path.basename(f)), `${path.basename(parent) || 'dateien'}-auswahl.tar.gz`);
   })
 );
 
@@ -6808,7 +6892,7 @@ function injectVersion(html) {
 // Replace <link href="/custom.css"> with an inline <style> carrying the active
 // theme CSS so page reloads always show the correct theme — even behind a CDN.
 function _injectTheme(html) {
-  const css = runtimeConfig.customTheme?.css || '';
+  const css = _themeCss();
   return html.replace(
     /<link\s+rel="stylesheet"\s+href="\/custom\.css"[^>]*>/,
     `<style id="custom-theme">${css}</style>`
@@ -6938,30 +7022,14 @@ app.get('/api/vpn/status', requireAuth, asyncHandler(async (req, res) => {
     const running = info.State.Running;
     const wgStatus = running ? await vpnExec('wg show 2>/dev/null') : '';
 
-    // Directory-based peers (linuxserver/wireguard names these "peer1", "peer2", ...
-    // for numeric PEERS=<n>, or "peer_<name>" for named PEERS=<name1,name2,...>).
-    // Keep the directory name verbatim — it doubles as the file basename inside it
-    // (peer1/peer1.conf, peer_phone/peer_phone.conf), so we must not reconstruct it.
-    const peerList = running
-      ? await vpnExec('ls /config 2>/dev/null | grep "^peer"')
-      : '';
-    const dirPeers = peerList.split('\n').filter(Boolean);
-    const peers = dirPeers.map(name => ({ name }));
-
-    // Also parse `wg show` output for peers that are active but not in /config dirs
-    // (manually configured peers). `peer: <pubkey>` lines mark each peer.
-    const wgPeerKeys = [...wgStatus.matchAll(/^peer:\s+(\S+)/gm)].map(m => m[1]);
-    for (const key of wgPeerKeys) {
-      const shortKey = key.slice(0, 8) + '…';
-      // Skip if a dir-based peer likely owns this key (we can't easily correlate, so
-      // only add if we have more wg peers than dir peers)
-      if (!peers.some(p => p.pubkey === key)) {
-        // Only add as extra entry when no dir peer covers this slot
-        if (peers.length < wgPeerKeys.length) {
-          peers.push({ name: shortKey, pubkey: key });
-        }
-      }
-    }
+    // Client directories (linuxserver/wireguard: "peer1", … or "peer_<name>")
+    // with their VPN address and public key, matched against `wg show all dump`
+    // for the last handshake and traffic. Peers wg knows without a directory
+    // (configured by hand) are listed under the start of their public key.
+    const [peerInfo, wgDump] = running
+      ? await Promise.all([vpnExec(vpnLib.VPN_PEER_INFO_CMD), vpnExec('wg show all dump 2>/dev/null')])
+      : ['', ''];
+    const peers = vpnLib.parseVpnPeers(peerInfo, wgDump);
 
     const env = info.Config?.Env || [];
     const envVal = (key, fallback) => env.find(e => e.startsWith(`${key}=`))?.slice(key.length + 1) || fallback;
@@ -7180,7 +7248,12 @@ app.get('/setup', (req, res) => {
 app.get('/admin', (req, res, next) => {
   if (!(req.session && req.session.authed)) return res.redirect('/login');
   const file = path.join(_STATIC_DIR, 'admin.html');
-  fs.readFile(file, 'utf8', (err, html) => { if (err) return next(); _serveHtml(html, res); });
+  // The account's mode goes into <html> so the page starts in it (no flash).
+  const mode = _userMode(req.session.user);
+  fs.readFile(file, 'utf8', (err, html) => {
+    if (err) return next();
+    _serveHtml(html.replace(/<html\b/, `<html data-mode-pref="${mode}"`), res);
+  });
 });
 app.get('/login', (req, res) =>
   res.sendFile(path.join(__dirname, 'public', 'login.html'))

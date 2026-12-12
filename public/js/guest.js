@@ -14,29 +14,27 @@ function stateInfo(state) {
 
 function appIcon(app) {
   const ic = app.icon || '';
+  const letter = esc((app.name || '?').trim().charAt(0).toUpperCase());
   if (/^https?:\/\//.test(ic) || ic.startsWith('/')) {
-    return `<span class="app-icon"><img src="${esc(ic)}" alt="" onerror="this.parentNode.textContent='▣'"></span>`;
+    return `<span class="svc-icon"><img src="${esc(ic)}" alt="" onerror="this.parentNode.textContent='${letter}'"></span>`;
   }
-  return `<span class="app-icon">${esc(ic) || '▣'}</span>`;
+  return `<span class="svc-icon">${esc(ic) || letter}</span>`;
 }
 
-function appCard(app) {
-  const si         = stateInfo(app.state || (app.running ? 'running' : 'exited'));
-  const isRunning  = app.running;
-  const cardClass  = isRunning ? 'running' : 'offline';
+const ICON_EXTERNAL = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7 9"/><path d="M11 9.5V12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1h2.5"/></svg>';
 
+function appCard(app) {
+  const si        = stateInfo(app.state || (app.running ? 'running' : 'exited'));
+  const isRunning = app.running;
   return `
-    <a class="app-card ${cardClass}" href="${esc(safeUrl(app.url))}" target="_blank" rel="noopener"
-       ${!isRunning ? 'tabindex="-1"' : ''}>
-      <div class="app-body">
-        ${appIcon(app)}
-        <div class="app-name">${esc(app.name)}</div>
-        <span class="pill ${si.cls}"><span class="dot"></span>${si.label}</span>
-      </div>
-      <div class="app-open-bar">
-        ${t('btn.open')}
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
-      </div>
+    <a class="svc${isRunning ? '' : ' offline'}" href="${esc(safeUrl(app.url))}" target="_blank" rel="noopener"
+       ${!isRunning ? 'tabindex="-1" aria-disabled="true"' : ''}>
+      ${appIcon(app)}
+      <span class="svc-main">
+        <span class="svc-name">${esc(app.name)}</span>
+        <span class="svc-state">${esc(isRunning ? (app.description || si.label) : si.label)}</span>
+      </span>
+      ${isRunning ? ICON_EXTERNAL : ''}
     </a>`;
 }
 
@@ -46,9 +44,8 @@ async function load() {
   try {
     const data = await api('GET', '/api/public/apps');
     if (!data.apps.length) {
-      grid.innerHTML = `<div class="empty"><div class="big">◌</div>
-        ${t('guest.empty')}<br>
-        <span class="muted" style="font-size:13px">${t('guest.emptyHint')}</span></div>`;
+      grid.innerHTML = `<div class="empty"><strong>${t('guest.empty')}</strong><br>
+        <span class="muted">${t('guest.emptyHint')}</span></div>`;
       stats.innerHTML = '';
       return;
     }
@@ -72,13 +69,13 @@ async function load() {
     const onlineLabel = running === 1
       ? t('guest.onlineSingle')
       : t('guest.online', { n: running });
-    stats.innerHTML = `<span class="pill running"><span class="dot"></span>${onlineLabel}</span>` +
+    stats.innerHTML = `<span class="status ok"><span class="dot"></span>${onlineLabel}</span>` +
       (total > running
-        ? ` <span class="pill stopped"><span class="dot"></span>${total - running} offline</span>`
+        ? `<span class="status off"><span class="dot"></span>${esc(t('guest.offlineCount', { n: total - running }))}</span>`
         : '');
 
   } catch (e) {
-    grid.innerHTML = `<div class="empty"><div class="big">⚠</div>${t('guest.error')}<br><span class="muted">${esc(e.message)}</span></div>`;
+    grid.innerHTML = `<div class="empty"><strong>${t('guest.error')}</strong><br><span class="muted">${esc(e.message)}</span></div>`;
   }
 }
 

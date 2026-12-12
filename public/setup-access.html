@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hearth · Zugriff einrichten</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>(function(){var d=document.documentElement;try{var p=d.getAttribute('data-mode-pref')||localStorage.getItem('hearth-mode');if(p!=='light'&&p!=='dark')p=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.setAttribute('data-mode',p)}catch(e){d.setAttribute('data-mode','dark')}})();</script>
+    <script src="/js/mode.js"></script>
     <link rel="stylesheet" href="/css/style.css" />
     <link rel="stylesheet" href="/custom.css" />
     <script src="/js/i18n.js"></script>
@@ -46,9 +48,8 @@
       .step.active { display: block; }
       .step-label {
         font-size: 11px;
-        font-weight: 700;
+        font-weight: 600;
         letter-spacing: .04em;
-        text-transform: uppercase;
         color: var(--text-faint);
         margin-bottom: 8px;
       }

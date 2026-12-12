@@ -3,43 +3,116 @@
 // Sprache sofort aus localStorage anwenden (verhindert Flackern)
 if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang') || 'de');
 
-// ---------- Tab glow (pill highlight) ----------
-function updateTabGlow(el) {
-  const glow = document.getElementById('tab-glow-inner');
-  if (!glow || !el) return;
-  const rect = el.getBoundingClientRect();
-  glow.style.transform = `translateX(${rect.left + rect.width / 2 - 140}px)`;
+// ---------- Navigation ----------
+// Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
+// Adresse (#containers …), damit Zurück und Neu laden funktionieren.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings'];
+const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn'];
+const VIEW_LOADERS = {
+  overview:   () => renderOverview(),
+  containers: () => { loadContainers(); loadStackGroups(); },
+  store:      () => renderStore(),
+  images:     () => loadImages(),
+  files:      () => { loadVolumes(); loadFiles(currentPath); },
+  proxy:      () => loadProxyAllViews(),
+  firewall:   () => loadFirewall(),
+  vpn:        () => loadVpn(),
+  settings:   () => openSettings(),
+};
+let _currentView = null;
+
+// Aktive Markierung gleitet zum Eintrag (0,38 s); ohne Bewegung springt sie.
+function moveNavMarker(nav, item, animate) {
+  const marker = nav && nav.querySelector(':scope > .nav-marker');
+  if (!marker) return;
+  if (!item || !item.offsetParent) { marker.style.opacity = '0'; return; }
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!animate || reduce || marker.style.opacity !== '1') {
+    marker.style.transition = 'none';
+    requestAnimationFrame(() => { marker.style.transition = ''; });
+  }
+  marker.style.transform = `translateY(${item.offsetTop}px)`;
+  marker.style.height = item.offsetHeight + 'px';
+  marker.style.opacity = '1';
 }
 
-function initTabGlowPosition() {
-  const tabsEl = document.querySelector('.wrap.tabs');
-  if (!tabsEl) return;
-  const update = () => {
-    const r = tabsEl.getBoundingClientRect();
-    document.documentElement.style.setProperty('--tab-glow-top', r.bottom + 'px');
-  };
-  update();
-  window.addEventListener('resize', update);
-}
-
-// ---------- Tabs ----------
-document.querySelectorAll('.tab').forEach((t) => {
-  t.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((x) => x.classList.remove('active'));
-    document.querySelectorAll('.view').forEach((x) => x.classList.remove('active'));
-    t.classList.add('active');
-    document.getElementById('view-' + t.dataset.view).classList.add('active');
-    document.getElementById('btn-community-nav').classList.remove('active');
-    closeCommunityHub();
-    updateTabGlow(t);
-    if (t.dataset.view === 'store')    renderStore();
-    if (t.dataset.view === 'images')   loadImages();
-    if (t.dataset.view === 'files')    { loadVolumes(); loadFiles(currentPath); }
-    if (t.dataset.view === 'proxy')    loadProxyAllViews();
-    if (t.dataset.view === 'firewall') loadFirewall();
-    if (t.dataset.view === 'vpn')      loadVpn();
+function showView(name, { push = true } = {}) {
+  if (!VIEWS.includes(name)) name = 'overview';
+  const changed = name !== _currentView;
+  _currentView = name;
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
+  document.querySelectorAll('#nav .nav-item').forEach((a) => {
+    const on = a.dataset.view === name;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  const nav = document.getElementById('nav');
+  moveNavMarker(nav, nav.querySelector('.nav-item.active'), true);
+  const tab = NETWORK_VIEWS.includes(name) ? 'network' : ['overview', 'containers'].includes(name) ? name : 'more';
+  document.querySelectorAll('#mtabs [data-mtab]').forEach((b) => b.classList.toggle('active', b.dataset.mtab === tab));
+  closeCommunityHub();
+  updateFab(name);
+  placeSysbar(name);
+  if (push && location.hash !== '#' + name) history.pushState(null, '', '#' + name);
+  if (changed) {
+    window.scrollTo(0, 0);
+    // Ein Hash wie #containers trifft auch ein Element mit dieser ID; der
+    // Browser springt sonst nach dem Laden dorthin.
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+    try { VIEW_LOADERS[name]?.(); } catch (e) { console.error(e); }
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[data-view], button[data-view]');
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  closeModal('modal-more');
+  showView(link.dataset.view);
 });
+window.addEventListener('popstate', () => showView(location.hash.slice(1), { push: false }));
+window.addEventListener('resize', () => {
+  const nav = document.getElementById('nav');
+  moveNavMarker(nav, nav.querySelector('.nav-item.active'), false);
+  const sm = document.getElementById('s-overview');
+  moveNavMarker(sm, sm?.querySelector('.s-nav-item.active'), false);
+});
+
+// Handy: Übersicht, Container, Netzwerk, Mehr
+document.getElementById('mtabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mtab]');
+  if (!b) return;
+  const tab = b.dataset.mtab;
+  if (tab === 'network') showView(NETWORK_VIEWS.includes(_currentView) ? _currentView : 'proxy');
+  else if (tab === 'more') openMoreSheet();
+  else showView(tab);
+});
+
+function openMoreSheet() {
+  const items = [
+    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'],
+    ['files', t('tab.files')], ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
+  ];
+  const list = document.getElementById('more-list');
+  list.innerHTML = items.map(([v, label]) => `<a class="nav-item${v === _currentView ? ' active' : ''}" href="#${v}" data-view="${v}">${esc(label)}</a>`).join('') +
+    `<button class="nav-item" type="button" onclick="closeModal('modal-more');openTasks()">${esc(t('tasks.title'))}</button>` +
+    `<button class="nav-item" type="button" onclick="closeModal('modal-more');toggleNotifPanel()">${esc(t('nav.notifications'))}</button>` +
+    `<a class="nav-item" href="/" target="_blank" rel="noopener">${esc(t('nav.guestView'))}</a>` +
+    `<button class="nav-item" type="button" onclick="document.getElementById('logout').click()">${esc(t('nav.logout'))}</button>`;
+  openModal('modal-more');
+}
+
+// "+" unten rechts (Handy): löst den Primärknopf der Seite aus
+const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn' };
+function updateFab(name) {
+  const fab = document.getElementById('fab');
+  const id = FAB_TARGET[name];
+  const target = id && document.getElementById(id);
+  fab.hidden = !target || target.style.display === 'none';
+  fab.onclick = () => target && target.click();
+  if (target) fab.setAttribute('aria-label', target.textContent.trim());
+}
 
 // ── Community Hub Overlay ────────────────────────────────────────────────────
 document.getElementById('btn-community-nav').addEventListener('click', openCommunityHub);
@@ -47,15 +120,14 @@ document.getElementById('btn-community-nav').addEventListener('click', openCommu
 function openCommunityHub() {
   document.getElementById('overlay-community').style.display = 'block';
   document.body.style.overflow = 'hidden';
-  document.getElementById('btn-community-nav').classList.add('active');
-  updateTabGlow(document.getElementById('btn-community-nav'));
   loadCommunityTab();
 }
 
 function closeCommunityHub() {
-  document.getElementById('overlay-community').style.display = 'none';
+  const o = document.getElementById('overlay-community');
+  if (!o || o.style.display === 'none') return;
+  o.style.display = 'none';
   document.body.style.overflow = '';
-  document.getElementById('btn-community-nav').classList.remove('active');
 }
 
 document.addEventListener('keydown', (e) => {
@@ -64,176 +136,220 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Init: position glow line + center on active tab
-requestAnimationFrame(() => {
-  initTabGlowPosition();
-  const activeTab = document.querySelector('.tab.active');
-  if (activeTab) updateTabGlow(activeTab);
-});
-
 document.getElementById('logout').addEventListener('click', async () => {
   await api('POST', '/api/logout');
   location.href = '/login';
 });
 
-// ---------- Monitoring-Sidebar ----------
-const MON_HISTORY = 60; // Datenpunkte im Chart (je 2s = 2 Minuten)
+// ---------- Systemleiste ----------
+// CPU, RAM, Speicher, Netzwerk, Temperatur als eine flache Leiste, nur auf
+// Übersicht und Container. Ein Element, das zwischen den Seiten wandert.
+const MON_HISTORY = 40;
 const netRxHistory = Array(MON_HISTORY).fill(0);
 const netTxHistory = Array(MON_HISTORY).fill(0);
+let _lastMonitor = null;
 
-// Uptime in lesbares Format
+// "20 T 7 h", "3 h 12 min"
 function fmtUptime(secs) {
   const d = Math.floor(secs / 86400);
   const h = Math.floor((secs % 86400) / 3600);
   const m = Math.floor((secs % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h ${m}m`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
+  if (d > 0) return t('mon.uptimeDH', { d, h });
+  if (h > 0) return t('mon.uptimeHM', { h, m });
+  return t('mon.uptimeM', { m });
 }
 
-// SVG-Liniendiagramm aus einem Wertearray erzeugen
-function buildChartPoints(data, W, H, maxVal) {
+function fmtNum(n, digits = 1) {
+  return Number(n).toLocaleString(document.documentElement.lang || 'de', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function sysbarEl() {
+  let el = document.getElementById('sysbar');
+  if (!el) {
+    el = document.createElement('section');
+    el.id = 'sysbar';
+    el.className = 'sysbar';
+    el.setAttribute('aria-label', t('mon.title'));
+    el.innerHTML = `
+      <div><div class="k" id="sb-cpu-k"></div><div class="v"><b id="sb-cpu">–</b><span id="sb-cpu-sub"></span></div><div class="bar"><i id="sb-cpu-bar"></i></div></div>
+      <div><div class="k" id="sb-ram-k"></div><div class="v"><b id="sb-ram">–</b><span id="sb-ram-sub"></span></div><div class="bar"><i id="sb-ram-bar"></i></div></div>
+      <div><div class="k" id="sb-disk-k"></div><div class="v"><b id="sb-disk">–</b><span id="sb-disk-sub"></span></div><div class="bar"><i id="sb-disk-bar"></i></div></div>
+      <div><div class="k" id="sb-net-k"></div><div class="v"><b id="sb-net">–</b><span id="sb-net-sub"></span></div>
+        <svg class="spark" viewBox="0 0 120 16" preserveAspectRatio="none" aria-hidden="true"><polyline id="sb-rx-line" fill="none" stroke="var(--muted)" stroke-width="1.2"/><polyline id="sb-tx-line" fill="none" stroke="var(--accent)" stroke-width="1.2"/></svg></div>
+      <div><div class="k" id="sb-temp-k"></div><div class="v"><b id="sb-temp">–</b><span id="sb-temp-sub"></span></div></div>`;
+    // Immer im Dokument halten (versteckt, bis eine Seite einen Platz dafür hat),
+    // damit updateMonitor die Felder per ID findet.
+    el.hidden = true;
+    (document.querySelector('.main-inner') || document.body).appendChild(el);
+  }
+  return el;
+}
+
+function placeSysbar(view) {
+  const slot = document.querySelector(`#view-${view} [data-sysbar]`);
+  const el = sysbarEl();
+  if (slot) { if (el.parentNode !== slot) slot.appendChild(el); el.hidden = false; }
+  else el.hidden = true;
+}
+
+function sparkPoints(data, W, H, maxVal) {
   if (maxVal <= 0) maxVal = 1;
   const step = W / (data.length - 1);
-  return data.map((v, i) => `${(i * step).toFixed(1)},${(H - (v / maxVal) * H).toFixed(1)}`).join(' ');
+  return data.map((v, i) => `${(i * step).toFixed(1)},${(H - 1 - (v / maxVal) * (H - 2)).toFixed(1)}`).join(' ');
 }
 
-function updateNetChart() {
-  const W = 248, H = 52;
-  const maxVal = Math.max(...netRxHistory, ...netTxHistory, 0.01);
-  const rxPts = buildChartPoints(netRxHistory, W, H, maxVal);
-  const txPts = buildChartPoints(netTxHistory, W, H, maxVal);
-
-  document.getElementById('mon-rx-line').setAttribute('points', rxPts);
-  document.getElementById('mon-tx-line').setAttribute('points', txPts);
-
-  // Flächen (polyline → polygon, untere Kante schließen)
-  const rxArea = `${rxPts} ${W},${H} 0,${H}`;
-  const txArea = `${txPts} ${W},${H} 0,${H}`;
-  document.getElementById('mon-rx-area').setAttribute('points', rxArea);
-  document.getElementById('mon-tx-area').setAttribute('points', txArea);
+function setBar(id, pct) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  el.className = pct > 90 ? 'crit' : pct > 75 ? 'warn' : '';
 }
 
-// Disk-Widgets rendern
-let diskData = [];
-let activeDiskTab = 'total';
-
-function renderDisks() {
-  if (!diskData.length) {
-    document.getElementById('mon-disk-total').innerHTML = `<div class="mon-sub">${t('mon.noDisks')}</div>`;
-    document.getElementById('mon-disk-each').innerHTML = '';
-    return;
-  }
-
-  // Gesamtansicht: Summe aller Festplatten
-  const totalBytes = diskData.reduce((a, d) => a + d.total, 0);
-  const usedBytes  = diskData.reduce((a, d) => a + d.used, 0);
-  const totalPct   = totalBytes ? Math.round((usedBytes / totalBytes) * 100) : 0;
-  const fillClass  = totalPct > 90 ? 'crit' : totalPct > 75 ? 'warn' : '';
-  document.getElementById('mon-disk-total').innerHTML = `
-    <div class="mon-disk-row">
-      <div class="mon-disk-label">
-        <span>${t('mon.allDisks')}</span>
-        <span>${fmtBytes(usedBytes)} / ${fmtBytes(totalBytes)} · ${totalPct}%</span>
-      </div>
-      <div class="mon-bar"><div class="mon-bar-fill ${fillClass}" style="width:${totalPct}%"></div></div>
-    </div>`;
-
-  // Einzelansicht: jede Partition
-  document.getElementById('mon-disk-each').innerHTML = diskData.map((d) => {
-    const pct = d.total ? Math.round((d.used / d.total) * 100) : 0;
-    const fc  = pct > 90 ? 'crit' : pct > 75 ? 'warn' : '';
-    return `<div class="mon-disk-row">
-      <div class="mon-disk-label">
-        <span style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(d.mount)}</span>
-        <span>${fmtBytes(d.used)} / ${fmtBytes(d.total)} · ${pct}%</span>
-      </div>
-      <div class="mon-bar"><div class="mon-bar-fill ${fc}" style="width:${pct}%"></div></div>
-    </div>`;
-  }).join('');
-}
-
-// Disk-Tab-Wechsel
-document.querySelectorAll('[data-disktab]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    activeDiskTab = btn.dataset.disktab;
-    document.querySelectorAll('[data-disktab]').forEach((b) => b.classList.toggle('active', b === btn));
-    document.getElementById('mon-disk-total').style.display = activeDiskTab === 'total' ? '' : 'none';
-    document.getElementById('mon-disk-each').style.display  = activeDiskTab === 'each'  ? '' : 'none';
-  });
-});
-
-// Haupt-Monitoring-Update (wird alle 2s aufgerufen)
+// Haupt-Monitoring-Update (alle 2 s)
 async function updateMonitor() {
   let m;
   try { m = await api('GET', '/api/monitor'); } catch (_) { return; }
+  _lastMonitor = m;
+  sysbarEl();
+  const $ = (id) => document.getElementById(id);
+  const sys = m.system || {};
 
-  // CPU
   const cpuPct = m.cpu.percent ?? 0;
-  document.getElementById('mon-cpu-pct').textContent   = cpuPct + '%';
-  document.getElementById('mon-cpu-bar').style.width   = cpuPct + '%';
-  document.getElementById('mon-cpu-bar').className     = 'mon-bar-fill' + (cpuPct > 90 ? ' crit' : cpuPct > 75 ? ' warn' : '');
-  document.getElementById('mon-cpu-cores').textContent = t('mon.cores').replace('{n}', m.cpu.cores);
+  $('sb-cpu-k').textContent = t('mon.cpuCores', { n: m.cpu.cores });
+  $('sb-cpu').textContent = cpuPct + ' %';
+  const la = sys.loadavg || [];
+  $('sb-cpu-sub').textContent = la.length ? t('mon.load', { v: fmtNum(la[0], 2) }) : '';
+  setBar('sb-cpu-bar', cpuPct);
 
-  // RAM
-  const ramPct = Math.round((m.mem.used / m.mem.total) * 100);
-  document.getElementById('mon-ram-pct').textContent    = ramPct + '%';
-  document.getElementById('mon-ram-bar').style.width    = ramPct + '%';
-  document.getElementById('mon-ram-bar').className      = 'mon-bar-fill' + (ramPct > 90 ? ' crit' : ramPct > 75 ? ' warn' : '');
-  document.getElementById('mon-ram-detail').textContent = fmtBytes(m.mem.used) + ' / ' + fmtBytes(m.mem.total);
+  const ramPct = m.mem.total ? Math.round((m.mem.used / m.mem.total) * 100) : 0;
+  $('sb-ram-k').textContent = t('mon.ram');
+  $('sb-ram').textContent = fmtBytes(m.mem.used);
+  $('sb-ram-sub').textContent = t('mon.of', { v: fmtBytes(m.mem.total) });
+  setBar('sb-ram-bar', ramPct);
 
-  // Network
+  const disks = m.disks || [];
+  const dTotal = disks.reduce((a, d) => a + d.total, 0);
+  const dUsed = disks.reduce((a, d) => a + d.used, 0);
+  $('sb-disk-k').textContent = t('mon.storageAll');
+  $('sb-disk').textContent = dTotal ? fmtBytes(dUsed) : '–';
+  $('sb-disk-sub').textContent = dTotal ? t('mon.of', { v: fmtBytes(dTotal) }) : t('mon.noDisks');
+  setBar('sb-disk-bar', dTotal ? (dUsed / dTotal) * 100 : 0);
+  $('sb-disk-k').parentNode.title = disks.map((d) => `${d.mount}: ${fmtBytes(d.used)} / ${fmtBytes(d.total)}`).join('\n');
+
   const rx = m.net.rxMbps, tx = m.net.txMbps;
   netRxHistory.push(rx); netRxHistory.shift();
   netTxHistory.push(tx); netTxHistory.shift();
-  document.getElementById('mon-rx').textContent = '↓ ' + rx.toFixed(2);
-  document.getElementById('mon-tx').textContent = '↑ ' + tx.toFixed(2);
-  updateNetChart();
+  $('sb-net-k').textContent = t('mon.network');
+  $('sb-net').textContent = '↓ ' + fmtNum(rx, 2);
+  $('sb-net-sub').textContent = '↑ ' + fmtNum(tx, 2) + ' Mbit/s';
+  const max = Math.max(...netRxHistory, ...netTxHistory, 0.01);
+  $('sb-rx-line').setAttribute('points', sparkPoints(netRxHistory, 120, 16, max));
+  $('sb-tx-line').setAttribute('points', sparkPoints(netTxHistory, 120, 16, max));
 
-  // Disks
-  diskData = m.disks || [];
-  renderDisks();
+  const temp = (m.temps || []).slice().sort((a, b) => b.value - a.value)[0];
+  $('sb-temp-k').textContent = temp ? t('mon.tempOf', { label: temp.label }) : t('mon.temperature');
+  $('sb-temp').textContent = temp ? temp.value + ' °C' : '–';
+  $('sb-temp-sub').textContent = sys.uptime ? t('mon.uptimeLabel', { v: fmtUptime(sys.uptime) }) : '';
+  const tb = $('sb-temp');
+  tb.style.color = temp && temp.value > 80 ? 'var(--danger)' : temp && temp.value > 65 ? 'var(--warn)' : '';
 
-  // Temperaturen
-  const tempsBox = document.getElementById('mon-temps-body');
-  if (m.temps && m.temps.length) {
-    tempsBox.innerHTML = m.temps.map((t) => {
-      const cls = t.value > 80 ? 'hot' : t.value > 60 ? 'warm' : '';
-      return `<div class="mon-temp-row">
-        <span class="mon-temp-key">${esc(t.label)}</span>
-        <span class="mon-temp-val ${cls}">${t.value}°C</span>
-      </div>`;
-    }).join('');
-  } else {
-    tempsBox.innerHTML = `<div class="mon-sub">${t('mon.noSensors')}</div>`;
-  }
-
-  // System-Info
-  const sys = m.system || {};
-  document.getElementById('mon-hostname').textContent  = sys.hostname || '–';
-  document.getElementById('mon-uptime').textContent    = sys.uptime ? fmtUptime(sys.uptime) : '–';
-  const la = sys.loadavg || [];
-  document.getElementById('mon-load').textContent      = la.length ? la.map((v) => v.toFixed(2)).join(' ') : '–';
-  document.getElementById('mon-ctr-stat').textContent  = sys.running != null ? `${sys.running} / ${sys.containers} running` : '–';
-  document.getElementById('mon-docker-ver').textContent = sys.dockerVersion || '–';
+  // Seitenleiste: Servername und Adresse
+  if (sys.hostname) $('side-hostname').textContent = sys.hostname;
+  if (!$('side-hostip').textContent) $('side-hostip').textContent = location.hostname;
+  if (_currentView === 'overview') renderOverviewHead();
 }
 
 // ---------- Container ----------
+// Tabelle, gruppiert nach Compose-Stack: Name links, Status, Ports, seit
+// wann, Aktionen rechts. Am Handy werden die Zeilen zu Karten.
+let _containerFilter = '';
+
 async function loadContainers() {
   const box = document.getElementById('containers');
   try {
     const list = await api('GET', '/api/containers');
     _cdListData = list;
-    if (!list.length) {
-      box.innerHTML = `<div class="empty"><div class="big">▣</div>${t('containers.empty')}<br><span class="muted">${t('containers.emptyHint')}</span></div>`;
-      return;
-    }
-    box.innerHTML = list.map(containerRow).join('');
+    renderContainers();
+    renderContainersHead();
+    if (_currentView === 'overview') renderOverview();
   } catch (e) {
-    // No connection: leave the last list in place (greyed out by the banner).
+    // Keine Verbindung: alte Liste bleibt stehen (das Banner graut sie aus).
     if (window.hearthConnection?.isOffline()) return;
-    box.innerHTML = `<div class="empty"><div class="big">⚠</div>${esc(e.message)}</div>`;
+    box.innerHTML = `<div class="note danger"><span class="note-text">${esc(e.message)}</span></div>`;
   }
+}
+
+function renderContainersHead() {
+  const list = _cdListData || [];
+  const running = list.filter((c) => c.state === 'running').length;
+  const loops = list.filter((c) => c.restartLoop).length;
+  const updates = list.filter((c) => _updateMap[c.id]?.hasUpdate).length;
+  const parts = [t('containers.subRunning', { n: running }), t('containers.subStopped', { n: list.length - running - loops })];
+  if (loops) parts.push(t('containers.subLoop', { n: loops }));
+  if (updates) parts.push(t('containers.subUpdates', { n: updates }));
+  const sub = document.getElementById('containers-sub');
+  if (sub) sub.textContent = list.length ? parts.join(' · ') : '';
+  const cnt = document.getElementById('nav-count-containers');
+  if (cnt) cnt.textContent = list.length ? String(list.length) : '';
+}
+
+function containerStack(c) {
+  const l = c.labels || {};
+  return l['com.docker.compose.project'] || '';
+}
+
+function renderContainers() {
+  const box = document.getElementById('containers');
+  const all = _cdListData || [];
+  if (!all.length) {
+    box.innerHTML = `<div class="empty"><span class="empty-title">${esc(t('containers.empty'))}</span><span>${esc(t('containers.emptyHint'))}</span>
+      <button class="btn primary" type="button" onclick="document.getElementById('new-container').click()">${esc(t('containers.new'))}</button></div>`;
+    return;
+  }
+  const q = _containerFilter.trim().toLowerCase();
+  const list = q ? all.filter((c) => `${c.name} ${c.image} ${containerStack(c)}`.toLowerCase().includes(q)) : all;
+  if (!list.length) { box.innerHTML = `<div class="empty">${esc(t('containers.noMatch', { q: _containerFilter }))}</div>`; return; }
+  const groups = new Map();
+  for (const c of list) {
+    const k = containerStack(c);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(c);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+  box.innerHTML = keys.map((k) => {
+    const rows = groups.get(k).sort((a, b) => a.name.localeCompare(b.name)).map(containerRow).join('');
+    const title = k ? esc(k) : esc(t('containers.noStack'));
+    const count = groups.get(k).length;
+    return `<section class="page-section">
+      <div class="section-head"><h2 class="section-title">${title}</h2><span class="caption">${esc(t('containers.count', { n: count }))}</span></div>
+      <table class="t cards"><thead><tr>
+        <th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('col.status'))}</th><th scope="col">${esc(t('col.ports'))}</th>
+        <th scope="col" class="hide-sm">${esc(t('col.started'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th>
+      </tr></thead><tbody>${rows}</tbody></table>
+    </section>`;
+  }).join('');
+}
+
+// "Up 2 days (healthy)" → "vor 2 Tagen"
+// "vor 3 Wochen" aus einem Zeitpunkt (ms)
+function relTime(ms) {
+  const secs = (ms - Date.now()) / 1000;
+  const units = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
+  try {
+    const f = new Intl.RelativeTimeFormat(document.documentElement.lang || 'de', { numeric: 'auto' });
+    for (const [u, s] of units) if (Math.abs(secs) >= s) return f.format(Math.round(secs / s), u);
+    return f.format(0, 'minute');
+  } catch (_) { return new Date(ms).toLocaleDateString(); }
+}
+
+function containerSince(c) {
+  const m = String(c.status || '').match(/^Up (?:(About )?(an?|\d+|Less than a) (second|minute|hour|day|week|month|year)s?)/i);
+  if (!m) return c.state === 'running' ? '' : '–';
+  const n = /^an?$/i.test(m[2]) ? 1 : /less/i.test(m[2]) ? 1 : Number(m[2]);
+  const unit = m[3].toLowerCase();
+  try {
+    return new Intl.RelativeTimeFormat(document.documentElement.lang || 'de', { numeric: 'auto' }).format(-n, unit);
+  } catch (_) { return c.status; }
 }
 
 // "Startet ständig neu · 14 Neustarts in 10 Minuten · beendet mit Code 1"
@@ -247,7 +363,19 @@ function restartLoopText(loop) {
 // Update-Cache: { containerId → { hasUpdate, image } }
 let _updateMap = {};
 
-// Container-Zeile: kein Aktionsbutton, nur klickbar
+const ICON_OPEN = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M9 3h4v4M13 3L7 9"/><path d="M11 9.5V12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1h2.5"/></svg>';
+const ICON_LOGS = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 7h10M3 10h7M3 13h5"/></svg>';
+const ICON_RESTART = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3"/></svg>';
+const ICON_START = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z"/></svg>';
+const ICON_WHALE = '<svg class="icon icon-lg" aria-hidden="true"><use href="#icon-whale"/></svg>';
+const ico = (name, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
+const ICON_MORE = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg>';
+
+function containerStateText(state) {
+  const key = { exited: 'containers.stopped', created: 'containers.stateCreated', paused: 'containers.statePaused', restarting: 'containers.stateRestarting', dead: 'containers.stateDead', removing: 'containers.stateRemoving' }[state];
+  return key ? t(key) : state;
+}
+
 function containerRow(c) {
   const running = c.state === 'running';
   const seen = new Set();
@@ -257,52 +385,66 @@ function containerRow(c) {
     if (seen.has(key)) return false;
     seen.add(key); return true;
   });
-  const portBadges = ports.slice(0, 4).map((p) => `<span class="port">${p.publicPort}→${p.privatePort}</span>`).join('') +
-    (ports.length > 4 ? `<span class="port" style="opacity:.6">+${ports.length - 4}</span>` : '');
+  const portText = ports.slice(0, 3).map((p) => `${p.publicPort} → ${p.privatePort}`).join('<br>') +
+    (ports.length > 3 ? `<br><span class="faint">+${ports.length - 3}</span>` : '');
   const webUrl = getContainerWebUrl(c);
-  const openBtn = webUrl
-    ? `<a href="${esc(safeUrl(webUrl))}" target="_blank" rel="noopener"
-         class="btn sm ghost row-open-btn" title="Open in new tab"
-         onclick="event.stopPropagation()">↗</a>`
-    : '';
   const upd = _updateMap[c.id];
-  const updateBadge = upd?.hasUpdate
-    ? `<span class="update-dot" title="Update available" data-update-id="${esc(c.id)}" data-update-name="${esc(c.name)}">↑</span>`
-    : '';
-  // Icon: hearth.icon label takes priority; fallback to Docker Hub logo
-  const iconSrc = (c.labels || {})['hearth.icon']
-    || `/api/dockerhub/logo?image=${encodeURIComponent(c.image.split(':')[0])}`;
-  const iconEl = `<div class="c-row-icon" data-cid-icon="${esc(c.id)}">
-    <img src="${esc(iconSrc)}" alt="" loading="lazy"
-         onerror="this.style.display='none';this.parentNode.textContent='🐳'">
-  </div>`;
+  const isSelf = String((c.labels || {})['hearth.self']).toLowerCase() === 'true';
+  const badges = (upd?.hasUpdate ? `<button class="badge accent" type="button" data-update-id="${esc(c.id)}" data-update-name="${esc(c.name)}" title="${esc(t('containers.updateNow'))}">${esc(t('containers.update'))}</button>` : '');
+  const iconSrc = (c.labels || {})['hearth.icon'] || `/api/dockerhub/logo?image=${encodeURIComponent(c.image.split(':')[0])}`;
+  const initial = esc((c.name[0] || '?').toUpperCase());
+  let status;
+  if (c.restartLoop) {
+    status = `<span class="status warn"><svg class="icon icon-sm loop-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3"/></svg>${esc(t('containers.restartLoop'))}</span>
+      <div class="sub c-loop-sub">${esc(restartLoopText(c.restartLoop))}</div>`;
+  } else if (running) {
+    status = `<span class="status ok"><span class="dot"></span>${esc(t('containers.running'))}</span>`;
+  } else {
+    status = `<span class="status off"><span class="dot"></span>${esc(containerStateText(c.state))}</span>`;
+  }
+  const actions = [
+    webUrl && running ? `<a class="ib" href="${esc(safeUrl(webUrl))}" target="_blank" rel="noopener" data-noopen title="${esc(t('containers.open'))}" aria-label="${esc(t('containers.open'))}">${ICON_OPEN}</a>` : '',
+    `<button class="ib" type="button" data-act="logs" title="${esc(t('containers.logs'))}" aria-label="${esc(t('containers.logs'))}">${ICON_LOGS}</button>`,
+    !isSelf ? (running
+      ? `<button class="ib" type="button" data-act="restart" title="${esc(t('containers.restart'))}" aria-label="${esc(t('containers.restart'))}">${ICON_RESTART}</button>`
+      : `<button class="ib" type="button" data-act="start" title="${esc(t('containers.start'))}" aria-label="${esc(t('containers.start'))}">${ICON_START}</button>`) : '',
+    `<button class="ib" type="button" data-act="more" title="${esc(t('containers.more'))}" aria-label="${esc(t('containers.more'))}">${ICON_MORE}</button>`,
+  ].join('');
   return `
-    <div class="row row-clickable" data-cid="${esc(c.id)}" data-cname="${esc(c.name)}">
-      ${iconEl}
-      <div class="main">
-        <div class="title">
-          ${esc(c.name)}
-          ${c.restartLoop
-            ? `<span class="pill loop"><svg class="loop-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3"/></svg>${t('containers.restartLoop')}</span>`
-            : `<span class="pill ${running ? 'running' : 'stopped'}"><span class="dot"></span>${running ? t('containers.running') : esc(c.state)}</span>`}
-          ${updateBadge}
-        </div>
-        ${c.restartLoop ? `<div class="c-loop-sub">${esc(restartLoopText(c.restartLoop))}</div>` : ''}
-        <div class="meta">${esc(c.image)} · ${esc(c.status)}</div>
-        <div class="ports">${portBadges}</div>
-      </div>
-      ${openBtn}
-      <span class="row-chevron">›</span>
-    </div>`;
+    <tr class="clickable${c.restartLoop ? ' is-loop' : ''}" data-cid="${esc(c.id)}" data-cname="${esc(c.name)}">
+      <th scope="row"><div class="name">
+        <span class="avatar" data-cid-icon="${esc(c.id)}"><img src="${esc(iconSrc)}" alt="" loading="lazy" onload="this.parentNode.classList.add('has-img')" onerror="this.remove()">${initial}</span>
+        <div class="name-main"><div><span class="title">${esc(c.name)}</span> ${badges}${isSelf ? ` <span class="badge">${esc(t('containers.system'))}</span>` : ''}</div>
+        <div class="sub mono">${esc(c.image)}</div></div></div></th>
+      <td data-label="${esc(t('col.status'))}">${status}</td>
+      <td data-label="${esc(t('col.ports'))}" class="mono">${portText || '<span class="faint">–</span>'}</td>
+      <td class="hide-sm">${esc(containerSince(c))}</td>
+      <td><div class="actions">${actions}</div></td>
+    </tr>`;
 }
 
-document.getElementById('containers').addEventListener('click', (e) => {
-  // Update badge clicked
+document.getElementById('containers-search').addEventListener('input', (e) => { _containerFilter = e.target.value; renderContainers(); });
+
+document.getElementById('containers').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-noopen]')) return;
   const upd = e.target.closest('[data-update-id]');
   if (upd) { e.stopPropagation(); updateContainer(upd.dataset.updateId, upd.dataset.updateName); return; }
-  // Row click → open detail
   const row = e.target.closest('[data-cid]');
-  if (row) openContainerDetail(row.dataset.cid, row.dataset.cname);
+  if (!row) return;
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  const { cid, cname } = row.dataset;
+  if (act === 'logs') return openLogs(cid, cname);
+  if (act === 'restart' || act === 'start') {
+    const btn = e.target.closest('[data-act]');
+    btn.disabled = true;
+    try {
+      await api('POST', `/api/containers/${cid}/${act}`);
+      toast(t(act === 'restart' ? 'toast.restarted' : 'toast.started', { name: cname }));
+    } catch (err) { showDockerError(err.message); }
+    btn.disabled = false;
+    return loadContainers();
+  }
+  openContainerDetail(cid, cname);
 });
 
 // ---------- Container-Detail-Modal ----------
@@ -375,7 +517,7 @@ function edPortRow(host = '', container = '', proto = 'tcp') {
       <option value="tcp" ${proto === 'tcp' ? 'selected' : ''}>TCP</option>
       <option value="udp" ${proto === 'udp' ? 'selected' : ''}>UDP</option>
     </select>
-    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()">✕</button>`;
+    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>`;
   return d;
 }
 
@@ -385,7 +527,7 @@ function edVolRow(host = '', container = '') {
   d.innerHTML = `
     <input class="input" placeholder="/host/path" data-k="host" value="${esc(host)}" />
     <input class="input" placeholder="/container/path" data-k="container" value="${esc(container)}" />
-    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()">✕</button>`;
+    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>`;
   return d;
 }
 
@@ -395,7 +537,7 @@ function edKvRow(k = '', v = '', kPh = 'KEY', vPh = 'value') {
   d.innerHTML = `
     <input class="input" placeholder="${kPh}" data-k="key" value="${esc(k)}" />
     <input class="input" placeholder="${vPh}" data-k="value" value="${esc(v)}" />
-    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()">✕</button>`;
+    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>`;
   return d;
 }
 
@@ -417,7 +559,7 @@ document.getElementById('cd-edit-btn').addEventListener('click', async () => {
   } catch (e) {
     showDockerError(e.message);
   } finally {
-    btn.textContent = '✎ Bearbeiten'; btn.disabled = false;
+    btn.textContent = t('cd.edit'); btn.disabled = false;
   }
 });
 
@@ -561,7 +703,7 @@ document.getElementById('cd-save-btn').addEventListener('click', async () => {
   } catch (e) {
     showDockerError(e.message);
   } finally {
-    btn.disabled = false; btn.textContent = '💾 Save & Restart';
+    btn.disabled = false; btn.textContent = t('cd.save');
   }
 });
 
@@ -570,7 +712,7 @@ async function cdContainerAction(act) {
   try {
     if (act === 'delete') {
       const name = document.getElementById('cd-name-label').textContent;
-      if (!confirm(t('containers.confirmRemove', { name }))) return;
+      if (!await hearthConfirm({ title: t('containers.confirmRemove', { name }), confirm: t('confirm.delete') })) return;
       await api('DELETE', `/api/containers/${_cdCurrentId}?force=true`);
       toast(t('toast.containerDeleted'));
       closeModal('modal-cd');
@@ -676,54 +818,74 @@ document.getElementById('logs-live').addEventListener('change', (e) => {
 
 // ---------- Images ----------
 async function pruneImages() {
-  if (!confirm('Ungenutzte Images (<none>:<none>) löschen? Das spart Speicherplatz.')) return;
+  if (!await hearthConfirm({ title: 'Ungenutzte Images (<none>:<none>) löschen? Das spart Speicherplatz.', confirm: t('confirm.delete') })) return;
   const btn = document.getElementById('prune-images');
-  if (btn) { btn.disabled = true; btn.textContent = '⟳ Räume auf…'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Räume auf…'; }
   try {
     const r = await api('POST', '/api/images/prune');
     toast(`${r.deleted} Image(s) gelöscht · ${fmtBytes(r.freed)} freigegeben`);
     loadImages();
   } catch (e) { toast(e.message, 'error'); }
-  finally { if (btn) { btn.disabled = false; btn.textContent = '🧹 Aufräumen'; } }
+  finally { if (btn) { btn.disabled = false; btn.textContent = t('images.prune'); } }
 }
 
 async function loadImages() {
   const box = document.getElementById('images');
   try {
-    const list = await api('GET', '/api/images');
+    const [list, containers] = await Promise.all([
+      api('GET', '/api/images'),
+      _cdListData ? Promise.resolve(_cdListData) : api('GET', '/api/containers').catch(() => []),
+    ]);
+    if (!_cdListData) _cdListData = containers;
     if (!list.length) {
-      box.innerHTML = `<div class="empty"><div class="big">◳</div>${t('images.empty')}</div>`;
+      box.innerHTML = `<div class="empty">${t('images.empty')}</div>`;
       return;
     }
-    box.innerHTML = list
-      .map((img) => {
-        const tags = img.tags.length ? img.tags : ['<untagged>'];
-        const tag0 = tags[0];
-        const registry = tag0.includes('/') ? tag0.split('/')[0] : 'docker.io';
-        const isGhcr = registry.includes('ghcr.io');
-        const isGitlab = registry.includes('gitlab');
-        const regIcon = isGhcr ? '⬡' : isGitlab ? '🦊' : '🐳';
-        const tagDisplay = tags.join(', ');
-        return `<div class="row">
-          <div class="main">
-            <div class="title"><span style="opacity:.5;margin-right:5px">${regIcon}</span>${esc(tagDisplay)}</div>
-            <div class="meta">${esc(img.id.replace('sha256:', '').slice(0, 12))} · ${fmtBytes(img.size)}</div>
-          </div>
-          <div class="actions">
-            <button class="btn sm danger" data-img="${esc(img.id)}">🗑</button>
-          </div>
-        </div>`;
-      })
-      .join('');
+    const used = new Map();
+    for (const c of _cdListData || []) {
+      if (!c.imageId) continue;
+      if (!used.has(c.imageId)) used.set(c.imageId, []);
+      used.get(c.imageId).push(c);
+    }
+    const total = list.reduce((a, i) => a + (i.size || 0), 0);
+    const unused = list.filter((i) => !used.has(i.id)).length;
+    const sub = document.getElementById('images-sub');
+    if (sub) sub.textContent = t('images.sub', { n: list.length, size: fmtBytes(total), unused });
+    box.innerHTML = `<table class="t cards"><thead><tr>
+        <th scope="col">${esc(t('images.colImage'))}</th><th scope="col">${esc(t('images.colTag'))}</th>
+        <th scope="col">${esc(t('images.colSize'))}</th><th scope="col">${esc(t('col.created'))}</th>
+        <th scope="col">${esc(t('images.colUsedBy'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th>
+      </tr></thead><tbody>${list.map((img) => {
+        const ref = img.tags[0] || '';
+        const colon = ref.lastIndexOf(':');
+        const repo = ref ? ref.slice(0, colon > 0 ? colon : undefined) : t('images.untagged');
+        const tag = colon > 0 ? ref.slice(colon + 1) : '';
+        const more = img.tags.length > 1 ? ` <span class="faint">+${img.tags.length - 1}</span>` : '';
+        const users = used.get(img.id) || [];
+        const usedHtml = users.length
+          ? users.map((c) => `<a href="#" data-img-container="${esc(c.id)}">${esc(c.name)}</a>`).join(', ')
+          : `<span class="faint">${esc(t('images.unused'))}</span>`;
+        const created = img.created ? relTime(img.created * 1000) : '–';
+        return `<tr>
+          <th scope="row"><div class="name"><div class="name-main"><div class="title">${esc(repo)}</div><div class="sub mono">${esc(img.id.slice(0, 19))}…</div></div></div></th>
+          <td data-label="${esc(t('images.colTag'))}"><span class="mono">${esc(tag || '–')}</span>${more}</td>
+          <td data-label="${esc(t('images.colSize'))}"><span class="mono">${fmtBytes(img.size)}</span></td>
+          <td data-label="${esc(t('col.created'))}"><span class="muted">${esc(created)}</span></td>
+          <td data-label="${esc(t('images.colUsedBy'))}">${usedHtml}</td>
+          <td><div class="actions"><button class="ib danger" type="button" data-img="${esc(img.id)}" aria-label="${esc(t('images.delete'))}" title="${esc(t('images.delete'))}">${ico('trash')}</button></div></td>
+        </tr>`;
+      }).join('')}</tbody></table>`;
   } catch (e) {
-    box.innerHTML = `<div class="empty"><div class="big">⚠</div>${esc(e.message)}</div>`;
+    box.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
 
 document.getElementById('images').addEventListener('click', async (e) => {
+  const link = e.target.closest('[data-img-container]');
+  if (link) { e.preventDefault(); openContainerDetail(link.dataset.imgContainer); return; }
   const btn = e.target.closest('[data-img]');
   if (!btn) return;
-  if (!confirm(t('images.confirmRemove'))) return;
+  if (!await hearthConfirm({ title: t('images.confirmRemove'), confirm: t('confirm.delete') })) return;
   try {
     await api('DELETE', `/api/images/${encodeURIComponent(btn.dataset.img)}?force=true`);
     toast(t('toast.imageDeleted'));
@@ -754,7 +916,11 @@ document.getElementById('pull-image').addEventListener('click', async () => {
 
 // ---------- Dateimanager ----------
 let currentPath = '/';
-let fileClipboard = null; // { action: 'copy'|'cut', path, name }
+let fileClipboard = null; // { action: 'copy'|'cut', items: [{ path, name }] }
+// Auswahl im aktuellen Ordner (Pfade); fileItems in Anzeigereihenfolge
+const fileSel = new Set();
+let fileItems = [];
+let fileSelAnchor = null;
 const fileNav = { history: ['/'], idx: 0 };
 
 function navigate(p) {
@@ -800,7 +966,7 @@ document.getElementById('fm-up').addEventListener('click', navigateUp);
 function renderCrumbs() {
   const parts = currentPath.split('/').filter(Boolean);
   let acc = '';
-  let html = `<a href="#" data-path="/">&#x2302;</a>`;
+  let html = `<a href="#" class="crumb-home" data-path="/" title="${esc(t('files.home'))}" aria-label="${esc(t('files.home'))}">${ico('home')}</a>`;
   parts.forEach((p) => {
     acc += '/' + p;
     html += ` <span class="crumb-sep">/</span> <a href="#" data-path="${esc(acc)}">${esc(p)}</a>`;
@@ -838,7 +1004,7 @@ async function loadVolumes() {
         : '';
       const isActive = currentPath === v.path || currentPath.startsWith(v.path + '/');
       return `<div class="fm-vol-item${isActive ? ' active' : ''}" data-vol-path="${esc(v.path)}">
-        <svg class="fm-vol-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M20 8H4V6h16v2zm-2-4H6v2h12V4zm4 10v6c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-6c0-1.1.9-2 2-2h16c1.1 0 2 .9 2 2zm-3 3c0-.55-.45-1-1-1s-1 .45-1 1 .45 1 1 1 1-.45 1-1z"/></svg>
+        ${ico('hdd', 'icon fm-vol-icon')}
         <div class="fm-vol-info">
           <div class="fm-vol-name">${esc(v.name)}</div>
           ${usedStr ? `<div class="fm-vol-usage">${usedStr}</div>` : ''}
@@ -869,19 +1035,14 @@ function getFileIconClass(name, isDir) {
   return '';
 }
 
-const FILE_ICONS = {
-  dir:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2z"/></svg>`,
-  img:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`,
-  vid:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>`,
-  aud:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`,
-  arc:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 6h-2.18c.07-.44.18-.88.18-1.36C18 2.98 16.76 2 15.36 2c-.86 0-1.6.36-2.1.93l-.26.29-.26-.29C12.24 2.36 11.5 2 10.64 2 9.24 2 8 2.98 8 4.64c0 .48.11.92.18 1.36H6c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 10h-4v-2h4v2zm1-4H9v-2h6v2z"/></svg>`,
-  code: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
-  doc:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM8 13h8v2H8zm0-4h3v2H8z"/></svg>`,
-  '':   `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`,
-};
+const FILE_ICONS = { dir: 'folder-solid', img: 'file-image', vid: 'file-video', aud: 'file-audio', arc: 'file-archive', code: 'file-code', doc: 'file-text', '': 'file-blank' };
 
 async function loadFiles(p) {
-  currentPath = p || '/';
+  const next = p || '/';
+  if (next !== currentPath) { fileSel.clear(); fileSelAnchor = null; }
+  currentPath = next;
+  fileItems = [];
+  updateFileNavBtns();
   renderCrumbs();
   updateSidebarActive();
   const box = document.getElementById('files');
@@ -889,14 +1050,133 @@ async function loadFiles(p) {
   try {
     const data = await api('GET', '/api/files?path=' + encodeURIComponent(currentPath));
     if (!data.items.length) {
-      box.innerHTML = `<div class="empty"><div class="big">∅</div>${t('files.empty')}</div>`;
+      box.innerHTML = `<div class="empty">${t('files.empty')}</div>`;
       return;
     }
-    box.innerHTML = data.items.map(fileRow).join('');
+    fileItems = data.items.map((f) => ({ ...f, path: (currentPath === '/' ? '' : currentPath) + '/' + f.name }));
+    const present = new Set(fileItems.map((f) => f.path));
+    [...fileSel].forEach((x) => { if (!present.has(x)) fileSel.delete(x); });
+    box.innerHTML = fileListHead() + data.items.map(fileRow).join('');
+    updateFileSel();
   } catch (e) {
-    box.innerHTML = `<div class="empty"><div class="big">⚠</div>${esc(e.message)}</div>`;
+    box.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
+
+function fileListHead() {
+  const b = (act, icon, key, cls = 'ib') => `<button class="${cls}" type="button" data-bulk="${act}" title="${esc(t(key))}" aria-label="${esc(t(key))}">${ico(icon)}</button>`;
+  return `<div class="fm-list-head" id="fm-list-head">
+    <label class="fm-check"><input type="checkbox" id="fm-sel-all" aria-label="${esc(t('files.selectAll'))}"></label>
+    <div class="fm-sel-info" id="fm-sel-info" aria-live="polite"></div>
+    <div class="fm-sel-actions" id="fm-sel-actions" hidden>
+      ${b('edit', 'file-pen', 'files.edit')}${b('rn', 'pencil', 'files.rename')}${b('dl', 'download', 'files.downloadSelection')}${b('cp', 'copy', 'files.copy')}${b('cut', 'scissors', 'files.cut')}${b('del', 'trash', 'files.delete', 'ib danger')}
+      <span class="fm-sel-sep" aria-hidden="true"></span>${b('clear', 'x', 'files.clearSelection')}
+    </div>
+  </div>`;
+}
+
+function updateFileSel() {
+  const n = fileSel.size;
+  document.querySelectorAll('#files .fm-file-row').forEach((row) => {
+    const on = fileSel.has(row.dataset.path);
+    row.classList.toggle('selected', on);
+    row.setAttribute('aria-selected', on ? 'true' : 'false');
+    const cb = row.querySelector('.fm-check input');
+    if (cb) cb.checked = on;
+  });
+  const all = document.getElementById('fm-sel-all');
+  if (all) { all.checked = n > 0 && n === fileItems.length; all.indeterminate = n > 0 && n < fileItems.length; }
+  const head = document.getElementById('fm-list-head');
+  if (head) head.classList.toggle('has-sel', n > 0);
+  const info = document.getElementById('fm-sel-info');
+  if (info) info.textContent = n ? t('files.selected', { n }) : t('files.itemCount', { n: fileItems.length });
+  const acts = document.getElementById('fm-sel-actions');
+  if (acts) {
+    acts.hidden = !n;
+    const one = n === 1 ? fileItems.find((f) => fileSel.has(f.path)) : null;
+    acts.querySelector('[data-bulk="rn"]').hidden = !one;
+    acts.querySelector('[data-bulk="edit"]').hidden = !(one && isEditable(one.name, one.isDir));
+  }
+}
+
+function updateFileNavBtns() {
+  document.getElementById('fm-back').disabled = fileNav.idx <= 0;
+  document.getElementById('fm-forward').disabled = fileNav.idx >= fileNav.history.length - 1;
+  document.getElementById('fm-up').disabled = currentPath === '/';
+}
+
+function setFileSel(paths, on) {
+  paths.forEach((p) => (on ? fileSel.add(p) : fileSel.delete(p)));
+  updateFileSel();
+}
+
+// Umschalt+Klick: alles zwischen dem letzten Klick und diesem
+function selectFileRange(toPath) {
+  const order = fileItems.map((f) => f.path);
+  const a = order.indexOf(fileSelAnchor), b = order.indexOf(toPath);
+  if (a < 0 || b < 0) return setFileSel([toPath], !fileSel.has(toPath));
+  setFileSel(order.slice(Math.min(a, b), Math.max(a, b) + 1), true);
+}
+
+function selectedFileItems() {
+  return fileItems.filter((f) => fileSel.has(f.path)).map((f) => ({ path: f.path, name: f.name }));
+}
+
+function setFileClipboard(action, items) {
+  if (!items.length) return;
+  fileClipboard = { action, items };
+  const btn = document.getElementById('fm-paste-btn');
+  btn.style.display = '';
+  btn.textContent = items.length > 1 ? t('files.pasteN', { n: items.length }) : t('files.paste');
+  const what = items.length > 1 ? t('files.nItems', { n: items.length }) : items[0].name;
+  toast(t(action === 'copy' ? 'toast.copied' : 'toast.cut') + ': ' + what);
+}
+
+async function deleteFileItems(items) {
+  if (!items.length) return;
+  const one = items.length === 1;
+  const names = items.slice(0, 5).map((i) => i.name).join(', ') + (items.length > 5 ? ', …' : '');
+  if (!await hearthConfirm({
+    title: one ? t('files.confirmRemove', { name: items[0].name }) : t('files.confirmRemoveN', { n: items.length }),
+    text: one ? undefined : names,
+    confirm: t('confirm.delete'),
+  })) return;
+  let failed = 0;
+  for (const it of items) {
+    try { await api('DELETE', '/api/files?path=' + encodeURIComponent(it.path)); } catch (_) { failed++; }
+  }
+  if (failed) toast(t('files.bulkFailed', { n: failed }), 'error');
+  else toast(one ? t('toast.fileDeleted') : t('files.deletedN', { n: items.length }));
+  loadFiles(currentPath);
+}
+
+function downloadFileItems(items) {
+  if (!items.length) return;
+  window.location = '/api/files/download?' + items.map((i) => 'path=' + encodeURIComponent(i.path)).join('&');
+}
+
+document.getElementById('files').addEventListener('change', (e) => {
+  if (e.target.id === 'fm-sel-all') {
+    setFileSel(fileItems.map((f) => f.path), e.target.checked);
+    fileSelAnchor = null;
+  }
+});
+
+// Strg/⌘ A, Esc und Entf im Dateimanager
+document.addEventListener('keydown', (e) => {
+  if (!document.getElementById('view-files')?.classList.contains('active')) return;
+  if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], dialog, .modal, .overlay')) return;
+  if (document.querySelector('.hc-dialog')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && fileItems.length) {
+    e.preventDefault();
+    setFileSel(fileItems.map((f) => f.path), true);
+  } else if (e.key === 'Escape' && fileSel.size) {
+    setFileSel([...fileSel], false);
+  } else if (e.key === 'Delete' && fileSel.size) {
+    e.preventDefault();
+    deleteFileItems(selectedFileItems());
+  }
+});
 
 const _EDITABLE_EXT = new Set([
   'txt','md','json','yaml','yml','env','conf','cfg','ini','sh','bash','py','js','ts',
@@ -914,30 +1194,61 @@ function fileRow(f) {
   const ic = getFileIconClass(f.name, f.isDir);
   const meta = f.isDir ? t('files.folder') : fmtBytes(f.size);
   const editBtn = isEditable(f.name, f.isDir)
-    ? `<button class="iconbtn" title="Bearbeiten" data-edit="${esc(full)}" data-name="${esc(f.name)}">&#9997;</button>`
+    ? `<button class="ib" type="button" title="${esc(t('files.edit'))}" aria-label="${esc(t('files.edit'))}" data-edit="${esc(full)}" data-name="${esc(f.name)}">${ico('file-pen')}</button>`
     : '';
   return `
     <div class="fm-file-row" data-path="${esc(full)}" data-isdir="${f.isDir}" data-name="${esc(f.name)}">
-      <div class="fm-file-icon ${ic}">${FILE_ICONS[ic] || FILE_ICONS['']}</div>
+      <label class="fm-check"><input type="checkbox" aria-label="${esc(t('files.select', { name: f.name }))}"></label>
+      <div class="fm-file-icon ${ic}">${ico(FILE_ICONS[ic] || FILE_ICONS[''], 'icon icon-lg')}</div>
       <div class="fm-file-name">${esc(f.name)}</div>
       <div class="fm-file-meta">${esc(meta)}&nbsp;·&nbsp;${fmtTime(f.mtime)}</div>
       <div class="fm-file-actions">
-        <button class="iconbtn" title="${f.isDir ? 'Als .tar.gz herunterladen' : 'Download'}" data-dl="${esc(full)}">&#8595;</button>
+        <button class="ib" type="button" title="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" aria-label="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" data-dl="${esc(full)}">${ico('download')}</button>
         ${editBtn}
-        <button class="iconbtn" title="${t('files.copy')}" data-cp="${esc(full)}" data-name="${esc(f.name)}">&#9138;</button>
-        <button class="iconbtn" title="${t('files.cut')}" data-cut="${esc(full)}" data-name="${esc(f.name)}">&#9988;</button>
-        <button class="iconbtn" title="${t('files.rename')}" data-rn="${esc(full)}" data-name="${esc(f.name)}">&#9998;</button>
-        <button class="iconbtn danger" title="${t('files.delete')}" data-del="${esc(full)}" data-name="${esc(f.name)}">&#128465;</button>
+        <button class="ib" type="button" title="${esc(t('files.copy'))}" aria-label="${esc(t('files.copy'))}" data-cp="${esc(full)}" data-name="${esc(f.name)}">${ico('copy')}</button>
+        <button class="ib" type="button" title="${esc(t('files.cut'))}" aria-label="${esc(t('files.cut'))}" data-cut="${esc(full)}" data-name="${esc(f.name)}">${ico('scissors')}</button>
+        <button class="ib" type="button" title="${esc(t('files.rename'))}" aria-label="${esc(t('files.rename'))}" data-rn="${esc(full)}" data-name="${esc(f.name)}">${ico('pencil')}</button>
+        <button class="ib danger" type="button" title="${esc(t('files.delete'))}" aria-label="${esc(t('files.delete'))}" data-del="${esc(full)}" data-name="${esc(f.name)}">${ico('trash')}</button>
       </div>
     </div>`;
 }
 
 document.getElementById('files').addEventListener('click', async (e) => {
+  const bulk = e.target.closest('[data-bulk]');
+  if (bulk) {
+    const items = selectedFileItems();
+    const act = bulk.dataset.bulk;
+    if (act === 'dl') downloadFileItems(items);
+    else if (act === 'cp') setFileClipboard('copy', items);
+    else if (act === 'cut') setFileClipboard('cut', items);
+    else if (act === 'del') deleteFileItems(items);
+    else if (act === 'clear') setFileSel([...fileSel], false);
+    else if ((act === 'rn' || act === 'edit') && items.length === 1) {
+      const btn = [...document.querySelectorAll('#files .fm-file-row')].find((r) => r.dataset.path === items[0].path)?.querySelector(act === 'rn' ? '[data-rn]' : '[data-edit]');
+      if (btn) btn.click();
+    }
+    return;
+  }
   const row = e.target.closest('.fm-file-row');
   if (!row) return;
+  const rp = row.dataset.path;
+
+  // Checkbox: an/aus, mit Umschalt ein Bereich
+  if (e.target.closest('.fm-check')) {
+    if (e.target.tagName !== 'INPUT') return; // Klick aufs Label löst den Input-Klick aus
+    if (e.shiftKey && fileSelAnchor) selectFileRange(rp);
+    else setFileSel([rp], e.target.checked);
+    fileSelAnchor = rp;
+    return;
+  }
 
   if (!e.target.closest('button')) {
-    if (row.dataset.isdir === 'true') return navigate(row.dataset.path);
+    if (e.shiftKey && fileSelAnchor) { e.preventDefault(); selectFileRange(rp); fileSelAnchor = rp; return; }
+    if (e.ctrlKey || e.metaKey) { setFileSel([rp], !fileSel.has(rp)); fileSelAnchor = rp; return; }
+    if (row.dataset.isdir === 'true') return navigate(rp);
+    // Klick auf eine Datei wählt sie aus
+    setFileSel([rp], !fileSel.has(rp));
+    fileSelAnchor = rp;
     return;
   }
 
@@ -955,17 +1266,13 @@ document.getElementById('files').addEventListener('click', async (e) => {
 
   const cp = e.target.closest('[data-cp]');
   if (cp) {
-    fileClipboard = { action: 'copy', path: cp.dataset.cp, name: cp.dataset.name };
-    document.getElementById('fm-paste-btn').style.display = '';
-    toast(t('toast.copied') + ': ' + cp.dataset.name);
+    setFileClipboard('copy', [{ path: cp.dataset.cp, name: cp.dataset.name }]);
     return;
   }
 
   const cut = e.target.closest('[data-cut]');
   if (cut) {
-    fileClipboard = { action: 'cut', path: cut.dataset.cut, name: cut.dataset.name };
-    document.getElementById('fm-paste-btn').style.display = '';
-    toast(t('toast.cut') + ': ' + cut.dataset.name);
+    setFileClipboard('cut', [{ path: cut.dataset.cut, name: cut.dataset.name }]);
     return;
   }
 
@@ -985,35 +1292,29 @@ document.getElementById('files').addEventListener('click', async (e) => {
   }
 
   const del = e.target.closest('[data-del]');
-  if (del) {
-    if (!confirm(t('files.confirmRemove', { name: del.dataset.name }))) return;
-    try {
-      await api('DELETE', '/api/files?path=' + encodeURIComponent(del.dataset.del));
-      toast(t('toast.fileDeleted'));
-      loadFiles(currentPath);
-    } catch (err) {
-      toast(err.message, 'error');
-    }
-  }
+  if (del) deleteFileItems([{ path: del.dataset.del, name: del.dataset.name }]);
 });
 
 document.getElementById('fm-paste-btn').addEventListener('click', async () => {
   if (!fileClipboard) return;
-  try {
-    if (fileClipboard.action === 'copy') {
-      await api('POST', '/api/files/copy', { from: fileClipboard.path, toDir: currentPath, name: fileClipboard.name });
-      toast(t('toast.pasted'));
-    } else {
-      const to = (currentPath === '/' ? '' : currentPath) + '/' + fileClipboard.name;
-      await api('POST', '/api/files/rename', { from: fileClipboard.path, to });
-      toast(t('toast.moved'));
-      fileClipboard = null;
-      document.getElementById('fm-paste-btn').style.display = 'none';
-    }
-    loadFiles(currentPath);
-  } catch (err) {
-    toast(err.message, 'error');
+  const { action, items } = fileClipboard;
+  let failed = 0, lastErr = '';
+  for (const it of items) {
+    try {
+      if (action === 'copy') {
+        await api('POST', '/api/files/copy', { from: it.path, toDir: currentPath, name: it.name });
+      } else {
+        await api('POST', '/api/files/rename', { from: it.path, to: (currentPath === '/' ? '' : currentPath) + '/' + it.name });
+      }
+    } catch (err) { failed++; lastErr = err.message; }
   }
+  if (failed) toast(items.length > 1 ? t('files.bulkFailed', { n: failed }) : lastErr, 'error');
+  else toast(t(action === 'copy' ? 'toast.pasted' : 'toast.moved'));
+  if (action === 'cut') {
+    fileClipboard = null;
+    document.getElementById('fm-paste-btn').style.display = 'none';
+  }
+  loadFiles(currentPath);
 });
 
 document.getElementById('mkdir').addEventListener('click', async () => {
@@ -1059,11 +1360,71 @@ async function uploadFiles(fileList) {
 }
 
 // ---------- Container-Erstellen-Modal ----------
+// Bestätigung für Aktionen, die etwas löschen, ersetzen oder abschalten.
+// Ersetzt confirm(): Titel als Frage, Erklärung, Knopf sagt, was passiert.
+// opts: Text (erste Zeile = Titel, Rest = Erklärung) oder
+//       { title, text, confirm, danger = true, typeToConfirm }
+function hearthConfirm(opts) {
+  if (typeof opts === 'string') {
+    const [first, ...rest] = opts.split('\n');
+    opts = { title: first, text: rest.join('\n').trim() };
+  }
+  if (!opts.text && String(opts.title).includes('\n')) {
+    const [first, ...rest] = String(opts.title).split('\n');
+    opts = { ...opts, title: first, text: rest.join('\n').trim() };
+  }
+  const { title, text = '', confirm: label = t('confirm.continue'), danger = true, typeToConfirm = '' } = opts;
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
+    const bd = document.createElement('div');
+    bd.className = 'modal-backdrop open hc-backdrop';
+    bd.innerHTML = `<div class="modal hc-dialog" role="alertdialog" aria-modal="true" aria-labelledby="hc-title">
+      <div class="modal-head"><h3 id="hc-title"></h3><button class="iconbtn" type="button" data-hc="cancel" aria-label="${esc(t('misc.close'))}">${ico('x')}</button></div>
+      ${text || typeToConfirm ? `<div class="modal-body"><p class="hc-text"></p>${typeToConfirm ? `<label class="field"><span class="hc-type-label"></span><input class="input mono" autocomplete="off" spellcheck="false"></label>` : ''}</div>` : ''}
+      <div class="modal-foot"><button class="btn" type="button" data-hc="cancel"></button><button class="btn ${danger ? 'danger solid' : 'primary'}" type="button" data-hc="ok"></button></div>
+    </div>`;
+    bd.querySelector('#hc-title').textContent = title;
+    const p = bd.querySelector('.hc-text');
+    if (p) p.textContent = text;
+    bd.querySelector('.modal-foot [data-hc="cancel"]').textContent = t('modal.cancel');
+    const ok = bd.querySelector('[data-hc="ok"]');
+    ok.textContent = label;
+    const input = bd.querySelector('.hc-dialog input');
+    if (input) {
+      bd.querySelector('.hc-type-label').textContent = t('confirm.typeName', { name: typeToConfirm });
+      input.placeholder = typeToConfirm;
+      ok.disabled = true;
+      input.addEventListener('input', () => { ok.disabled = input.value.trim() !== typeToConfirm; });
+    }
+    const done = (val) => {
+      document.removeEventListener('keydown', onKey, true);
+      bd.remove();
+      try { prevFocus?.focus(); } catch (_) {}
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); done(false); }
+      if (e.key === 'Enter' && input && document.activeElement === input && !ok.disabled) { e.preventDefault(); done(true); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    bd.addEventListener('click', (e) => {
+      if (e.target === bd) return done(false);
+      const b = e.target.closest('[data-hc]');
+      if (b) done(b.dataset.hc === 'ok');
+    });
+    document.body.appendChild(bd);
+    (input || bd.querySelector('.modal-foot [data-hc="cancel"]')).focus();
+  });
+}
+
 function openModal(id) {
+  // Einstellungen sind eine eigene Seite, kein Dialog mehr.
+  if (id === 'modal-settings') { showView('settings'); return; }
   document.getElementById(id).classList.add('open');
 }
 function closeModal(id) {
-  document.getElementById(id).classList.remove('open');
+  if (id === 'modal-settings') return;
+  document.getElementById(id)?.classList.remove('open');
 }
 document.querySelectorAll('[data-close]').forEach((b) =>
   b.addEventListener('click', () => b.closest('.modal-backdrop').classList.remove('open'))
@@ -1074,12 +1435,6 @@ document.querySelectorAll('.modal-backdrop').forEach((m) =>
   })
 );
 
-// Reset update row whenever the settings modal closes
-new MutationObserver(() => {
-  if (!document.getElementById('modal-settings').classList.contains('open')) {
-    setUpdateRowState(null);
-  }
-}).observe(document.getElementById('modal-settings'), { attributes: true, attributeFilter: ['class'] });
 
 // Branch-Wechsel → Update-Zeile auf "Jetzt prüfen" zurücksetzen
 document.getElementById('s-update-branch').addEventListener('change', () => setUpdateRowState(null));
@@ -1094,7 +1449,7 @@ function portRow(host = '', container = '', proto = 'tcp') {
       <option value="tcp" ${proto === 'tcp' ? 'selected' : ''}>TCP</option>
       <option value="udp" ${proto === 'udp' ? 'selected' : ''}>UDP</option>
     </select>
-    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()">✕</button>`;
+    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>`;
   return d;
 }
 function volRow(host = '', container = '') {
@@ -1103,7 +1458,7 @@ function volRow(host = '', container = '') {
   d.innerHTML = `
     <input class="input" placeholder="/host/path" data-k="host" value="${host}" />
     <input class="input" placeholder="/container/path" data-k="container" value="${container}" />
-    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()">✕</button>`;
+    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>`;
   return d;
 }
 function kvRow(kPh, vPh) {
@@ -1112,7 +1467,7 @@ function kvRow(kPh, vPh) {
   d.innerHTML = `
     <input class="input" placeholder="${kPh}" data-k="key" />
     <input class="input" placeholder="${vPh}" data-k="value" />
-    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()">✕</button>`;
+    <button class="iconbtn danger" type="button" onclick="this.parentNode.remove()" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>`;
   return d;
 }
 
@@ -1137,7 +1492,7 @@ document.getElementById('new-container').addEventListener('click', () => {
   document.getElementById('c-pull').checked = true;
   // Icon-Vorschau zurücksetzen
   ['c-icon-preview', 'c-icon-preview-sm'].forEach((id) => {
-    const el = document.getElementById(id); if (el) el.textContent = '🐳';
+    const el = document.getElementById(id); if (el) el.innerHTML = ICON_WHALE;
   });
   // Auf Form-Tab wechseln
   switchCreateTab('form');
@@ -1207,13 +1562,13 @@ document.getElementById('c-submit').addEventListener('click', async () => {
 // ---------- Settings ----------
 let _currentRole = null;
 
-function openSettings() {
-  closeSettingsCat();
-  openModal('modal-settings');
+let _settingsCat = 'general';
+function openSettings(cat) {
+  if (_currentView !== 'settings') { if (cat) _settingsCat = cat; showView('settings'); return; }
+  setUpdateRowState(null);
   loadSettings();
+  openSettingsCat(cat || _settingsCat);
 }
-document.getElementById('open-settings').addEventListener('click', openSettings);
-document.getElementById('btn-settings').addEventListener('click', openSettings);
 document.getElementById('s-lang').addEventListener('change', function () { applyLang(this.value); });
 
 // The nightly time applies to both the Hearth and the Linux auto-update,
@@ -1226,11 +1581,23 @@ function syncAutoUpdateTimeVisibility() {
 document.getElementById('s-autoupdate-enabled').addEventListener('change', syncAutoUpdateTimeVisibility);
 document.getElementById('s-autoupdate-linux').addEventListener('change', syncAutoUpdateTimeVisibility);
 
+// Ein Abschnitt zur Zeit; die Markierung im Menü gleitet mit.
 function openSettingsCat(cat) {
-  document.getElementById('s-overview').style.display = 'none';
+  if (!document.getElementById('s-cat-' + cat)) cat = 'general';
+  _settingsCat = cat;
   document.querySelectorAll('.s-detail').forEach(el => el.style.display = 'none');
   const panel = document.getElementById('s-cat-' + cat);
   if (panel) panel.style.display = 'block';
+  const menu = document.getElementById('s-overview');
+  let activeItem = null;
+  menu.querySelectorAll('.s-nav-item').forEach((it) => {
+    const on = (it.getAttribute('onclick') || '').includes(`'${cat}'`);
+    it.classList.toggle('active', on);
+    if (on) { it.setAttribute('aria-current', 'true'); activeItem = it; } else it.removeAttribute('aria-current');
+  });
+  moveNavMarker(menu, activeItem, true);
+  // Sicherheit und System speichern selbst; dort kein "Speichern"-Knopf
+  document.getElementById('settings-save').hidden = ['security', 'news', 'system', 'storage'].includes(cat);
   if (cat === 'appearance')      { loadThemeStatus(); loadSettingsThemePicker(); }
   if (cat === 'news')            loadChangelog();
   if (cat === 'notifications')   loadNotifSettings();
@@ -1238,10 +1605,7 @@ function openSettingsCat(cat) {
   if (cat === 'containerUpdates') loadContainerAutoUpdateSettings();
 }
 
-function closeSettingsCat() {
-  document.querySelectorAll('.s-detail').forEach(el => el.style.display = 'none');
-  document.getElementById('s-overview').style.display = 'block';
-}
+function closeSettingsCat() { /* Menü steht immer links; nichts zu schließen */ }
 
 async function loadSettings() {
   try {
@@ -1467,7 +1831,7 @@ function renderNotifications(list) {
     el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
     return;
   }
-  const icons = { update: '🔼', 'update-done': '✅', error: '⚠️', 'dpkg-broken': '⚠️', info: 'ℹ️' };
+  const icons = { update: ico('arrow-up'), 'update-done': ico('check-circle'), error: ico('alert'), 'dpkg-broken': ico('alert'), info: ico('info') };
   el.innerHTML = list.map(n => {
     const actionLabel = n.action?.fix === 'dpkg-repair' ? t('settings.dpkgRepairBtn') : n.action?.label;
     const actionBtn = actionLabel
@@ -1476,7 +1840,7 @@ function renderNotifications(list) {
       : '';
     return `
       <div class="notif-item unread" data-id="${n.id}" data-action='${JSON.stringify(n.action || {})}'>
-        <div class="notif-item-icon">${icons[n.type] || 'ℹ️'}</div>
+        <div class="notif-item-icon">${icons[n.type] || ico('info')}</div>
         <div class="notif-item-body">
           <div class="notif-item-title">${esc(n.title)}</div>
           <div class="notif-item-msg">${esc(n.body)}</div>
@@ -1555,10 +1919,10 @@ async function openNotifArchive() {
       listEl.innerHTML = `<div class="notif-empty">${t('notif.archiveEmpty')}</div>`;
       return;
     }
-    const icons = { update: '🔼', 'update-done': '✅', error: '⚠️', 'dpkg-broken': '⚠️', info: 'ℹ️' };
+    const icons = { update: ico('arrow-up'), 'update-done': ico('check-circle'), error: ico('alert'), 'dpkg-broken': ico('alert'), info: ico('info') };
     listEl.innerHTML = items.map(n => `
       <div class="notif-item notif-archive-item">
-        <div class="notif-item-icon">${icons[n.type] || 'ℹ️'}</div>
+        <div class="notif-item-icon">${icons[n.type] || ico('info')}</div>
         <div class="notif-item-body">
           <div class="notif-item-title">${esc(n.title)}</div>
           <div class="notif-item-msg">${esc(n.body)}</div>
@@ -1595,7 +1959,7 @@ async function loadNotifSettings() {
 }
 
 async function clearNotifArchive() {
-  if (!confirm(t('settings.notif.clearConfirm'))) return;
+  if (!await hearthConfirm({ title: t('settings.notif.clearConfirm'), confirm: t('confirm.delete') })) return;
   await api('DELETE', '/api/notifications/archive').catch(() => {});
   toast(t('settings.notif.clearDone'), 'ok');
   loadNotifSettings();
@@ -1605,7 +1969,7 @@ async function saveNotifMax() {
   const val = parseInt(document.getElementById('s-notif-max')?.value, 10);
   if (!val || val < 50) { toast(t('settings.notif.maxError'), 'error'); return; }
   await api('POST', '/api/notifications/archive/max', { max: val });
-  toast(t('settings.save') + ' ✓', 'ok');
+  toast(t('toast.settingsSaved'), 'ok');
 }
 
 // Poll for notifications every 30s
@@ -1649,11 +2013,11 @@ async function loadUserList() {
       <div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border)">
         <span style="flex:1;font-size:13px">${esc(u.username)}${u.username===me?' <span style="color:var(--text-dim)">(you)</span>':''}</span>
         <span class="s-badge" style="font-size:11px">${esc(u.role)}</span>
-        ${u.username !== me ? `<button class="btn sm danger" data-del="${esc(u.username)}">✕</button>` : ''}
+        ${u.username !== me ? `<button class="btn sm danger" data-del="${esc(u.username)}" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>` : ''}
       </div>`).join('');
     list.querySelectorAll('[data-del]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm(`Delete user "${btn.dataset.del}"?`)) return;
+        if (!await hearthConfirm({ title: `Delete user "${btn.dataset.del}"?`, confirm: t('confirm.delete') })) return;
         try { await api('DELETE', `/api/users/${btn.dataset.del}`); loadUserList(); } catch (e) { toast(e.message, 'error'); }
       });
     });
@@ -1931,14 +2295,14 @@ async function loadPasskeys() {
           <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k.name)}</div>
           <div style="font-size:11px;color:var(--text-faint)">${new Date(k.createdAt).toLocaleDateString()}</div>
         </div>
-        <button class="iconbtn" onclick="deletePasskey('${esc(k.id)}')" title="Passkey löschen" style="flex-shrink:0">✕</button>
+        <button class="iconbtn" onclick="deletePasskey('${esc(k.id)}')" title="Passkey löschen" style="flex-shrink:0" aria-label="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
       </div>
     `).join('');
   } catch (e) { toast(e.message, 'error'); }
 }
 
 async function deletePasskey(id) {
-  if (!confirm('Diesen Passkey wirklich löschen?')) return;
+  if (!await hearthConfirm({ title: 'Diesen Passkey wirklich löschen?', confirm: t('confirm.delete') })) return;
   try {
     await api('DELETE', `/api/passkey/${encodeURIComponent(id)}`);
     toast('Passkey gelöscht');
@@ -1988,7 +2352,7 @@ document.getElementById('passkey-add-btn').addEventListener('click', async () =>
 api('GET', '/api/me').then(me => { _currentRole = me.role; }).catch(() => {});
 
 document.getElementById('s-restart').addEventListener('click', async () => {
-  if (!confirm(t('settings.restart') + '?')) return;
+  if (!await hearthConfirm({ title: t('settings.restart') + '?', confirm: t('settings.restart'), danger: false })) return;
   try {
     await api('POST', '/api/system/restart');
     toast(t('toast.restarting'), 'info');
@@ -2049,14 +2413,14 @@ function renderQiChips(cfg) {
     const s = document.createElement('span');
     s.className = 'pill';
     s.style.cssText = 'background:var(--accent-dim);color:var(--accent);font-size:12px';
-    s.textContent = '⇄ ' + p.container;
+    s.textContent = p.container;
     chips.push(s);
   });
   if (cfg.volumes.length) {
     const s = document.createElement('span');
     s.className = 'pill';
     s.style.cssText = 'font-size:12px';
-    s.textContent = `📁 ${cfg.volumes.length} volume${cfg.volumes.length > 1 ? 's' : ''}`;
+    s.textContent = `${cfg.volumes.length} volume${cfg.volumes.length > 1 ? 's' : ''}`;
     chips.push(s);
   }
   cfg.env.forEach(e => {
@@ -2087,7 +2451,7 @@ async function openQuickInstall(image, storeApp) {
   document.getElementById('qi-image').value            = image;
   document.getElementById('qi-name').value             = imageToName(image);
   document.getElementById('qi-install').disabled       = false;
-  document.getElementById('qi-install').textContent    = '⚡ Install';
+  document.getElementById('qi-install').textContent    = t('qi.install');
   openModal('modal-qi');
 
   try {
@@ -2100,11 +2464,11 @@ async function openQuickInstall(image, storeApp) {
     document.getElementById('qi-meta-desc').textContent  = info.description || '';
     document.getElementById('qi-official').style.display = info.isOfficial ? '' : 'none';
     document.getElementById('qi-stats').textContent =
-      `↓ ${fmtPulls(info.pullCount)} pulls  ⭐ ${fmtPulls(info.starCount)} stars`;
+      `${fmtPulls(info.pullCount)} Pulls · ${fmtPulls(info.starCount)} Stars`;
     const logoEl = document.getElementById('qi-logo');
     logoEl.innerHTML = info.logoUrl
-      ? `<img src="${esc(info.logoUrl)}" alt="" onerror="this.parentNode.textContent='🐳'">`
-      : '🐳';
+      ? `<img src="${esc(info.logoUrl)}" alt="" onerror="this.parentNode.innerHTML=ICON_WHALE">`
+      : ICON_WHALE;
     // Store logo URL so the install handler can set hearth.icon automatically.
     // Include the icon slug if available (from store catalog entry).
     const imgBase  = encodeURIComponent(image.split(':')[0]);
@@ -2188,7 +2552,7 @@ document.getElementById('qi-install').addEventListener('click', async () => {
   } catch (err) {
     showDockerError(err.message);
     btn.disabled = false;
-    btn.textContent = '⚡ Install';
+    btn.textContent = t('qi.install');
   }
 });
 
@@ -2688,12 +3052,12 @@ async function autoFetchIcon(image) {
 
     try {
       const r = await fetch(`/api/dockerhub/logo?image=${encodeURIComponent(baseImg)}`, { credentials: 'same-origin' });
-      if (!r.ok) { previews.forEach((el) => { el.classList.remove('loading'); el.textContent = '🐳'; }); return; }
+      if (!r.ok) { previews.forEach((el) => { el.classList.remove('loading'); el.innerHTML = ICON_WHALE; }); return; }
 
       const url = `/api/dockerhub/logo?image=${encodeURIComponent(baseImg)}`;
       previews.forEach((el) => {
         el.classList.remove('loading');
-        el.innerHTML = `<img src="${esc(url)}" onerror="this.parentNode.textContent='🐳'">`;
+        el.innerHTML = `<img src="${esc(url)}" onerror="this.parentNode.innerHTML=ICON_WHALE">`;
       });
 
       // Icon-Feld nur füllen wenn leer
@@ -2701,7 +3065,7 @@ async function autoFetchIcon(image) {
       if (iconField && !iconField.value) iconField.value = url;
 
     } catch (_) {
-      previews.forEach((el) => { el.classList.remove('loading'); el.textContent = '🐳'; });
+      previews.forEach((el) => { el.classList.remove('loading'); el.innerHTML = ICON_WHALE; });
     }
   }, 700);
 }
@@ -2717,9 +3081,9 @@ document.getElementById('c-icon-field').addEventListener('input', function () {
   const prev = document.getElementById('c-icon-preview-sm');
   if (!prev) return;
   if (val.startsWith('http')) {
-    prev.innerHTML = `<img src="${esc(val)}" onerror="this.parentNode.textContent='🐳'">`;
+    prev.innerHTML = `<img src="${esc(val)}" onerror="this.parentNode.innerHTML=ICON_WHALE">`;
   } else {
-    prev.textContent = val || '🐳';
+    if (val) prev.textContent = val; else prev.innerHTML = ICON_WHALE;
   }
 });
 
@@ -2801,7 +3165,7 @@ async function checkUpdates(force = false, branch = null) {
     // Update-Indikator in Topbar
     if (badge) {
       if (pending > 0) {
-        badge.textContent  = `↑ ${pending} update${pending > 1 ? 's' : ''}`;
+        badge.textContent  = t('containers.subUpdates', { n: pending });
         badge.className    = 'btn sm update-available';
         badge.style.display = '';
       } else {
@@ -2819,7 +3183,7 @@ async function checkUpdates(force = false, branch = null) {
 }
 
 async function updateContainer(id, name) {
-  if (!confirm(t('update.confirm').replace('{name}', name))) return;
+  if (!await hearthConfirm({ title: t('update.confirm').replace('{name}', name), confirm: t('confirm.update'), danger: false })) return;
   const btn = document.querySelector(`[data-cid="${id}"] .update-dot`);
   if (btn) btn.innerHTML = hearthSpinner(14);
   toast(t('update.pulling').replace('{name}', name), 'info');
@@ -2835,7 +3199,7 @@ async function updateContainer(id, name) {
 async function updateAllContainers() {
   const pending = Object.entries(_updateMap).filter(([, v]) => v.hasUpdate);
   if (!pending.length) return;
-  if (!confirm(`${pending.length} Container updaten?\n\n${pending.map(([, v]) => v.name).join(', ')}`)) return;
+  if (!await hearthConfirm({ title: `${pending.length} Container updaten?\n\n${pending.map(([, v]) => v.name).join(', ')}`, confirm: t('confirm.update'), danger: false })) return;
 
   const badge = document.getElementById('topbar-updates');
   if (badge) { badge.innerHTML = hearthSpinner(14); badge.onclick = null; }
@@ -2861,7 +3225,7 @@ async function updateAllContainers() {
 }
 
 async function updateHearth() {
-  if (!confirm(t('settings.updateConfirm'))) return;
+  if (!await hearthConfirm({ title: t('settings.updateConfirm'), confirm: t('confirm.update'), danger: false })) return;
   const selectedBranch = document.getElementById('s-update-branch')?.value;
   if (selectedBranch) {
     await api('POST', '/api/settings', { updateBranch: selectedBranch }).catch(() => {});
@@ -3067,7 +3431,7 @@ document.getElementById('cf-zones-list')?.addEventListener('click', async (e) =>
     cfZoneFormOpen(ed.dataset.cfzEdit);
   } else if (del) {
     const z = _cfZones.find((x) => x.id === del.dataset.cfzDel);
-    if (!confirm(t('cf.zoneDeleteConfirm', { name: z?.name || z?.zoneId || '' }))) return;
+    if (!await hearthConfirm({ title: t('cf.zoneDeleteConfirm', { name: z?.name || z?.zoneId || '' }), confirm: t('confirm.delete') })) return;
     try {
       await api('DELETE', `/api/cloudflare/zones/${encodeURIComponent(del.dataset.cfzDel)}`);
       const r = await api('GET', '/api/cloudflare/zones');
@@ -3139,7 +3503,7 @@ async function cfZoneFormSave() {
 }
 
 async function cfClearSecret(field) {
-  if (!confirm(t('cf.removeConfirm'))) return;
+  if (!await hearthConfirm({ title: t('cf.removeConfirm'), confirm: t('confirm.delete') })) return;
   try {
     await api('POST', '/api/settings', { [`${field}Clear`]: true });
     _cfApplySettings(await api('GET', '/api/settings'));
@@ -3182,6 +3546,7 @@ async function loadProxyRules() {
     if (window.hearthConnection?.isOffline()) return;   // keep the old rows
     return;
   }
+  window._proxyRulesCache = rules;
 
   // Load CF settings into the panel on first load
   api('GET', '/api/settings').then(s => {
@@ -3196,11 +3561,9 @@ async function loadProxyRules() {
     }
   }).catch(() => {});
 
-  const badge = document.getElementById('proxy-status-badge');
-  if (badge) {
-    badge.innerHTML = status.running
-      ? `<span class="proxy-status-dot"></span><span style="font-size:12px;color:var(--ok)">${t('proxy.running').replace(':{port}', status.port)}</span>`
-      : `<span class="proxy-status-dot off"></span><span style="font-size:12px;color:var(--text-faint)">${t('proxy.stopped')}</span>`;
+  const sub = document.getElementById('proxy-sub');
+  if (sub) {
+    sub.innerHTML = `<span class="status ${status.running ? 'ok' : 'off'}"><span class="dot"></span>${esc(status.running ? t('proxy.subRunning', { port: status.port }) : t('proxy.subStopped'))}</span>`;
   }
 
   // Load CF tunnel status if token is configured
@@ -3210,79 +3573,108 @@ async function loadProxyRules() {
 
   const box = document.getElementById('proxy-rules-list');
   if (!rules.length) {
-    box.innerHTML = `<div class="empty"><div class="big">⇌</div>${t('proxy.empty')}<br><span class="muted" style="font-size:13px">${t('proxy.emptyHint')}</span></div>`;
+    box.innerHTML = `<div class="empty">${t('proxy.empty')}<br><span class="muted" style="font-size:13px">${t('proxy.emptyHint')}</span></div>`;
     return;
   }
-  box.innerHTML = rules.map((r) => {
-    const cfTitle = !r.cfZoneName ? t('cf.noZoneForDomain')
-      : `${t('cf.zoneLabel')}: ${r.cfZoneName} · ${r.cfSync && r.cfDnsId ? 'DNS synced' : 'Click to sync DNS'}`;
-    const cfBadge = _cfConfigured
-      ? `<span class="cf-badge ${r.cfZoneName && r.cfSync && r.cfDnsId ? 'synced' : 'unsynced'}" data-proxy-cf="${esc(r.id)}" title="${esc(cfTitle)}">${r.cfZoneName ? 'CF' : 'CF ?'}</span>`
-      : '';
-    const certType = r.certType || 'self-signed';
-    const certBadgeClass = certType === 'letsencrypt' || certType === 'shared' ? 'le' : certType === 'custom' ? 'custom' : 'self';
-    const certBadgeLabel = r.awaitingCert ? t('proxy.certPendingShort')
-      : certType === 'shared' ? esc((r.cert?.names || [])[0] || r.certRef || '')
-      : certType === 'none' ? 'HTTP'
-      : certType === 'letsencrypt' ? '🔒 LE' : certType === 'custom' ? '🔑 Custom' : '⚠ Self';
-    const certTitle = r.cert?.notAfter ? t('proxy.certUntil', { date: new Date(r.cert.notAfter).toLocaleDateString() }) : 'Manage certificate';
-    // A host without its first certificate: the red block below explains it.
-    const certBadge = r.awaitingCert && r.certState === 'failed' ? ''
-      : `<span class="cert-badge ${certBadgeClass}" data-proxy-cert="${esc(r.id)}" title="${esc(certTitle)}">${certBadgeLabel}</span>`;
-    const accessClass = (r.ipAllowlist || '').trim() ? 'restricted' : (r.ipDenylist || '').trim() ? 'blocked' : 'public';
-    const accessLabel = accessClass === 'restricted' ? t('proxy.accessAllow') : accessClass === 'blocked' ? t('proxy.accessDeny') : t('proxy.accessPublic');
-    const accessBadge = `<span class="access-badge ${accessClass}">${accessLabel}</span>`;
-    const locCount = (r.locations || []).length;
-    const locBadge = locCount ? `<span class="loc-badge">${locCount} location${locCount > 1 ? 's' : ''}</span>` : '';
-    const extraDomains = (r.extraDomains || []);
-    const extraDomainsHtml = extraDomains.length ? `<span class="proxy-extra-domains">+${extraDomains.length} more</span>` : '';
-    return `
-    <div class="proxy-row${r.certState === 'failed' && r.awaitingCert ? ' cert-failed' : ''}">
-      <span class="proxy-status-dot ${r.enabled && !r.awaitingCert ? '' : 'off'}" id="proxy-dot-${esc(r.id)}"></span>
-      <div class="proxy-main">
-        <div class="proxy-domain">${esc(r.domain)}${extraDomainsHtml} ${certBadge} ${cfBadge}</div>
-        <div class="proxy-target">→ ${esc(r.target)}</div>
-        <div class="proxy-badges">
-          ${accessBadge}
-          ${locBadge}
-          <span class="proxy-status-text checking" id="proxy-status-text-${esc(r.id)}">${t('proxy.checking')}</span>
-        </div>
-        <div class="proxy-cert-state" id="proxy-cert-state-${esc(r.id)}">${proxyCertStateHtml(r)}</div>
-      </div>
-      <div class="proxy-actions">
-        <button class="btn sm ghost proxy-test-btn" data-proxy-test="${esc(r.id)}" title="Test connection">⚡</button>
-        <button class="btn sm ghost" data-proxy-logs="${esc(r.id)}" title="Traffic logs">📊</button>
-        <button class="btn sm ghost proxy-copy-btn" data-proxy-copy="${esc(r.domain)}" title="Copy domain">⎘</button>
-        <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} ${r.awaitingCert ? 'disabled' : ''} data-proxy-toggle="${esc(r.id)}" />
-          <span class="toggle-track"></span>
-        </label>
-        <button class="btn sm ghost" data-proxy-edit="${esc(r.id)}">✎</button>
-        <button class="btn sm danger" data-proxy-del="${esc(r.id)}">🗑</button>
-      </div>
-    </div>`;
-  }).join('');
+  box.innerHTML = `<table class="t cards proxy-table">
+    <thead><tr>
+      <th scope="col">${esc(t('proxy.colDomain'))}</th>
+      <th scope="col">${esc(t('proxy.colTarget'))}</th>
+      <th scope="col">${esc(t('proxy.colCert'))}</th>
+      <th scope="col">${esc(t('proxy.access'))}</th>
+      <th scope="col">${esc(t('col.status'))}</th>
+      <th scope="col">${esc(t('proxy.colActive'))}</th>
+      <th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th>
+    </tr></thead>
+    <tbody>${rules.map(proxyRuleRow).join('')}</tbody></table>`;
 
   // Live reachability check per host (parallel, non-blocking)
   rules.forEach((r) => {
-    const textEl = document.getElementById(`proxy-status-text-${r.id}`);
-    const dotEl  = document.getElementById(`proxy-dot-${r.id}`);
-    if (!textEl) return;
-    if (r.awaitingCert && r.certState === 'failed') { textEl.textContent = t('proxy.disabled'); textEl.className = 'proxy-status-text off'; return; }
-    if (r.awaitingCert) { textEl.textContent = t('proxy.waitingCert'); textEl.className = 'proxy-status-text off'; return; }
-    if (!r.enabled) { textEl.textContent = t('proxy.disabled'); textEl.className = 'proxy-status-text off'; return; }
+    const el = document.getElementById(`proxy-status-${r.id}`);
+    if (!el) return;
+    const setState = (cls, text) => {
+      el.className = `status ${cls}`;
+      const txt = document.getElementById(`proxy-status-text-${r.id}`);
+      if (txt) txt.textContent = text;
+    };
+    if (r.awaitingCert && r.certState === 'failed') return setState('off', t('proxy.disabled'));
+    if (r.awaitingCert) return setState('off', t('proxy.waitingCert'));
+    if (!r.enabled) return setState('off', t('proxy.disabled'));
     api('GET', `/api/proxy/test/${r.id}`).then((res) => {
-      if (!document.getElementById(`proxy-status-text-${r.id}`)) return; // list re-rendered meanwhile
-      textEl.textContent = res.ok ? t('proxy.online') : t('proxy.offline');
-      textEl.className = `proxy-status-text ${res.ok ? 'online' : 'offline'}`;
-      if (dotEl) dotEl.style.background = res.ok ? '' : 'var(--danger)';
-    }).catch(() => { textEl.textContent = t('proxy.offline'); textEl.className = 'proxy-status-text offline'; });
+      if (!document.getElementById(`proxy-status-${r.id}`)) return; // list re-rendered meanwhile
+      setState(res.ok ? 'ok' : 'err', res.ok ? t('proxy.online') : t('proxy.offline'));
+    }).catch(() => setState('err', t('proxy.offline')));
   });
+}
+
+// Zertifikat als Name + Ablaufdatum, Klick öffnet die Verwaltung (Weiterleitungen, 404-Hosts)
+function simpleCertCell(r, prefix) {
+  const type = r.certType || 'self-signed';
+  const name = type === 'letsencrypt' ? ((r.cert?.names || [])[0] || "Let's Encrypt")
+    : type === 'custom' ? ((r.cert?.names || [])[0] || t('proxy.certCustom'))
+    : type === 'none' ? t('proxy.certNone') : t('proxy.certSelf');
+  const until = r.cert?.notAfter ? t('proxy.certUntil', { date: new Date(r.cert.notAfter).toLocaleDateString() }) : '';
+  const icon = type === 'letsencrypt' || type === 'custom' ? 'lock' : 'alert';
+  return `<button class="cert-cell" type="button" data-${prefix}-cert="${esc(r.id)}" title="${esc(t('proxy.manageCert'))}">
+    <span class="cert-name">${ico(icon, 'icon icon-sm')}<span>${esc(name)}</span></span>${until ? `<span class="sub">${esc(until)}</span>` : ''}</button>`;
+}
+
+function proxyRuleRow(r) {
+  const certType = r.certType || 'self-signed';
+  const certName = r.awaitingCert ? t('proxy.certPendingShort')
+    : certType === 'shared' ? ((r.cert?.names || [])[0] || r.certRef || '')
+    : certType === 'none' ? t('proxy.certNone')
+    : certType === 'letsencrypt' ? ((r.cert?.names || [])[0] || "Let's Encrypt")
+    : certType === 'custom' ? ((r.cert?.names || [])[0] || t('proxy.certCustom'))
+    : t('proxy.certSelf');
+  const certUntil = r.cert?.notAfter ? t('proxy.certUntil', { date: new Date(r.cert.notAfter).toLocaleDateString() }) : '';
+  const certIcon = certType === 'none' || certType === 'self-signed' ? 'alert' : 'lock';
+  const certCell = r.awaitingCert && r.certState === 'failed' ? ''
+    : `<button class="cert-cell" type="button" data-proxy-cert="${esc(r.id)}" title="${esc(t('proxy.manageCert'))}">
+        <span class="cert-name">${ico(certIcon, 'icon icon-sm')}<span>${esc(certName)}</span></span>
+        ${certUntil ? `<span class="sub">${esc(certUntil)}</span>` : ''}</button>`;
+
+  const restricted = (r.ipAllowlist || '').trim() ? t('proxy.accessAllow') : (r.ipDenylist || '').trim() ? t('proxy.accessDeny') : '';
+  const accessText = restricted || t('proxy.accessPublic');
+  const subs = [];
+  if (r.cfZoneName) subs.push(t('proxy.zoneSub', { zone: r.cfZoneName }));
+  if ((r.extraDomains || []).length) subs.push(t('proxy.moreDomains', { n: r.extraDomains.length }));
+  if ((r.locations || []).length) subs.push(t('proxy.locationsCount', { n: r.locations.length }));
+  if (r.basicAuth?.enabled) subs.push(t('proxy.baTitle'));
+  const cfBadge = _cfConfigured
+    ? ` <button type="button" class="badge cf-badge ${r.cfZoneName && r.cfSync && r.cfDnsId ? 'synced' : 'unsynced'}" data-proxy-cf="${esc(r.id)}" title="${esc(!r.cfZoneName ? t('cf.noZoneForDomain') : `${t('cf.zoneLabel')}: ${r.cfZoneName}`)}">${r.cfZoneName ? 'DNS' : 'DNS ?'}</button>`
+    : '';
+  const failed = r.certState === 'failed' && r.awaitingCert;
+  return `
+    <tr${failed ? ' class="is-failed"' : ''}>
+      <th scope="row"><div class="name"><div class="name-main">
+        <div class="title"><a href="https://${esc(r.domain)}" target="_blank" rel="noopener">${esc(r.domain)}</a>${cfBadge}</div>
+        ${subs.length ? `<div class="sub">${esc(subs.join(' · '))}</div>` : ''}
+      </div></div></th>
+      <td data-label="${esc(t('proxy.colTarget'))}"><span class="mono">${esc(r.target)}</span></td>
+      <td data-label="${esc(t('proxy.colCert'))}">${certCell}</td>
+      <td data-label="${esc(t('proxy.access'))}"><span class="${restricted ? '' : 'muted'}">${esc(accessText)}</span></td>
+      <td data-label="${esc(t('col.status'))}">
+        <span class="status off" id="proxy-status-${esc(r.id)}"><span class="dot"></span><span id="proxy-status-text-${esc(r.id)}">${esc(t('proxy.checking'))}</span></span>
+        <div class="proxy-cert-state" id="proxy-cert-state-${esc(r.id)}">${proxyCertStateHtml(r)}</div>
+      </td>
+      <td data-label="${esc(t('proxy.colActive'))}">
+        <label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${r.enabled ? 'checked' : ''} ${r.awaitingCert ? 'disabled' : ''} data-proxy-toggle="${esc(r.id)}" aria-label="${esc(t('proxy.hostActive', { domain: r.domain }))}"><span></span></label>
+      </td>
+      <td><div class="actions">
+        <button class="ib proxy-test-btn" type="button" data-proxy-test="${esc(r.id)}" title="${esc(t('proxy.testConn'))}" aria-label="${esc(t('proxy.testConn'))}">${ico('zap')}</button>
+        <button class="ib" type="button" data-proxy-logs="${esc(r.id)}" title="${esc(t('proxy.trafficLogs'))}" aria-label="${esc(t('proxy.trafficLogs'))}">${ico('activity')}</button>
+        <button class="ib" type="button" data-proxy-edit="${esc(r.id)}" title="${esc(t('proxy.editHost'))}" aria-label="${esc(t('proxy.editHost'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" data-proxy-del="${esc(r.id)}" title="${esc(t('proxy.deleteHost'))}" aria-label="${esc(t('proxy.deleteHost'))}">${ico('trash')}</button>
+      </div></td>
+    </tr>`;
 }
 
 function renderProxyStats(rules) {
   const row = document.getElementById('proxy-stats-row');
   if (!row) return;
+  row.hidden = true;
+  return;
   const total = rules.length;
   const enabled = rules.filter((r) => r.enabled).length;
   const withLocations = rules.reduce((sum, r) => sum + (r.locations || []).length, 0);
@@ -3327,7 +3719,7 @@ async function cfTunnelToggle() {
 document.getElementById('proxy-rules-list').addEventListener('click', async (e) => {
   const delBtn = e.target.closest('[data-proxy-del]');
   if (delBtn) {
-    if (!confirm(t('proxy.deleteConfirm'))) return;
+    if (!await hearthConfirm({ title: t('proxy.deleteConfirm'), confirm: t('confirm.delete') })) return;
     await api('DELETE', `/api/proxy/rules/${delBtn.dataset.proxyDel}`).catch((err) => toast(err.message, 'error'));
     loadProxyRules();
     return;
@@ -3346,7 +3738,7 @@ document.getElementById('proxy-rules-list').addEventListener('click', async (e) 
       testBtn.classList.toggle('proxy-test-err', !r.ok);
       if (!r.ok) toast(r.error || 'Unreachable', 'error');
     } catch(e) { testBtn.textContent = '✗'; testBtn.classList.add('proxy-test-err'); }
-    finally { testBtn.disabled = false; setTimeout(() => { testBtn.textContent = '⚡'; testBtn.classList.remove('proxy-test-ok','proxy-test-err'); }, 4000); }
+    finally { testBtn.disabled = false; setTimeout(() => { testBtn.innerHTML = ico('zap'); testBtn.classList.remove('proxy-test-ok','proxy-test-err'); }, 4000); }
     return;
   }
 
@@ -3361,7 +3753,7 @@ document.getElementById('proxy-rules-list').addEventListener('click', async (e) 
     const id = cfBadge.dataset.proxyCf;
     const synced = cfBadge.classList.contains('synced');
     if (synced) {
-      if (!confirm('Remove DNS record from Cloudflare?')) return;
+      if (!await hearthConfirm({ title: 'Remove DNS record from Cloudflare?', confirm: t('confirm.delete') })) return;
       await api('DELETE', `/api/cloudflare/dns-sync/${id}`).catch(e => toast(e.message, 'error'));
     } else {
       try {
@@ -3681,7 +4073,7 @@ async function prlRequestLE() {
     status.textContent = `✗ ${e.message}`;
     status.style.color = 'var(--danger)';
   }
-  finally { btn.disabled = false; btn.textContent = '🔒 Let\'s Encrypt'; }
+  finally { btn.disabled = false; btn.textContent = t('proxy.requestLE'); }
 }
 
 async function prlUploadCert() {
@@ -3700,7 +4092,7 @@ async function prlUploadCert() {
     });
     const r = await res.json();
     if (!r.ok) throw new Error(r.error || 'Upload failed');
-    toast('Certificate uploaded ✓');
+    toast('Certificate uploaded');
     document.getElementById('prl-cert-status').textContent = '✓ Custom certificate applied';
     document.getElementById('prl-cert-status').style.color = 'var(--ok)';
     loadProxyRules();
@@ -3710,12 +4102,12 @@ async function prlUploadCert() {
 
 async function prlDeleteCert() {
   if (!_editingProxyId) { toast('Save rule first', 'error'); return; }
-  if (!confirm(t('proxy.deleteCertConfirm'))) return;
+  if (!await hearthConfirm({ title: t('proxy.deleteCertConfirm'), confirm: t('confirm.delete') })) return;
   const btn = document.getElementById('prl-delete-cert-btn');
   btn.disabled = true;
   try {
     const r = await api('DELETE', `/api/proxy/rules/${_editingProxyId}/cert`);
-    toast('Certificate reset to self-signed ✓');
+    toast('Certificate reset to self-signed');
     document.getElementById('prl-cert-info').textContent = 'Self-signed (no expiry info)';
     document.getElementById('prl-cert-status').textContent = '';
     loadProxyRules();
@@ -3743,7 +4135,11 @@ document.querySelectorAll('.proxy-subnav-tab').forEach((tab) => {
     document.querySelectorAll('.proxy-subnav-tab').forEach((x) => x.classList.remove('active'));
     document.querySelectorAll('.proxy-subview').forEach((x) => x.classList.remove('active'));
     tab.classList.add('active');
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     document.getElementById(`proxy-subview-${tab.dataset.proxyView}`)?.classList.add('active');
+    const add = document.getElementById('add-proxy-btn');
+    const key = { hosts: 'proxy.addRule', redirects: 'proxy.addRedirect', streams: 'proxy.addStream', '404hosts': 'proxy.add404' }[tab.dataset.proxyView];
+    if (add && key) { add.setAttribute('data-i18n', key); add.textContent = t(key); }
   });
 });
 
@@ -3758,39 +4154,26 @@ async function loadRedirectRules() {
   const box = document.getElementById('redirect-rules-list');
   if (!box) return;
   if (!rules.length) {
-    box.innerHTML = `<div class="empty"><div class="big">↪</div>${t('proxy.redirectEmpty')}</div>`;
+    box.innerHTML = `<div class="empty">${t('proxy.redirectEmpty')}</div>`;
     return;
   }
-  box.innerHTML = rules.map((r) => {
-    const certType = r.certType || 'self-signed';
-    const certBadgeClass = certType === 'letsencrypt' ? 'le' : certType === 'custom' ? 'custom' : 'self';
-    const certBadgeLabel = certType === 'letsencrypt' ? '🔒 LE' : certType === 'custom' ? '🔑 Custom' : '⚠ Self';
-    const certBadge = `<span class="cert-badge ${certBadgeClass}" data-rdl-cert="${esc(r.id)}" title="Manage certificate">${certBadgeLabel}</span>`;
-    const extraDomains = (r.extraDomains || []);
-    const extraDomainsHtml = extraDomains.length ? `<span class="proxy-extra-domains">+${extraDomains.length} more</span>` : '';
-    return `
-    <div class="proxy-row">
-      <span class="proxy-status-dot ${r.enabled ? '' : 'off'}"></span>
-      <div class="proxy-main">
-        <div class="proxy-domain">${esc(r.domain)}${extraDomainsHtml} ${certBadge}</div>
-        <div class="proxy-target">→ ${r.statusCode} ${esc(r.targetUrl)}</div>
-      </div>
-      <div class="proxy-actions">
-        <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} data-rdl-toggle="${esc(r.id)}" />
-          <span class="toggle-track"></span>
-        </label>
-        <button class="btn sm ghost" data-rdl-edit="${esc(r.id)}">✎</button>
-        <button class="btn sm danger" data-rdl-del="${esc(r.id)}">🗑</button>
-      </div>
-    </div>`;
-  }).join('');
+  box.innerHTML = `<table class="t cards kv proxy-table"><thead><tr><th scope="col">${esc(t('proxy.colDomain'))}</th><th scope="col">${esc(t('proxy.colRedirectTo'))}</th><th scope="col">${esc(t('proxy.colCert'))}</th><th scope="col">${esc(t('proxy.colActive'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th></tr></thead><tbody>${rules.map((r) => `
+    <tr>
+      <th scope="row"><div class="name"><div class="name-main"><div class="title">${esc(r.domain)}</div>${(r.extraDomains || []).length ? `<div class="sub">${esc(t('proxy.moreDomains', { n: r.extraDomains.length }))}</div>` : ''}</div></div></th>
+      <td data-label="${esc(t('proxy.colRedirectTo'))}"><div><span class="mono">${esc(r.targetUrl)}</span><div class="sub">${esc(t('proxy.statusCode', { code: r.statusCode }))}${r.preservePath ? ' · ' + esc(t('proxy.redirectPreservePath')) : ''}</div></div></td>
+      <td data-label="${esc(t('proxy.colCert'))}">${simpleCertCell(r, 'rdl')}</td>
+      <td data-label="${esc(t('proxy.colActive'))}"><label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-rdl-toggle="${esc(r.id)}" aria-label="${esc(t('proxy.hostActive', { domain: r.domain }))}"><span></span></label></td>
+      <td><div class="actions">
+        <button class="ib" type="button" data-rdl-edit="${esc(r.id)}" title="${esc(t('proxy.editEntry'))}" aria-label="${esc(t('proxy.editEntry'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" data-rdl-del="${esc(r.id)}" title="${esc(t('proxy.deleteEntry'))}" aria-label="${esc(t('proxy.deleteEntry'))}">${ico('trash')}</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table>`;
 }
 
 document.getElementById('redirect-rules-list').addEventListener('click', async (e) => {
   const delBtn = e.target.closest('[data-rdl-del]');
   if (delBtn) {
-    if (!confirm(t('proxy.deleteConfirm'))) return;
+    if (!await hearthConfirm({ title: t('proxy.deleteConfirm'), confirm: t('confirm.delete') })) return;
     await api('DELETE', `/api/proxy/redirects/${delBtn.dataset.rdlDel}`).catch((err) => toast(err.message, 'error'));
     loadRedirectRules();
     return;
@@ -3919,17 +4302,17 @@ async function rdlRequestLE() {
     status.textContent = `✗ ${e.message}`;
     status.style.color = 'var(--danger)';
   }
-  finally { btn.disabled = false; btn.innerHTML = `<span>🔒 Request Let's Encrypt</span>`; }
+  finally { btn.disabled = false; btn.innerHTML = `<span>${esc(t('proxy.requestLE'))}</span>`; }
 }
 
 async function rdlDeleteCert() {
   if (!_editingRedirectId) { toast('Save rule first', 'error'); return; }
-  if (!confirm(t('proxy.deleteCertConfirm'))) return;
+  if (!await hearthConfirm({ title: t('proxy.deleteCertConfirm'), confirm: t('confirm.delete') })) return;
   const btn = document.getElementById('rdl-delete-cert-btn');
   btn.disabled = true;
   try {
     await api('DELETE', `/api/proxy/redirects/${_editingRedirectId}/cert`);
-    toast('Certificate reset to self-signed ✓');
+    toast('Certificate reset to self-signed');
     document.getElementById('rdl-cert-info').textContent = 'Self-signed (no expiry info)';
     document.getElementById('rdl-cert-status').textContent = '';
     loadRedirectRules();
@@ -3943,39 +4326,25 @@ async function loadNotFoundHosts() {
   const box = document.getElementById('notfound-rules-list');
   if (!box) return;
   if (!rules.length) {
-    box.innerHTML = `<div class="empty"><div class="big">∅</div>${t('proxy.notFoundEmpty')}</div>`;
+    box.innerHTML = `<div class="empty">${t('proxy.notFoundEmpty')}</div>`;
     return;
   }
-  box.innerHTML = rules.map((r) => {
-    const certType = r.certType || 'self-signed';
-    const certBadgeClass = certType === 'letsencrypt' ? 'le' : certType === 'custom' ? 'custom' : 'self';
-    const certBadgeLabel = certType === 'letsencrypt' ? '🔒 LE' : certType === 'custom' ? '🔑 Custom' : '⚠ Self';
-    const certBadge = `<span class="cert-badge ${certBadgeClass}" data-nfh-cert="${esc(r.id)}" title="Manage certificate">${certBadgeLabel}</span>`;
-    const extraDomains = (r.extraDomains || []);
-    const extraDomainsHtml = extraDomains.length ? `<span class="proxy-extra-domains">+${extraDomains.length} more</span>` : '';
-    return `
-    <div class="proxy-row">
-      <span class="proxy-status-dot ${r.enabled ? '' : 'off'}"></span>
-      <div class="proxy-main">
-        <div class="proxy-domain">${esc(r.domain)}${extraDomainsHtml} ${certBadge}</div>
-        <div class="proxy-target">→ 404</div>
-      </div>
-      <div class="proxy-actions">
-        <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} data-nfh-toggle="${esc(r.id)}" />
-          <span class="toggle-track"></span>
-        </label>
-        <button class="btn sm ghost" data-nfh-edit="${esc(r.id)}">✎</button>
-        <button class="btn sm danger" data-nfh-del="${esc(r.id)}">🗑</button>
-      </div>
-    </div>`;
-  }).join('');
+  box.innerHTML = `<table class="t cards kv proxy-table"><thead><tr><th scope="col">${esc(t('proxy.colDomain'))}</th><th scope="col">${esc(t('proxy.colCert'))}</th><th scope="col">${esc(t('proxy.colActive'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th></tr></thead><tbody>${rules.map((r) => `
+    <tr>
+      <th scope="row"><div class="name"><div class="name-main"><div class="title">${esc(r.domain)}</div>${(r.extraDomains || []).length ? `<div class="sub">${esc(t('proxy.moreDomains', { n: r.extraDomains.length }))}</div>` : ''}</div></div></th>
+      <td data-label="${esc(t('proxy.colCert'))}">${simpleCertCell(r, 'nfh')}</td>
+      <td data-label="${esc(t('proxy.colActive'))}"><label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-nfh-toggle="${esc(r.id)}" aria-label="${esc(t('proxy.hostActive', { domain: r.domain }))}"><span></span></label></td>
+      <td><div class="actions">
+        <button class="ib" type="button" data-nfh-edit="${esc(r.id)}" title="${esc(t('proxy.editEntry'))}" aria-label="${esc(t('proxy.editEntry'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" data-nfh-del="${esc(r.id)}" title="${esc(t('proxy.deleteEntry'))}" aria-label="${esc(t('proxy.deleteEntry'))}">${ico('trash')}</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table>`;
 }
 
 document.getElementById('notfound-rules-list').addEventListener('click', async (e) => {
   const delBtn = e.target.closest('[data-nfh-del]');
   if (delBtn) {
-    if (!confirm(t('proxy.deleteConfirm'))) return;
+    if (!await hearthConfirm({ title: t('proxy.deleteConfirm'), confirm: t('confirm.delete') })) return;
     await api('DELETE', `/api/proxy/404hosts/${delBtn.dataset.nfhDel}`).catch((err) => toast(err.message, 'error'));
     loadNotFoundHosts();
     return;
@@ -4092,17 +4461,17 @@ async function nfhRequestLE() {
     status.textContent = `✗ ${e.message}`;
     status.style.color = 'var(--danger)';
   }
-  finally { btn.disabled = false; btn.innerHTML = `<span>🔒 Request Let's Encrypt</span>`; }
+  finally { btn.disabled = false; btn.innerHTML = `<span>${esc(t('proxy.requestLE'))}</span>`; }
 }
 
 async function nfhDeleteCert() {
   if (!_editing404Id) { toast('Save rule first', 'error'); return; }
-  if (!confirm(t('proxy.deleteCertConfirm'))) return;
+  if (!await hearthConfirm({ title: t('proxy.deleteCertConfirm'), confirm: t('confirm.delete') })) return;
   const btn = document.getElementById('nfh-delete-cert-btn');
   btn.disabled = true;
   try {
     await api('DELETE', `/api/proxy/404hosts/${_editing404Id}/cert`);
-    toast('Certificate reset to self-signed ✓');
+    toast('Certificate reset to self-signed');
     document.getElementById('nfh-cert-info').textContent = 'Self-signed (no expiry info)';
     document.getElementById('nfh-cert-status').textContent = '';
     loadNotFoundHosts();
@@ -4116,31 +4485,26 @@ async function loadStreamRules() {
   const box = document.getElementById('stream-rules-list');
   if (!box) return;
   if (!rules.length) {
-    box.innerHTML = `<div class="empty"><div class="big">⇄</div>${t('proxy.streamEmpty')}</div>`;
+    box.innerHTML = `<div class="empty">${t('proxy.streamEmpty')}</div>`;
     return;
   }
-  box.innerHTML = rules.map((r) => `
-    <div class="stream-row">
-      <span class="proxy-status-dot ${r.enabled ? '' : 'off'}"></span>
-      <div class="proxy-main">
-        <div class="proxy-domain">${esc(r.name || ('Port ' + r.listenPort))} <span class="stream-proto-badge">${esc(r.protocol)}</span></div>
-        <div class="proxy-target">:${r.listenPort} → ${esc(r.forwardHost)}:${r.forwardPort}</div>
-      </div>
-      <div class="proxy-actions">
-        <label class="toggle" title="${r.enabled ? 'Enabled' : 'Disabled'}">
-          <input type="checkbox" ${r.enabled ? 'checked' : ''} data-strm-toggle="${esc(r.id)}" />
-          <span class="toggle-track"></span>
-        </label>
-        <button class="btn sm ghost" data-strm-edit="${esc(r.id)}">✎</button>
-        <button class="btn sm danger" data-strm-del="${esc(r.id)}">🗑</button>
-      </div>
-    </div>`).join('');
+  box.innerHTML = `<table class="t cards kv proxy-table"><thead><tr><th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('proxy.colListen'))}</th><th scope="col">${esc(t('proxy.streamForwardTo'))}</th><th scope="col">${esc(t('proxy.colActive'))}</th><th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th></tr></thead><tbody>${rules.map((r) => `
+    <tr>
+      <th scope="row"><div class="name"><div class="name-main"><div class="title">${esc(r.name || t('proxy.streamPort', { port: r.listenPort }))}</div></div></div></th>
+      <td data-label="${esc(t('proxy.colListen'))}"><span class="mono">${r.listenPort}/${esc(r.protocol)}</span></td>
+      <td data-label="${esc(t('proxy.streamForwardTo'))}"><span class="mono">${esc(r.forwardHost)}:${r.forwardPort}</span></td>
+      <td data-label="${esc(t('proxy.colActive'))}"><label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${r.enabled ? 'checked' : ''} data-strm-toggle="${esc(r.id)}" aria-label="${esc(t('proxy.hostActive', { domain: r.name || r.listenPort }))}"><span></span></label></td>
+      <td><div class="actions">
+        <button class="ib" type="button" data-strm-edit="${esc(r.id)}" title="${esc(t('proxy.editEntry'))}" aria-label="${esc(t('proxy.editEntry'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" data-strm-del="${esc(r.id)}" title="${esc(t('proxy.deleteEntry'))}" aria-label="${esc(t('proxy.deleteEntry'))}">${ico('trash')}</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table>`;
 }
 
 document.getElementById('stream-rules-list').addEventListener('click', async (e) => {
   const delBtn = e.target.closest('[data-strm-del]');
   if (delBtn) {
-    if (!confirm(t('proxy.deleteConfirm'))) return;
+    if (!await hearthConfirm({ title: t('proxy.deleteConfirm'), confirm: t('confirm.delete') })) return;
     await api('DELETE', `/api/proxy/streams/${delBtn.dataset.strmDel}`).catch((err) => toast(err.message, 'error'));
     loadStreamRules();
     return;
@@ -4306,8 +4670,6 @@ async function loadFirewall() {
   const addBtn      = document.getElementById('fw-add-rule-btn');
   const exportBtn   = document.getElementById('fw-export-btn');
   const importBtn   = document.getElementById('fw-import-btn');
-  const statManaged = document.getElementById('fw-stat-managed');
-  const statExt     = document.getElementById('fw-stat-external');
 
   unavailEl.style.display = _fwAvailable ? 'none' : '';
   contentEl.style.display = _fwAvailable ? '' : 'none';
@@ -4315,16 +4677,21 @@ async function loadFirewall() {
   if (addBtn)     addBtn.style.display     = _fwAvailable ? '' : 'none';
   if (exportBtn)  exportBtn.style.display  = _fwAvailable ? '' : 'none';
   if (importBtn)  importBtn.style.display  = _fwAvailable ? '' : 'none';
+  document.getElementById('fw-sub').hidden = !_fwAvailable;
+  if (_currentView === 'firewall') updateFab('firewall');
 
   const badge = document.getElementById('fw-status-badge');
   if (badge) {
-    badge.className   = `fw-status-badge ${info.active ? 'active' : 'inactive'}`;
-    badge.textContent = info.active ? t('firewall.active') : t('firewall.inactive');
+    badge.className = `status ${info.active ? 'ok' : 'off'}`;
+    document.getElementById('fw-status-text').textContent = info.active ? t('firewall.activeUfw') : t('firewall.inactive');
   }
   if (toggleBtn) {
     const isActive = !!info.active;
-    toggleBtn.textContent = isActive ? (t('firewall.disable') || 'Disable') : (t('firewall.enable') || 'Enable');
-    toggleBtn.className   = `btn sm ghost${isActive ? ' danger' : ''}`;
+    toggleBtn.textContent = isActive ? t('firewall.disable') : t('firewall.enable');
+    toggleBtn.className   = isActive ? 'btn danger' : 'btn primary';
+    document.getElementById('fw-toggle-title').textContent = isActive ? t('firewall.disableTitle') : t('firewall.enableTitle');
+    document.getElementById('fw-toggle-text').textContent  = isActive ? t('firewall.disableText') : t('firewall.enableText');
+    document.getElementById('fw-danger').classList.toggle('is-off', !isActive);
   }
 
   if (!_fwAvailable) return;
@@ -4334,13 +4701,11 @@ async function loadFirewall() {
   const ufwRules    = info.rules   || [];
   const unmanaged   = ufwRules.filter(r => !r.hearthId);
 
-  if (statManaged) {
-    statManaged.textContent = `${_fwStoredRules.length} ${t('firewall.managedRules') || 'rules'}`;
-    statManaged.style.display = '';
-  }
-  if (statExt) {
-    statExt.textContent   = `${unmanaged.length} external`;
-    statExt.style.display = unmanaged.length ? '' : 'none';
+  const txt = document.getElementById('fw-status-text');
+  if (txt) {
+    const parts = [info.active ? t('firewall.activeUfw') : t('firewall.inactive'), t('firewall.ownRules', { n: _fwStoredRules.length })];
+    if (unmanaged.length) parts.push(t('firewall.extRules', { n: unmanaged.length }));
+    txt.textContent = parts.join(' · ');
   }
 
   const rawEl = document.getElementById('fw-raw-output');
@@ -4354,11 +4719,9 @@ async function loadFirewall() {
   );
   document.getElementById('fw-quick-ports').innerHTML = FW_QUICK_PORTS.map(p => {
     const on = allowedPorts.has(p.port);
-    return `<div class="fw-preset-pill${on ? ' active' : ''}" onclick="fwTogglePreset(${p.port},'${p.proto}',${on})">
-      <span class="fw-preset-dot"></span>
-      ${esc(p.name)}
-      <span class="fw-preset-port">${p.port}/${p.proto}</span>
-    </div>`;
+    return `<button type="button" class="chip fw-chip" aria-pressed="${on}" onclick="fwTogglePreset(${p.port},'${p.proto}',${on})">
+      <span class="dot"></span>${esc(p.name)}<span class="mono">${p.port}/${p.proto}</span>
+    </button>`;
   }).join('');
 
   // Managed rules table, Aliases panel + datalists
@@ -4371,32 +4734,44 @@ async function loadFirewall() {
   const extTbody = document.getElementById('fw-ext-tbody');
   if (unmanaged.length) {
     extWrap.style.display = '';
+    document.getElementById('fw-ext-count').textContent = t('firewall.extCount', { n: unmanaged.length });
     extTbody.innerHTML = unmanaged.map(r => `
       <tr>
-        <td style="color:var(--text-faint);font-family:var(--font-mono);font-size:11px">${r.num}</td>
-        <td><span class="fw-rule-action ${r.action.toLowerCase()}">${r.action}</span></td>
-        <td><span class="fw-dir-badge">${r.dir}</span></td>
-        <td style="font-family:var(--font-mono);font-size:12px">${esc(r.to)}</td>
-        <td style="font-family:var(--font-mono);font-size:12px;color:var(--text-faint)">${esc(r.from)}</td>
-        <td><button class="iconbtn danger" onclick="fwDeleteExtRule(${r.num})" title="Delete">🗑</button></td>
+        <td data-label="${esc(t('firewall.colNum'))}"><span class="faint mono">${r.num}</span></td>
+        <th scope="row"><span class="mono">${esc(r.to)}</span></th>
+        <td data-label="${esc(t('firewall.colAction'))}">${fwActionCell(r.action)}</td>
+        <td data-label="${esc(t('firewall.colDir'))}">${esc(fwDirText(r.dir))}</td>
+        <td data-label="${esc(t('firewall.colFrom'))}">${fwEndpointCell(/^anywhere/i.test(r.from) ? 'any' : r.from)}</td>
+        <td><div class="actions"><button class="ib danger" type="button" onclick="fwDeleteExtRule(${r.num})" title="${esc(t('firewall.deleteRule'))}" aria-label="${esc(t('firewall.deleteRule'))}">${ico('trash')}</button></div></td>
       </tr>`).join('');
   } else {
     extWrap.style.display = 'none';
   }
 }
 
-// Render a From/To cell — alias tokens get a distinct pill, literal values stay as code
-function fwEndpointCell(v) {
-  if (!v || v === 'any') return `<span style="color:var(--text-faint)">any</span>`;
-  if (String(v).startsWith('@')) return `<span class="fw-alias-pill" title="Alias">${esc(v)}</span>`;
-  return `<code style="font-size:11px;font-family:var(--font-mono)">${esc(v)}</code>`;
+function fwActionCell(a) {
+  const v = String(a || '').toLowerCase();
+  const key = { allow: 'firewall.actAllow', deny: 'firewall.actDeny', reject: 'firewall.actReject', limit: 'firewall.actLimit' }[v];
+  return `<span class="fw-act ${esc(v)}">${esc(key ? t(key) : a)}</span>`;
 }
 
-// Render a Port cell — same alias-vs-literal distinction as fwEndpointCell
-function fwPortCell(v) {
-  if (!v) return `<span style="color:var(--text-faint)">–</span>`;
-  if (String(v).startsWith('@')) return `<span class="fw-alias-pill" title="Alias">${esc(v)}</span>`;
-  return `<code style="font-family:var(--font-mono);font-size:11px">${esc(v)}</code>`;
+function fwDirText(d) {
+  const v = String(d || 'in').toLowerCase();
+  return v.startsWith('out') ? t('firewall.dirOut') : t('firewall.dirIn');
+}
+
+// Von/Nach: Alias als eigenes Kennzeichen, sonst Adresse in Mono
+function fwEndpointCell(v) {
+  if (!v || v === 'any') return `<span class="faint">${esc(t('firewall.anywhere'))}</span>`;
+  if (String(v).startsWith('@')) return `<span class="badge accent" title="Alias">${esc(v)}</span>`;
+  return `<span class="mono">${esc(v)}</span>`;
+}
+
+function fwPortCell(v, proto) {
+  if (!v) return `<span class="faint">${esc(t('firewall.allPorts'))}</span>`;
+  if (String(v).startsWith('@')) return `<span class="badge accent" title="Alias">${esc(v)}</span>`;
+  const pr = proto && proto !== 'any' ? `/${proto}` : '';
+  return `<span class="mono">${esc(v)}${esc(pr)}</span>`;
 }
 
 // Managed rules table — filterable; drag-reorder is disabled while a filter is active
@@ -4419,35 +4794,29 @@ function fwRenderRulesTable() {
   }
   if (!rows.length) {
     tbody.innerHTML       = '';
-    emptyEl.textContent   = t('firewall.noMatch') || 'No matching rules.';
+    emptyEl.textContent   = t('firewall.noMatch');
     emptyEl.style.display = '';
     return;
   }
   emptyEl.style.display = 'none';
   tbody.innerHTML = rows.map(r => {
     const enabled = r.enabled !== false;
-    const dragTitle = filter ? '' : 'Drag to reorder';
+    const label = r.comment || r.port || r.id;
     return `<tr draggable="${filter ? 'false' : 'true'}" data-fw-id="${esc(r.id)}" class="${enabled ? '' : 'fw-row-disabled'}">
-      <td><span class="fw-drag-handle" style="${filter ? 'opacity:.3;cursor:default' : ''}" title="${dragTitle}">⠿</span></td>
-      <td style="text-align:center">
-        <label class="fw-toggle" onclick="event.stopPropagation()" title="${enabled ? 'Disable rule' : 'Enable rule'}">
-          <input type="checkbox" ${enabled ? 'checked' : ''} onchange="fwToggleRule('${esc(r.id)}',this)">
-          <span class="fw-toggle-track"></span>
-        </label>
+      <td class="fw-col-drag"><span class="fw-drag-handle${filter ? ' off' : ''}" title="${filter ? '' : esc(t('firewall.dragHint'))}" aria-hidden="true">${ico('dots')}</span></td>
+      <td data-label="${esc(t('proxy.colActive'))}">
+        <label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${enabled ? 'checked' : ''} onchange="fwToggleRule('${esc(r.id)}',this)" aria-label="${esc(t('firewall.ruleActive', { name: label }))}"><span></span></label>
       </td>
-      <td><span class="fw-rule-action ${r.action.toLowerCase()}">${r.action.toUpperCase()}</span></td>
-      <td><span class="fw-dir-badge">${(r.direction||'in').toUpperCase()}</span>${r.iface ? ` <span class="fw-dir-badge">${esc(r.iface)}</span>` : ''}</td>
-      <td style="color:var(--text-faint);font-size:12px">${r.proto && r.proto !== 'any' ? r.proto : 'any'}</td>
-      <td>${fwEndpointCell(r.from)}</td>
-      <td>${fwEndpointCell(r.to)}</td>
-      <td>${fwPortCell(r.port)}</td>
-      <td style="color:var(--text-faint);font-size:12px;font-style:italic;max-width:160px;overflow:hidden;text-overflow:ellipsis">${r.comment ? esc(r.comment) : ''}</td>
-      <td>
-        <div style="display:flex;gap:4px" onclick="event.stopPropagation()">
-          <button class="iconbtn" onclick="fwEditRule('${esc(r.id)}')" title="Edit rule">✏</button>
-          <button class="iconbtn danger" onclick="fwDeleteRule('${esc(r.id)}')" title="Delete rule">🗑</button>
-        </div>
-      </td>
+      <th scope="row">${fwPortCell(r.port, r.proto)}${r.iface ? ` <span class="badge">${esc(r.iface)}</span>` : ''}</th>
+      <td data-label="${esc(t('firewall.colAction'))}">${fwActionCell(r.action)}</td>
+      <td data-label="${esc(t('firewall.colDir'))}">${esc(fwDirText(r.direction))}</td>
+      <td data-label="${esc(t('firewall.colFrom'))}">${fwEndpointCell(r.from)}</td>
+      <td data-label="${esc(t('firewall.colTo'))}">${fwEndpointCell(r.to)}</td>
+      <td data-label="${esc(t('firewall.colComment'))}"><span class="muted fw-comment">${r.comment ? esc(r.comment) : '–'}</span></td>
+      <td><div class="actions">
+        <button class="ib" type="button" onclick="fwEditRule('${esc(r.id)}')" title="${esc(t('firewall.editRule'))}" aria-label="${esc(t('firewall.editRule'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" onclick="fwDeleteRule('${esc(r.id)}')" title="${esc(t('firewall.deleteRule'))}" aria-label="${esc(t('firewall.deleteRule'))}">${ico('trash')}</button>
+      </div></td>
     </tr>`;
   }).join('');
   if (!filter) fwInitDragDrop();
@@ -4458,24 +4827,32 @@ function fwRenderAliases() {
   const tbody   = document.getElementById('fw-aliases-tbody');
   const emptyEl = document.getElementById('fw-aliases-empty');
   if (!tbody) return;
+  const table = document.getElementById('fw-aliases-table');
   if (!_fwAliases.length) {
     tbody.innerHTML       = '';
     emptyEl.style.display = '';
+    if (table) table.hidden = true;
     return;
   }
   emptyEl.style.display = 'none';
+  if (table) table.hidden = false;
   tbody.innerHTML = _fwAliases.map(a => `
     <tr>
-      <td><code style="font-size:12px;font-family:var(--font-mono)">@${esc(a.name)}</code></td>
-      <td><span class="fw-dir-badge">${a.kind === 'port' ? (t('firewall.aliasKindPort') || 'Port') : (t('firewall.aliasKindNetwork') || 'Network')}</span></td>
-      <td style="color:var(--text-faint);font-size:12px;font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis">${esc(a.members.join(', '))}</td>
-      <td>
-        <div style="display:flex;gap:4px">
-          <button class="iconbtn" onclick="fwOpenAliasModal('${esc(a.id)}')" title="Edit alias">✏</button>
-          <button class="iconbtn danger" onclick="fwDeleteAlias('${esc(a.id)}')" title="Delete alias">🗑</button>
-        </div>
-      </td>
+      <th scope="row"><span class="mono">@${esc(a.name)}</span></th>
+      <td data-label="${esc(t('firewall.aliasKind'))}">${esc(a.kind === 'port' ? t('firewall.aliasKindPort') : t('firewall.aliasKindNetwork'))}</td>
+      <td data-label="${esc(t('firewall.aliasMembers'))}"><span class="mono muted">${esc(a.members.join(', '))}</span></td>
+      <td><div class="actions">
+        <button class="ib" type="button" onclick="fwOpenAliasModal('${esc(a.id)}')" title="${esc(t('firewall.editAlias'))}" aria-label="${esc(t('firewall.editAlias'))}">${ico('edit')}</button>
+        <button class="ib danger" type="button" onclick="fwDeleteAlias('${esc(a.id)}')" title="${esc(t('firewall.deleteAlias'))}" aria-label="${esc(t('firewall.deleteAlias'))}">${ico('trash')}</button>
+      </div></td>
     </tr>`).join('');
+}
+
+function fwToggleExternal(btn) {
+  const body = document.getElementById('fw-ext-body');
+  const open = btn.getAttribute('aria-expanded') !== 'true';
+  btn.setAttribute('aria-expanded', String(open));
+  body.hidden = !open;
 }
 
 function fwPopulateAliasDatalists() {
@@ -4513,7 +4890,7 @@ function fwOpenAliasModal(id) {
 
 async function fwDeleteAlias(id) {
   const alias = _fwAliases.find(a => a.id === id);
-  if (!confirm(t('firewall.deleteAliasConfirm', { name: alias?.name || '' }) || `Delete alias @${alias?.name}?`)) return;
+  if (!await hearthConfirm({ title: t('firewall.deleteAliasConfirm', { name: alias?.name || '' }) || `Delete alias @${alias?.name}?`, confirm: t('confirm.delete') })) return;
   try {
     await api('DELETE', `/api/firewall/aliases/${id}`);
     loadFirewall();
@@ -4603,7 +4980,8 @@ document.getElementById('fw-import-confirm-btn').addEventListener('click', async
 
 // Toggle UFW on/off
 async function fwToggleFirewall() {
-  const isActive = document.getElementById('fw-status-badge')?.classList.contains('active');
+  const isActive = document.getElementById('fw-status-badge')?.classList.contains('ok');
+  if (isActive && !await hearthConfirm({ title: t('firewall.disableConfirm'), text: t('firewall.disableText'), confirm: t('firewall.disable') })) return;
   try {
     await api('POST', '/api/firewall/toggle', { enable: !isActive });
     loadFirewall();
@@ -4649,7 +5027,7 @@ function fwEditRule(id) {
 
 // Delete a managed rule
 async function fwDeleteRule(id) {
-  if (!confirm(t('firewall.deleteConfirm').replace('#{n}', ''))) return;
+  if (!await hearthConfirm({ title: t('firewall.deleteConfirm').replace('#{n}', ''), confirm: t('confirm.delete') })) return;
   try {
     fwShowWarnings(await api('DELETE', `/api/firewall/rules/${id}`));
   } catch (e) { toast(e.message, 'error'); }
@@ -4658,7 +5036,7 @@ async function fwDeleteRule(id) {
 
 // Delete an external (unmanaged) UFW rule
 async function fwDeleteExtRule(num) {
-  if (!confirm(t('firewall.deleteConfirm').replace('#{n}', num))) return;
+  if (!await hearthConfirm({ title: t('firewall.deleteConfirm').replace('#{n}', num), confirm: t('confirm.delete') })) return;
   await api('DELETE', `/api/firewall/rules/num/${num}`).catch(e => toast(e.message, 'error'));
   loadFirewall();
 }
@@ -4804,34 +5182,59 @@ async function loadVpn() {
 
   document.getElementById('vpn-unavail').style.display  = data.available ? 'none' : '';
   document.getElementById('vpn-content').style.display  = data.available ? '' : 'none';
+  document.getElementById('vpn-add-peer-btn').style.display = data.available ? '' : 'none';
+  if (_currentView === 'vpn') updateFab('vpn');
 
-  const badge = document.getElementById('vpn-status-badge');
-  if (badge) {
-    badge.className = `vpn-status-badge ${data.running ? 'active' : 'inactive'}`;
-    badge.textContent = data.running ? 'Running' : 'Stopped';
+  const sub = document.getElementById('vpn-sub');
+  if (sub) {
+    const n = (data.peers || []).filter((p) => p.handshake && (Date.now() / 1000 - p.handshake) < 180).length;
+    sub.innerHTML = !data.available ? ''
+      : `<span class="status ${data.running ? 'ok' : 'off'}"><span class="dot"></span>${esc(data.running ? t('vpn.subRunning', { n }) : t('vpn.subStopped'))}</span>`;
   }
 
   if (!data.available) return;
 
-  document.getElementById('vpn-server').textContent = data.host ? `${data.host}:${data.port}` : t('vpn.configureInSettings');
-  document.getElementById('vpn-peer-count').textContent = (data.peers || []).length + ' configured';
+  const peers = data.peers || [];
+  const server = document.getElementById('vpn-server');
+  server.innerHTML = data.host ? `<span class="mono">${esc(data.host)}</span>` : `<span class="faint">${esc(t('vpn.hostNotSet'))}</span>`;
+  document.getElementById('vpn-host-missing').hidden = !!data.host;
+  document.getElementById('vpn-port').textContent = data.port || '–';
+  document.getElementById('vpn-peer-count').textContent = String(peers.length);
 
   const list = document.getElementById('vpn-peers-list');
-  if (!(data.peers || []).length) {
-    list.innerHTML = '<div class="empty" style="padding:20px"><div class="big" style="font-size:32px">📱</div>No VPN clients yet.<br><span class="muted" style="font-size:13px">Click "+ Client" above to add one.</span></div>';
+  if (!peers.length) {
+    list.innerHTML = `<div class="empty"><strong>${esc(t('vpn.emptyTitle'))}</strong><br><span class="muted">${esc(t('vpn.emptyText'))}</span></div>`;
     return;
   }
-
-  list.innerHTML = (data.peers || []).map(p => `
-    <div class="vpn-peer-row row-clickable" data-peer-name="${esc(p.name)}">
-      <span class="vpn-peer-name" title="${esc(p.name)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px">📱 ${esc(p.name)}</span>
-      <span class="row-chevron">›</span>
-    </div>`).join('');
+  const label = (p) => p.name.replace(/^peer_/, '');
+  list.innerHTML = `<table class="t cards kv"><thead><tr>
+      <th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('vpn.colAddress'))}</th>
+      <th scope="col">${esc(t('vpn.colLastSeen'))}</th><th scope="col">${esc(t('vpn.colTraffic'))}</th>
+      <th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th>
+    </tr></thead><tbody>${peers.map((p) => {
+      const recent = p.handshake && (Date.now() / 1000 - p.handshake) < 180;
+      const seen = p.handshake ? relTime(p.handshake * 1000) : t('vpn.never');
+      const traffic = p.rx || p.tx ? `↓ ${fmtBytes(p.rx)} · ↑ ${fmtBytes(p.tx)}` : '–';
+      const own = !p.pubkey;
+      return `<tr>
+        <th scope="row"><div class="name"><span class="avatar">${ico('user', 'icon icon-sm')}</span><div class="name-main"><div class="title">${esc(label(p))}</div></div></div></th>
+        <td data-label="${esc(t('vpn.colAddress'))}"><span class="mono">${esc(p.address || '–')}</span></td>
+        <td data-label="${esc(t('vpn.colLastSeen'))}"><span class="status ${recent ? 'ok' : 'off'}"><span class="dot"></span>${esc(recent ? t('vpn.connected') : seen)}</span></td>
+        <td data-label="${esc(t('vpn.colTraffic'))}"><span class="mono muted">${esc(traffic)}</span></td>
+        <td>${own ? `<div class="actions">
+          <button class="ib" type="button" data-vpn-qr="${esc(p.name)}" title="${esc(t('vpn.showQr'))}" aria-label="${esc(t('vpn.showQr'))}">${ico('image')}</button>
+          <a class="ib" href="/api/vpn/peers/${encodeURIComponent(p.name)}/conf" download="${esc(p.name)}.conf" title="${esc(t('vpn.downloadConf'))}" aria-label="${esc(t('vpn.downloadConf'))}">${ico('download')}</a>
+          <button class="ib danger" type="button" data-vpn-del="${esc(p.name)}" title="${esc(t('vpn.deleteClient'))}" aria-label="${esc(t('vpn.deleteClient'))}">${ico('trash')}</button>
+        </div>` : ''}</td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
 }
 
 document.getElementById('vpn-peers-list').addEventListener('click', (e) => {
-  const row = e.target.closest('[data-peer-name]');
-  if (row) openVpnQr(row.dataset.peerName);
+  const qr = e.target.closest('[data-vpn-qr]');
+  if (qr) return openVpnQr(qr.dataset.vpnQr);
+  const del = e.target.closest('[data-vpn-del]');
+  if (del) return vpnDeletePeer(del.dataset.vpnDel, del);
 });
 
 let _vpnCurrentPeer = null;
@@ -4851,17 +5254,17 @@ document.getElementById('vpn-add-peer-btn')?.addEventListener('click', async fun
   if (!name) return;
   const btn = this;
   btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+  btn.textContent = t('vpn.restarting');
   try {
     const { name: dirName } = await api('POST', '/api/vpn/peers', { name });
-    toast(`Client "${name}" hinzugefügt`);
+    toast(t('vpn.added', { name }));
     await loadVpn();
     openVpnQr(dirName);
   } catch (e) {
     toast(e.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = '+ Client';
+    btn.textContent = t('vpn.addClient');
   }
 });
 
@@ -4870,10 +5273,10 @@ document.getElementById('vpn-rename-btn')?.addEventListener('click', async funct
   if (!newName || !_vpnCurrentPeer) return;
   const btn = this;
   btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+  btn.textContent = t('vpn.restarting');
   try {
     const { name: newDir } = await api('PATCH', `/api/vpn/peers/${encodeURIComponent(_vpnCurrentPeer)}`, { name: newName });
-    toast('Client umbenannt');
+    toast(t('vpn.renamed'));
     await loadVpn();
     openVpnQr(newDir);
   } catch (e) {
@@ -4884,24 +5287,23 @@ document.getElementById('vpn-rename-btn')?.addEventListener('click', async funct
   }
 });
 
-document.getElementById('vpn-delete-btn')?.addEventListener('click', async function () {
-  if (!_vpnCurrentPeer) return;
-  if (!confirm(`Client "${_vpnCurrentPeer}" wirklich löschen? Der Zugang wird sofort entzogen und der VPN-Container kurz neu gestartet.`)) return;
-  const btn = this;
-  btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+async function vpnDeletePeer(name, btn) {
+  if (!name) return;
+  if (!await hearthConfirm({ title: t('vpn.deleteConfirm', { name: name.replace(/^peer_/, '') }), text: t('vpn.deleteConfirmText'), confirm: t('confirm.delete') })) return;
+  if (btn) btn.disabled = true;
   try {
-    await api('DELETE', `/api/vpn/peers/${encodeURIComponent(_vpnCurrentPeer)}`);
-    toast('Client gelöscht');
+    await api('DELETE', `/api/vpn/peers/${encodeURIComponent(name)}`);
+    toast(t('vpn.deleted'));
     closeModal('modal-vpn-qr');
     await loadVpn();
   } catch (e) {
     toast(e.message, 'error');
   } finally {
-    btn.disabled = false;
-    btn.textContent = '🗑 Löschen';
+    if (btn) btn.disabled = false;
   }
-});
+}
+
+document.getElementById('vpn-delete-btn')?.addEventListener('click', function () { vpnDeletePeer(_vpnCurrentPeer, this); });
 
 document.getElementById('vpn-settings-btn')?.addEventListener('click', () => {
   document.getElementById('vpn-settings-host').value = _vpnLastStatus?.host || '';
@@ -4917,7 +5319,7 @@ document.getElementById('vpn-settings-save-btn')?.addEventListener('click', asyn
 
   const btn = this;
   btn.disabled = true;
-  btn.textContent = 'Starte VPN neu…';
+  btn.textContent = t('vpn.restarting');
   try {
     await api('POST', '/api/vpn/settings', { host, port });
     toast('Gespeichert — VPN wurde neu gestartet');
@@ -4932,7 +5334,7 @@ document.getElementById('vpn-settings-save-btn')?.addEventListener('click', asyn
 });
 
 // ---------- Setup Assistant ----------
-const SETUP_ICONS = { ok: '✓', warn: '⚠', error: '✗', info: 'ℹ', checking: '…' };
+const SETUP_ICONS = { ok: ico('check', 'icon icon-sm'), warn: ico('alert', 'icon icon-sm'), error: ico('x', 'icon icon-sm'), info: ico('info', 'icon icon-sm'), checking: '…' };
 
 function renderSetupChecks(box, checks) {
   box.innerHTML = checks.map((c) => {
@@ -5031,12 +5433,12 @@ const STORE_CATALOG = [
 ]
 
 const STORE_CATEGORIES = {
-  media:    '🎬  Media',
-  arr:      '🔍  Download Management',
-  download: '⬇️  Download Clients',
-  tools:    '🛠  Tools & Management',
-  security: '🔒  Security & Privacy',
-  cloud:    '☁️  Cloud & Home',
+  media:    'Media',
+  arr:      'Download Management',
+  download: 'Download Clients',
+  tools:    'Tools & Management',
+  security: 'Security & Privacy',
+  cloud:    'Cloud & Home',
 };
 
 let _storeRendered = false;
@@ -5077,7 +5479,7 @@ async function renderStore() {
       const imgKey = encodeURIComponent(app.image.split(':')[0]);
       html += `<div class="store-card" data-search="${(app.name + ' ' + app.desc + ' ' + app.image).toLowerCase()}" data-image="${esc(app.image)}">
         <div class="store-card-head">
-          <div class="store-icon" id="si-${esc(app.name.replace(/\s/g,''))}">🐳</div>
+          <div class="store-icon" id="si-${esc(app.name.replace(/\s/g,''))}">${ICON_WHALE}</div>
           <div class="store-name">${esc(app.name)}</div>
         </div>
         <div class="store-desc">${esc(app.desc)}</div>
@@ -5124,28 +5526,23 @@ async function loadStackGroups() {
 let _showStackSuggestions = true;
 
 // Respects the master switch and the stacks hidden in the settings.
+// Vorschlag als ruhige Hinweiszeile: "Passt zum Stack: Medien · 3 von 5"
 function renderStackGroups() {
   const box = document.getElementById('stack-groups');
   const detected = _showStackSuggestions ? _stacksData.filter(s => s.detected && !s.suggestionHidden) : [];
   if (!detected.length) { box.innerHTML = ''; return; }
-
+  const ICON_HINT = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a4 4 0 00-2.5 7.1V11h5V9.6A4 4 0 008 2.5zM6 13.5h4"/></svg>';
   box.innerHTML = detected.map(stack => {
-    const badge = stackStatusBadge(stack);
-    const pills = stack.services.map(svc =>
-      `<span class="stack-pill ${svc.status}${svc.optional ? ' optional' : ''}" title="${esc(svc.name)}">${esc(svc.name)}</span>`
-    ).join('');
+    const missing = stack.services.filter(s => s.status === 'missing' && !s.optional).map(s => s.name);
+    const text = missing.length
+      ? t('suggest.fitsMissing', { stack: stack.name, list: missing.join(', ') })
+      : t('suggest.fits', { stack: stack.name, n: stack.runningCount, total: stack.totalCount });
     return `
-      <div class="stack-group" onclick="openStackModal('${esc(stack.id)}')">
-        <div class="stack-group-icon">${esc(stack.icon)}</div>
-        <div class="stack-group-info">
-          <div class="stack-group-name">${esc(stack.name)}</div>
-          <div class="stack-group-desc stack-pills" style="margin-top:6px">${pills}</div>
-        </div>
-        <div class="stack-group-right">
-          <button class="stack-hide-btn" type="button" onclick="event.stopPropagation();hideStackSuggestion('${esc(stack.id)}')" title="${esc(t('suggest.hideHint'))}">${t('suggest.hide')}</button>
-          <span class="stack-status-badge ${badge.cls}">${badge.label}</span>
-          <span style="color:var(--text-faint);font-size:16px">›</span>
-        </div>
+      <div class="note stack-hint">
+        ${ICON_HINT}
+        <span class="note-text">${esc(text)}</span>
+        <button class="textbtn" type="button" onclick="openStackModal('${esc(stack.id)}')">${esc(t('suggest.view'))}</button>
+        <button class="stack-hide-btn" type="button" onclick="hideStackSuggestion('${esc(stack.id)}')" title="${esc(t('suggest.hideHint'))}">${esc(t('suggest.hide'))}</button>
       </div>`;
   }).join('');
 }
@@ -5163,7 +5560,7 @@ function openStackModal(stackId) {
   if (!stack) return;
   _stackModalId = stackId;
 
-  document.getElementById('stack-modal-title').innerHTML = `${esc(stack.icon)} ${esc(stack.name)}`;
+  document.getElementById('stack-modal-title').textContent = stack.name;
   document.getElementById('stack-modal-desc').textContent = stack.description;
 
   // Path inputs
@@ -5271,7 +5668,7 @@ function openStackImport(existingId = null) {
   const urlIn  = document.getElementById('stack-import-url');
   const errDiv = document.getElementById('stack-import-error');
 
-  title.textContent = existingId ? '📦 Custom Stack bearbeiten' : '📦 Custom Stack importieren';
+  title.textContent = existingId ? 'Eigenen Stack bearbeiten' : t('stack.importTitle');
   urlIn.value  = '';
   errDiv.style.display = 'none';
 
@@ -5338,7 +5735,7 @@ document.getElementById('stack-import-save-btn').addEventListener('click', async
 });
 
 async function deleteCustomStack(id) {
-  if (!confirm(`Custom Stack "${id}" wirklich löschen?`)) return;
+  if (!await hearthConfirm({ title: `Custom Stack "${id}" wirklich löschen?`, confirm: t('confirm.delete') })) return;
   try {
     await api('DELETE', `/api/stacks/custom/${id}`);
     toast('Stack gelöscht');
@@ -5394,7 +5791,7 @@ renderStore = async function () {
   section.id = 'store-stacks-section';
   section.innerHTML = `
     <div class="store-category-title" style="margin-top:0;display:flex;align-items:center;gap:10px">
-      📦 Stacks
+      Stacks
       <button class="btn sm ghost" style="margin-left:auto;font-size:12px" onclick="openStackImport()">+ Custom Stack</button>
     </div>
     <div class="stack-store-grid">${cards}</div>`;
@@ -5443,7 +5840,7 @@ async function loadCommunityStacks(force = false) {
       return `
         <div class="stack-store-card">
           <div class="stack-store-head">
-            <div class="stack-store-icon">${esc(stack.icon) || '📦'}</div>
+            <div class="stack-store-icon">${esc(stack.icon) || ico('package', 'icon icon-lg')}</div>
             <div>
               <div class="stack-store-title">${esc(stack.name)}</div>
               <div style="font-size:11px;color:var(--text-faint);margin-top:2px">${esc(t('community.by', { author: stack.author || 'community' }))}</div>
@@ -5476,28 +5873,17 @@ async function importCommunityStack(stackDef) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// Vorschau: links dunkel, rechts hell (jedes Theme hat beide Modi)
 function _themePreviewHtml(theme) {
-  const c = theme.colors || {};
-  const bg  = esc(c.bg     || theme.preview || '#1e1e2e');
-  const pnl = esc(c.panel  || '#333');
-  const acc = esc(c.accent || '#888');
-  const txt = esc(c.text   || '#eee');
-  const bdr = esc(c.border || '#555');
-  return `<div style="width:84px;height:58px;border-radius:7px;overflow:hidden;border:1px solid ${bdr};flex-shrink:0">
-    <div style="background:${bg};height:100%;display:flex">
-      <div style="background:${pnl};width:23px;border-right:1px solid ${bdr};padding:5px 3px;display:flex;flex-direction:column;gap:4px">
-        <div style="background:${acc};height:4px;border-radius:2px"></div>
-        <div style="background:${txt};height:3px;border-radius:2px;opacity:0.25"></div>
-        <div style="background:${txt};height:3px;border-radius:2px;opacity:0.18"></div>
-        <div style="background:${txt};height:3px;border-radius:2px;opacity:0.18"></div>
-      </div>
-      <div style="flex:1;padding:5px 4px;display:flex;flex-direction:column;gap:4px">
-        <div style="background:${txt};height:3px;border-radius:2px;opacity:0.6;width:65%"></div>
-        <div style="background:${pnl};height:16px;border-radius:4px;border:1px solid ${bdr}"></div>
-        <div style="background:${acc};height:4px;border-radius:2px;width:45%"></div>
-      </div>
-    </div>
-  </div>`;
+  const half = (m) => {
+    const c = { ...(theme.modes?.[m] || {}) };
+    const bg = esc(c.bg || '#888'), sf = esc(c.surface || c.bg || '#999'), ac = esc(c.accent || '#f0883e'), ink = esc(c.ink || '#000'), bd = esc(c.border || '#777');
+    return `<div style="flex:1;background:${bg};padding:6px 5px;display:flex;flex-direction:column;gap:4px">
+      <div style="background:${ink};height:3px;border-radius:2px;width:70%;opacity:.8"></div>
+      <div style="background:${sf};height:14px;border-radius:3px;border:1px solid ${bd}"></div>
+      <div style="background:${ac};height:4px;border-radius:2px;width:45%"></div></div>`;
+  };
+  return `<div class="theme-preview" aria-hidden="true">${half('dark')}${half('light')}</div>`;
 }
 
 async function loadCommunityThemes(force = false) {
@@ -5540,13 +5926,17 @@ function _applyThemeCss(css) {
   el.textContent = css || '';
 }
 
+async function _reloadThemeCss() {
+  try { _applyThemeCss(await (await fetch('/custom.css?_=' + Date.now())).text()); } catch (_) {}
+}
+
 async function applyCommunityTheme(theme) {
   try {
-    await api('POST', '/api/theme', { css: theme.css, id: theme.id, name: theme.name });
+    await api('POST', '/api/theme', { id: theme.id, name: theme.name, modes: theme.modes });
     toast(t('community.themeAppliedToast', { name: theme.name }));
+    await _reloadThemeCss();
     loadThemeStatus();
-    _applyThemeCss(theme.css);
-    loadCommunityThemes();
+    if (document.getElementById('community-themes-grid')) loadCommunityThemes();
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -5629,78 +6019,94 @@ document.getElementById('btn-contrib-submit').addEventListener('click', () => {
 
 // ── Theme Management (in Settings) ───────────────────────────────────────────
 
+// Erscheinungsbild: Modus (am Konto), Theme-Liste (Hearth + Community),
+// eigenes Theme. Ein Theme mit nur einem Modus wird nicht angenommen.
+let _activeThemeId = 'hearth';
+
+function syncModeButtons() {
+  const pref = window.hearthMode ? window.hearthMode.pref() : 'system';
+  document.querySelectorAll('#s-mode [data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === pref)));
+}
+document.getElementById('s-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mode]');
+  if (!b || !window.hearthMode) return;
+  window.hearthMode.set(b.dataset.mode);
+  syncModeButtons();
+});
+window.hearthMode?.onChange(syncModeButtons);
+
 async function loadThemeStatus() {
+  syncModeButtons();
   try {
     const theme = await api('GET', '/api/theme');
-    const nameEl  = document.getElementById('theme-active-name');
-    const resetBtn = document.getElementById('theme-reset-btn');
-    if (theme) {
-      nameEl.textContent = theme.name + (theme.sourceUrl ? ' ' + t('theme.viaUrl') : '');
-      resetBtn.style.display = '';
-    } else {
-      nameEl.textContent = t('theme.default');
-      resetBtn.style.display = 'none';
-    }
+    _activeThemeId = theme?.id || 'hearth';
+    const note = document.getElementById('theme-legacy-note');
+    if (theme?.legacy) {
+      document.getElementById('theme-legacy-text').textContent = t('theme.legacyNote', { name: theme.legacy.name });
+      note.hidden = false;
+    } else note.hidden = true;
+    const sub = document.getElementById('s-theme-overview-sub');
+    if (sub) sub.textContent = theme?.name || 'Hearth';
   } catch (_) {}
 }
 
 async function loadSettingsThemePicker() {
-  const list = document.getElementById('theme-community-list');
-  try {
-    const themes = await api('GET', '/api/community/themes');
-    list.innerHTML = themes.map(t => `
-      <button onclick="applyCommunityTheme(${esc(JSON.stringify(t))})"
-        style="display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;border:1px solid var(--border);background:var(--panel-2);cursor:pointer;font-size:12px;color:var(--text)">
-        <span style="width:14px;height:14px;border-radius:3px;background:${esc(t.preview || '#333')};display:inline-block;flex-shrink:0;border:1px solid var(--border)"></span>
-        ${esc(t.name)}
-      </button>`).join('');
-  } catch (_) { list.innerHTML = `<span style="font-size:12px;color:var(--text-faint)">${t('theme.notAvailable')}</span>`; }
+  const list = document.getElementById('theme-list');
+  let themes = [];
+  try { themes = await api('GET', '/api/community/themes'); } catch (_) { /* offline: nur Hearth */ }
+  await loadThemeStatus();
+  const builtIn = { id: 'hearth', name: 'Hearth', description: t('theme.builtInDesc'), modes: HEARTH_THEME_PREVIEW };
+  list.innerHTML = [builtIn, ...themes].map((th) => {
+    const active = th.id === _activeThemeId;
+    return `<div class="theme-item${active ? ' active' : ''}">
+      ${_themePreviewHtml(th)}
+      <div class="theme-item-main"><div class="theme-item-name">${esc(th.name)}</div><div class="caption">${esc(th.description || '')}</div></div>
+      ${active ? `<span class="status ok"><span class="dot"></span>${esc(t('theme.active'))}</span>`
+        : th.id === 'hearth' ? `<button class="btn sm" type="button" onclick="resetTheme()">${esc(t('theme.use'))}</button>`
+        : `<button class="btn sm" type="button" onclick='applyCommunityTheme(${esc(JSON.stringify(th))})'>${esc(t('theme.use'))}</button>`}
+    </div>`;
+  }).join('');
 }
 
-document.getElementById('theme-reset-btn').addEventListener('click', async () => {
-  await api('DELETE', '/api/theme');
-  toast(t('theme.resetToast'));
-  loadThemeStatus();
-  _applyThemeCss('');
-  loadCommunityThemes();
-});
+// Nur für die Vorschau des eingebauten Themes
+const HEARTH_THEME_PREVIEW = {
+  dark: { bg: '#0f1012', surface: '#131417', border: '#26292e', ink: '#e7e8ea', accent: '#f0883e' },
+  light: { bg: '#f6f5f3', surface: '#ffffff', border: '#e1ddd7', ink: '#1c1b1a', accent: '#d4701f' },
+};
 
-document.getElementById('theme-css-toggle').addEventListener('click', () => {
-  const area = document.getElementById('theme-css-area');
-  const btn  = document.getElementById('theme-css-toggle');
-  const open = area.style.display === 'none';
-  area.style.display = open ? 'flex' : 'none';
-  btn.textContent = open ? 'Ausblenden ▴' : 'Anzeigen ▾';
-});
+async function resetTheme() {
+  try {
+    await api('DELETE', '/api/theme');
+    toast(t('theme.resetToast'));
+    _applyThemeCss('');
+    loadSettingsThemePicker();
+  } catch (e) { toast(e.message, 'error'); }
+}
 
 document.getElementById('theme-apply-btn').addEventListener('click', async () => {
   const css = document.getElementById('theme-css-input').value.trim();
   const url = document.getElementById('theme-url-input').value.trim();
-  if (!css && !url) { toast('CSS oder URL eingeben', 'error'); return; }
+  const errBox = document.getElementById('theme-errors');
+  errBox.hidden = true;
+  if (!css && !url) { toast(t('theme.needInput'), 'error'); return; }
+  const btn = document.getElementById('theme-apply-btn');
+  btn.disabled = true;
   try {
-    await api('POST', '/api/theme', url ? { url, name: 'Custom (URL)' } : { css, name: 'Custom CSS' });
-    toast('Theme angewendet');
-    loadThemeStatus();
-    if (css) {
-      _applyThemeCss(css);
-    } else {
-      fetch('/custom.css?_=' + Date.now()).then(r => r.text()).then(_applyThemeCss);
+    const r = await fetch('/api/theme', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify(url ? { url, name: t('theme.ownName') } : { css, name: t('theme.ownName') }) });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      document.getElementById('theme-errors-text').innerHTML = (body.errors || [body.error || r.statusText]).map(esc).join('<br>');
+      errBox.hidden = false;
+      return;
     }
+    toast(t('theme.applied'));
+    await _reloadThemeCss();
+    loadSettingsThemePicker();
   } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; }
 });
 
-// Laden wenn Settings-Modal öffnet
-document.getElementById('modal-settings').addEventListener('click', e => {
-  if (e.target.closest('.modal') && !document.getElementById('theme-active-name').dataset.loaded) {
-    document.getElementById('theme-active-name').dataset.loaded = '1';
-    loadThemeStatus();
-    loadSettingsThemePicker();
-    loadChangelog();
-  }
-});
-document.querySelectorAll('[onclick*="modal-settings"], #open-settings, #btn-settings').forEach(el => {
-  el.addEventListener('click', () => { loadThemeStatus(); loadSettingsThemePicker(); loadChangelog(); });
-});
 
 // ── Changelog ────────────────────────────────────────────────────────────────
 
@@ -5865,7 +6271,7 @@ let _linuxUpdatePollTimer = null;
 
 async function installLinuxUpdates(kind = 'upgrade') {
   const confirmKey = { upgrade: 'settings.linuxConfirmInstall', docker: 'settings.linuxDockerConfirm', repair: 'settings.dpkgRepairConfirm' }[kind];
-  if (!confirm(t(confirmKey))) return;
+  if (!await hearthConfirm({ title: t(confirmKey), confirm: t('confirm.install'), danger: false })) return;
   const btnId   = { upgrade: 'btn-linux-install', docker: 'btn-linux-docker', repair: 'btn-dpkg-repair' }[kind];
   const btnText = { upgrade: 'settings.linuxInstallBtn', docker: 'settings.linuxDockerBtn', repair: 'settings.dpkgRepairBtn' }[kind];
   const btn     = document.getElementById(btnId);
@@ -5890,7 +6296,7 @@ async function installLinuxUpdates(kind = 'upgrade') {
         }
         if (btn) { btn.disabled = false; btn.textContent = job.status === 'done' ? t('settings.linuxDone') : t('settings.linuxFailed'); }
         if (job.rebootRequired) {
-          if (confirm(t('settings.linuxRebootRequired'))) systemReboot();
+          if (await hearthConfirm({ title: t('settings.linuxRebootRequired'), confirm: t('confirm.reboot') })) systemReboot();
         } else {
           checkLinuxUpdates();
         }
@@ -5941,7 +6347,7 @@ async function showLinuxLog(kind = 'upgrade') {
 // ─── System: Reboot / Shutdown ────────────────────────────────────────────────
 
 async function systemReboot() {
-  if (!confirm(t('settings.rebootConfirm'))) return;
+  if (!await hearthConfirm({ title: t('settings.rebootConfirm'), confirm: t('confirm.reboot') })) return;
   const btn = document.getElementById('s-reboot');
   if (btn) { btn.disabled = true; btn.textContent = '...'; }
   try {
@@ -5953,7 +6359,7 @@ async function systemReboot() {
 }
 
 async function systemShutdown() {
-  if (!confirm(t('settings.shutdownConfirm'))) return;
+  if (!await hearthConfirm({ title: t('settings.shutdownConfirm'), confirm: t('confirm.shutdown'), typeToConfirm: (_lastMonitor?.system?.hostname || location.hostname) })) return;
   const btn = document.getElementById('s-shutdown');
   if (btn) { btn.disabled = true; btn.textContent = '...'; }
   try {
@@ -6153,7 +6559,7 @@ function _renderRaidArrays(arrays) {
           <div style="display:flex;gap:8px">
             <select class="s-select" id="raid-add-dev-${arr.name}" style="flex:1"></select>
             <button class="btn primary" style="font-size:11px;padding:4px 10px" onclick="raidAddDisk('${arr.name}')">Hinzufügen</button>
-            <button class="btn ghost" style="font-size:11px;padding:4px 8px" onclick="document.getElementById('raid-add-disk-${arr.name}').style.display='none'">✕</button>
+            <button class="btn ghost" style="font-size:11px;padding:4px 8px" onclick="document.getElementById('raid-add-disk-${arr.name}').style.display='none'" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
           </div>
         </div>
       </div>
@@ -6212,7 +6618,7 @@ async function raidCreate() {
 }
 
 async function raidStop(name) {
-  if (!confirm(`/dev/${name} stoppen?\nDas Array wird deaktiviert, Daten bleiben erhalten.`)) return;
+  if (!await hearthConfirm({ title: `/dev/${name} stoppen?\nDas Array wird deaktiviert, Daten bleiben erhalten.`, confirm: t('confirm.stop') })) return;
   try {
     await api('POST', `/api/raid/array/${name}/stop`);
     toast(`/dev/${name} gestoppt.`);
@@ -6221,7 +6627,7 @@ async function raidStop(name) {
 }
 
 async function raidDestroy(name) {
-  if (!confirm(`RAID-Array /dev/${name} wirklich unwiderruflich löschen?\n\nAlle Daten gehen verloren!`)) return;
+  if (!await hearthConfirm({ title: `RAID-Array /dev/${name} wirklich unwiderruflich löschen?\n\nAlle Daten gehen verloren!`, confirm: t('confirm.delete'), typeToConfirm: name })) return;
   try {
     await api('DELETE', `/api/raid/array/${name}`);
     toast(`/dev/${name} gelöscht.`);
@@ -6254,7 +6660,7 @@ async function raidAddDisk(name) {
 }
 
 async function raidFailDisk(name, disk) {
-  if (!confirm(`${disk} als fehlerhaft markieren?\nDas Array kann danach mit einer Ersatzfestplatte wiederhergestellt werden.`)) return;
+  if (!await hearthConfirm({ title: `${disk} als fehlerhaft markieren?\nDas Array kann danach mit einer Ersatzfestplatte wiederhergestellt werden.`, confirm: t('confirm.markFailed') })) return;
   try {
     await api('POST', `/api/raid/array/${name}/fail-disk`, { disk });
     toast(`${disk} als fehlerhaft markiert.`);
@@ -6263,7 +6669,7 @@ async function raidFailDisk(name, disk) {
 }
 
 async function raidRemoveDisk(name, disk) {
-  if (!confirm(`${disk} aus /dev/${name} entfernen?`)) return;
+  if (!await hearthConfirm({ title: `${disk} aus /dev/${name} entfernen?`, confirm: t('confirm.delete') })) return;
   try {
     await api('POST', `/api/raid/array/${name}/remove-disk`, { disk });
     toast(`${disk} entfernt.`);
@@ -6715,3 +7121,266 @@ window.hearthConnection = (() => {
 
 startTaskStream();
 renderTasksButton();
+
+// ── Übersicht ────────────────────────────────────────────────────────────────
+// Kopfzeile mit Zustand, Systemleiste, was Aufmerksamkeit braucht, erreichbare
+// Dienste und Systemwerte. Ohne Container zeigt sie "Erster Start".
+const _FIRST_APPS = ['Jellyfin', 'Nextcloud', 'Home Assistant', 'Vaultwarden', 'Uptime Kuma', 'AdGuard Home'];
+
+function renderOverviewHead() {
+  const sub = document.getElementById('overview-sub');
+  if (!sub) return;
+  const list = _cdListData || [];
+  const sys = _lastMonitor?.system || {};
+  const host = sys.hostname || location.hostname;
+  const running = list.filter((c) => c.state === 'running').length;
+  const parts = [];
+  parts.push(sys.uptime ? t('overview.hostUp', { host, v: fmtUptime(sys.uptime) }) : host);
+  if (list.length) parts.push(t('overview.active', { n: running, total: list.length }));
+  sub.textContent = parts.join(' · ');
+}
+
+function _attentionItems() {
+  const items = [];
+  for (const c of _cdListData || []) {
+    if (_updateMap[c.id]?.hasUpdate) {
+      items.push({ title: t('overview.updateFor', { name: c.name }), sub: c.image, mono: true,
+        action: t('containers.updateNow'), run: () => updateContainer(c.id, c.name) });
+    }
+    if (c.restartLoop) {
+      items.push({ title: t('overview.loopFor', { name: c.name }), sub: restartLoopText(c.restartLoop), warn: true,
+        action: t('containers.logs'), run: () => openLogs(c.id, c.name) });
+    }
+  }
+  for (const task of _tasksById.values()) {
+    if (task.state === 'failed' && !task.hidden) {
+      items.push({ title: task.subject ? `${t('tasks.kind.' + task.kind)}: ${task.subject}` : t('tasks.kind.' + task.kind), sub: task.error || '', danger: true,
+        action: t('tasks.log'), run: () => openTaskLog(task.id) });
+    }
+  }
+  // Fehler zuerst, dann Neustart-Schleifen, dann Updates
+  const rank = (a) => (a.danger ? 0 : a.warn ? 1 : 2);
+  return items.sort((a, b) => rank(a) - rank(b));
+}
+
+let _overviewShowAll = false;
+const OVERVIEW_ATTENTION_MAX = 5;
+
+function renderOverview() {
+  renderOverviewHead();
+  const body = document.getElementById('overview-body');
+  if (!body) return;
+  const list = _cdListData;
+  if (list == null) { body.innerHTML = hearthLoading(); return; }
+  if (!list.length) { body.innerHTML = firstRunHtml(); return; }
+
+  const attAll = _attentionItems();
+  const att = _overviewShowAll ? attAll : attAll.slice(0, OVERVIEW_ATTENTION_MAX);
+  const attMore = attAll.length - att.length;
+  window._overviewActions = att.map((a) => a.run);
+  const attHtml = att.length
+    ? `<table class="t cards"><tbody>${att.map((a, i) => `
+        <tr${a.danger ? ' class="is-failed"' : ''}><th scope="row"><div class="name">
+          <span class="status ${a.danger ? 'err' : a.warn ? 'warn' : 'upd'}"><span class="dot"></span></span>
+          <div class="name-main"><div class="title">${esc(a.title)}</div>${a.sub ? `<div class="sub${a.mono ? ' mono' : ''}">${esc(a.sub)}</div>` : ''}</div></div></th>
+          <td><div class="actions"><button class="btn sm" type="button" onclick="window._overviewActions[${i}]()">${esc(a.action)}</button></div></td></tr>`).join('')}</tbody></table>
+      ${attMore > 0 ? `<button class="btn ghost sm overview-more" type="button" onclick="_overviewShowAll=true;renderOverview()">${esc(t('overview.showMore', { n: attMore }))}</button>` : ''}`
+    : `<div class="empty">${esc(t('overview.allGood'))}</div>`;
+
+  const reachable = list.filter((c) => c.state === 'running' && getContainerWebUrl(c));
+  const reachHtml = reachable.length
+    ? `<table class="t cards"><thead><tr><th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('col.address'))}</th><th scope="col">${esc(t('col.status'))}</th></tr></thead><tbody>
+        ${reachable.map((c) => {
+          const url = getContainerWebUrl(c);
+          return `<tr><th scope="row"><div class="name"><span class="avatar">${esc((c.name[0] || '?').toUpperCase())}</span><span class="title">${esc(c.name)}</span></div></th>
+            <td data-label="${esc(t('col.address'))}"><a class="link mono" href="${esc(safeUrl(url))}" target="_blank" rel="noopener">${esc(url.replace(/^https?:\/\//, ''))}</a></td>
+            <td data-label="${esc(t('col.status'))}"><span class="status ok"><span class="dot"></span>${esc(t('containers.running'))}</span></td></tr>`;
+        }).join('')}</tbody></table>`
+    : `<div class="empty">${esc(t('overview.noReachable'))}</div>`;
+
+  const sys = _lastMonitor?.system || {};
+  const la = sys.loadavg || [];
+  const rows = [
+    [t('mon.host'), sys.hostname || '–'],
+    [t('overview.address'), location.hostname],
+    [t('mon.uptime'), sys.uptime ? fmtUptime(sys.uptime) : '–'],
+    [t('overview.load'), la.length ? la.map((v) => fmtNum(v, 2)).join('  ') : '–'],
+    [t('mon.docker'), sys.dockerVersion || '–'],
+    [t('mon.containers'), sys.running != null ? t('overview.containersRunning', { n: sys.running, total: sys.containers }) : '–'],
+  ];
+  const sysHtml = `<table class="t"><tbody>${rows.map(([k, v]) => `<tr><th scope="row" class="faint" style="width:40%">${esc(k)}</th><td class="mono">${esc(String(v))}</td></tr>`).join('')}</tbody></table>`;
+
+  body.innerHTML = `
+    <section class="page-section">
+      <div class="section-head"><h2 class="section-title">${esc(t('overview.attention'))}</h2>${attAll.length ? `<span class="caption">${attAll.length}</span>` : ''}</div>
+      ${attHtml}
+    </section>
+    <div class="overview-cols">
+      <section class="page-section">
+        <div class="section-head"><h2 class="section-title">${esc(t('overview.reachable'))}</h2><a class="link caption" href="#containers" data-view="containers">${esc(t('overview.allContainers'))}</a></div>
+        ${reachHtml}
+      </section>
+      <section class="page-section">
+        <div class="section-head"><h2 class="section-title">${esc(t('mon.system'))}</h2></div>
+        ${sysHtml}
+      </section>
+    </div>`;
+}
+
+function firstRunHtml() {
+  const host = _lastMonitor?.system?.hostname || location.hostname;
+  const step = (n, title, text, label, onclick) => `
+    <li class="fr-step"><span class="fr-num">${n}</span><div class="fr-text"><div class="section-title">${esc(title)}</div><p class="muted">${esc(text)}</p></div>
+    <button class="btn${n === 1 ? ' primary' : ''}" type="button" onclick="${onclick}">${esc(label)}</button></li>`;
+  const apps = _FIRST_APPS.map((name) => STORE_CATALOG.find((a) => a.name === name)).filter(Boolean);
+  return `
+    <section class="page-section first-run">
+      <h2 class="page-title">${esc(t('first.title'))}</h2>
+      <p class="muted" style="margin-top:4px">${esc(t('first.sub', { host }))}</p>
+      <ol class="fr-steps">
+        ${step(1, t('first.s1'), t('first.s1Text'), t('first.s1Btn'), "showView('store')")}
+        ${step(2, t('first.s2'), t('first.s2Text'), t('first.s2Btn'), "showView('proxy');setTimeout(()=>document.getElementById('proxy-settings-btn').click(),50)")}
+        ${step(3, t('first.s3'), t('first.s3Text'), t('first.s3Btn'), "showView('setup-assistant')")}
+      </ol>
+    </section>
+    <section class="page-section">
+      <div class="section-head"><h2 class="section-title">${esc(t('first.popular'))}</h2><a class="link caption" href="#store" data-view="store">${esc(t('first.allApps'))}</a></div>
+      <table class="t cards"><tbody>${apps.map((a) => `
+        <tr><th scope="row"><div class="name"><span class="avatar">${esc(a.name[0])}</span><div class="name-main"><div class="title">${esc(a.name)}</div><div class="sub">${esc(a.desc)}</div></div></div></th>
+        <td><div class="actions"><button class="btn sm" type="button" onclick='storeInstall(${esc(JSON.stringify(a.image))})'>${esc(t('first.install'))}</button></div></td></tr>`).join('')}
+      </tbody></table>
+    </section>
+    <div class="note"><span class="note-text"><strong>${esc(t('first.existingTitle'))}</strong> ${esc(t('first.existingText'))}</span>
+      <button class="btn sm" type="button" onclick="document.getElementById('new-container').click();setTimeout(()=>document.querySelector('[data-ctab=compose],[data-tab=compose]')?.click(),50)">${esc(t('first.importCompose'))}</button></div>`;
+}
+
+// ── Schnellsuche (Strg K oder /) ─────────────────────────────────────────────
+let _qsItems = [];
+let _qsSel = 0;
+
+function openQuickSearch() {
+  const qs = document.getElementById('qs');
+  qs.classList.add('open');
+  const input = document.getElementById('qs-input');
+  input.value = '';
+  renderQuickSearch('');
+  setTimeout(() => input.focus(), 10);
+  if (!_cdListData) loadContainers();
+}
+function closeQuickSearch() { document.getElementById('qs').classList.remove('open'); }
+
+function _qsCollect(q) {
+  const ql = q.trim().toLowerCase();
+  const hit = (...xs) => !ql || xs.some((x) => String(x || '').toLowerCase().includes(ql));
+  const out = [];
+  const pages = [
+    ['overview', t('nav.overview')], ['containers', t('tab.containers')], ['store', t('tab.store')], ['images', t('tab.images')],
+    ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['files', t('tab.files')],
+    ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
+  ];
+  for (const c of _cdListData || []) {
+    if (!hit(c.name, c.image)) continue;
+    out.push({ group: t('tab.containers'), label: c.name, sub: c.image, run: () => { showView('containers'); openContainerDetail(c.id, c.name); } });
+    if (ql) {
+      out.push({ group: t('search.actions'), label: t('search.restartX', { name: c.name }), run: async () => { try { await api('POST', `/api/containers/${c.id}/restart`); toast(t('toast.restarted', { name: c.name })); loadContainers(); } catch (e) { showDockerError(e.message); } } });
+      out.push({ group: t('search.actions'), label: t('search.logsX', { name: c.name }), run: () => openLogs(c.id, c.name) });
+    }
+  }
+  for (const r of window._proxyRulesCache || []) {
+    if (!hit(r.domain, r.target)) continue;
+    out.push({ group: t('proxy.tab'), label: r.domain, sub: r.target || '', run: () => showView('proxy') });
+  }
+  if (ql) for (const a of STORE_CATALOG) {
+    if (!hit(a.name, a.image)) continue;
+    out.push({ group: t('tab.store'), label: a.name, sub: a.image, run: () => storeInstall(a.image) });
+  }
+  for (const [v, label] of pages) if (hit(label)) out.push({ group: t('search.pages'), label, run: () => showView(v) });
+  return out.slice(0, 40);
+}
+
+function renderQuickSearch(q) {
+  _qsItems = _qsCollect(q);
+  _qsSel = 0;
+  const box = document.getElementById('qs-list');
+  if (!_qsItems.length) { box.innerHTML = `<div class="qs-empty">${esc(t('search.none', { q }))}</div>`; return; }
+  let html = '', group = null;
+  _qsItems.forEach((it, i) => {
+    if (it.group !== group) { group = it.group; html += `<div class="qs-group">${esc(group)}</div>`; }
+    html += `<button class="qs-item${i === 0 ? ' sel' : ''}" type="button" role="option" data-qs="${i}">${esc(it.label)}${it.sub ? `<span class="qs-sub">${esc(it.sub)}</span>` : ''}</button>`;
+  });
+  box.innerHTML = html;
+}
+
+function _qsMove(d) {
+  if (!_qsItems.length) return;
+  _qsSel = (_qsSel + d + _qsItems.length) % _qsItems.length;
+  document.querySelectorAll('#qs-list .qs-item').forEach((b, i) => {
+    b.classList.toggle('sel', i === _qsSel);
+    if (i === _qsSel) b.scrollIntoView({ block: 'nearest' });
+  });
+}
+function _qsRun(i) { const it = _qsItems[i]; if (!it) return; closeQuickSearch(); it.run(); }
+
+document.getElementById('qs-input').addEventListener('input', (e) => renderQuickSearch(e.target.value));
+document.getElementById('qs-input').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); _qsMove(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); _qsMove(-1); }
+  else if (e.key === 'Enter') { e.preventDefault(); _qsRun(_qsSel); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeQuickSearch(); }
+});
+document.getElementById('qs-list').addEventListener('click', (e) => { const b = e.target.closest('[data-qs]'); if (b) _qsRun(Number(b.dataset.qs)); });
+document.getElementById('qs').addEventListener('click', (e) => { if (e.target.id === 'qs') closeQuickSearch(); });
+document.addEventListener('keydown', (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openQuickSearch(); return; }
+  if (e.key === '/' && !typing && !document.querySelector('.modal-backdrop.open')) {
+    e.preventDefault();
+    // Auf der Container-Seite springt "/" ins Suchfeld der Seite.
+    if (_currentView === 'containers') document.getElementById('containers-search').focus();
+    else openQuickSearch();
+  }
+});
+
+// ── Konto in der Seitenleiste, Hinweise, Start ───────────────────────────────
+api('GET', '/api/me').then((me) => {
+  if (!me?.user) return;
+  document.getElementById('side-user').textContent = me.user;
+  document.getElementById('side-avatar').textContent = me.user[0].toUpperCase();
+}).catch(() => {});
+
+// Aufgaben-Knopf: auch das Handy-Symbol und das Ruhe-Symbol mitführen
+const _renderTasksButtonBase = renderTasksButton;
+renderTasksButton = function () {
+  _renderTasksButtonBase();
+  const { running, failed } = _taskCounts;
+  const idle = document.getElementById('tasks-idle-icon');
+  if (idle) idle.hidden = running > 0;
+  const mb = document.getElementById('tasks-fail-badge-m');
+  if (mb) { mb.hidden = failed === 0; mb.textContent = String(failed); }
+  if (_currentView === 'overview' && _cdListData) renderOverview();
+};
+
+// Benachrichtigungen: Panel neben der Seitenleiste (PC) oder unter dem Kopf (Handy)
+toggleNotifPanel = function () {
+  const panel = document.getElementById('notif-panel');
+  if (panel.style.display !== 'none') { panel.style.display = 'none'; return; }
+  const btn = document.getElementById('btn-bell');
+  const desktop = btn.offsetParent && window.innerWidth >= 1024;
+  panel.style.top = panel.style.bottom = panel.style.left = panel.style.right = '';
+  if (desktop) {
+    const r = btn.getBoundingClientRect();
+    panel.style.left = (r.right + 12) + 'px';
+    panel.style.bottom = Math.max(12, window.innerHeight - r.bottom) + 'px';
+  } else {
+    panel.style.top = '64px'; panel.style.left = '8px'; panel.style.right = '8px';
+  }
+  panel.style.display = 'flex';
+  closeNotifArchive();
+};
+
+if (window.hearthMode) {
+  window.hearthMode.mountOrbits();
+  document.addEventListener('hearth:lang', () => window.hearthMode.relabel());
+}
+
+showView(location.hash.slice(1) || 'overview', { push: false });

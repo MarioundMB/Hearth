@@ -39,7 +39,20 @@ This starts Hearth on `http://localhost:4500` (admin), `:3000` (guest view) and 
 
 ## Contributing a Community Hub stack or theme
 
-Use the [Community Stack Submission](https://github.com/MarioundMB/Hearth/issues/new?template=community-stack.yml) or [Community Theme Submission](https://github.com/MarioundMB/Hearth/issues/new?template=community-theme.yml) issue form (also reachable from Hearth's Community Hub → "+ Beitragen") instead of opening a PR directly. A GitHub Action validates the submission automatically and opens a PR for maintainer review if it passes — if it doesn't, just edit the issue with the fix and it's re-checked. Nothing goes live until a maintainer merges that PR.
+Use the [Community Stack Submission](https://github.com/MarioundMB/Hearth/issues/new?template=community-stack.yml) or [Community Theme Submission](https://github.com/MarioundMB/Hearth/issues/new?template=community-theme.yml) issue form (also reachable from Hearth's Community Hub → "+ Beitragen") instead of opening a PR directly. A GitHub Action validates the submission automatically and opens a PR for maintainer review if it passes — if it doesn't, just edit the issue with the fix and it's re-checked. Nothing goes live until a maintainer merges that PR.
+
+### Themes
+
+Every theme needs a **dark and a light mode**; a theme with only one mode is not accepted. Write it as two blocks:
+
+```css
+:root[data-mode="dark"]  { --bg: #0f1012; --surface: #131417; /* … */ }
+:root[data-mode="light"] { --bg: #f6f5f3; --surface: #ffffff; /* … */ }
+```
+
+Required in both: `--bg`, `--surface`, `--surface-raised`, `--border`, `--ink`, `--muted`, `--faint`, `--accent`, `--on-accent`, `--accent-text`. Optional: `--surface-hover`, `--line`, `--border-strong`, `--ink-2`, `--ok`, `--ok-text`, `--ok-bg`, `--switch-on`, `--switch-off`, `--warn`, `--warn-bg`, `--warn-border`, `--danger`, `--danger-bg`, `--danger-border`, `--backdrop`; missing ones fall back to Hearth's own values.
+
+Values are `#rrggbb` (`--backdrop` may be `rgba(…)`). Text tokens (`--ink`, `--ink-2`, `--muted`, `--faint`) need 4.5:1 on `--bg`, `--surface` and `--surface-raised`, `--on-accent` 4.5:1 on `--accent`, and `--accent` 3:1 on `--bg`. The check names every pair that falls short. `lib/theme.js` has the rules and Hearth's own palette as an example.
 
 ## Pull requests
 

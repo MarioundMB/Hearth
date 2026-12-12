@@ -3,6 +3,75 @@
 Alle nennenswerten Änderungen an Hearth werden hier festgehalten (menschenlesbar, pro Version).
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.6.0] - 2026-12-12
+
+### Changed
+- **Neues Aussehen.** Ruhig und flach: keine Verläufe, kein Leuchten, kein Rastermuster, keine
+  Emojis in Knöpfen und Überschriften. Schrift ist IBM Plex Sans und Mono, direkt von Hearth
+  ausgeliefert (keine Anfrage an Google Fonts mehr).
+- **Seitenleiste statt Reiter:** Übersicht, Apps (Container, App-Store, Images), Netzwerk (Reverse
+  Proxy, Firewall, VPN), System (Dateien, Einrichtung, Einstellungen). Unten Aufgaben,
+  Benachrichtigungen, Gäste-Ansicht, Hell/Dunkel und Abmelden. Die Seite steht in der Adresse
+  (`/admin#proxy`), Zurück im Browser funktioniert.
+- **Listen sind Tabellen:** Container (nach Stack gruppiert), Images (mit „Verwendet von“),
+  Proxy-Hosts (Domain, Ziel, Zertifikat, Zugriff, Status, Aktiv), Weiterleitungen, Streams,
+  404-Hosts, Firewall-Regeln, Aliase und VPN-Clients. Auf dem Handy werden daraus Karten.
+- **Firewall:** Status und Regelanzahl unter dem Titel, Schnellfreigaben als Chips, eigene Regeln mit
+  Schalter und Ziehgriff, externe Regeln eingeklappt. Ein- und Ausschalten steht unten in einem
+  eigenen Bereich; Ausschalten fragt nach.
+- **VPN:** Server-Adresse, Protokoll, Port und Anzahl als Leiste; fehlt die Server-Adresse, steht ein
+  Hinweis darüber. Die Clients zeigen Adresse, letzte Verbindung und Datenmenge.
+- **Dateien:** Zurück, Vorwärts und Hoch stehen links neben dem Pfad. Datei-Icons nach Typ (Ordner,
+  Text, Bild, Video, Audio, Archiv, Code), Aktionen als einheitliche Icon-Knöpfe. Das Symbol für
+  Einstellungen ist ein Zahnrad.
+- Die Systemwerte (CPU, RAM, Speicher, Netzwerk, Temperatur) stehen als flache Leiste nur noch auf
+  Übersicht und Container. Die rechte Spalte mit Diagrammen ist weg.
+- **Einstellungen sind eine eigene Seite** mit Menü links, eine Rubrik auf einmal.
+- **Dialoge** haben überall Kopf, optionale Reiter, Inhalt und Fuß (Abbrechen und die Hauptaktion
+  rechts). Löschen, Herunterfahren und Ähnliches fragt in einem eigenen Dialog nach; der Knopf sagt,
+  was passiert. Herunterfahren und das Löschen eines RAID-Arrays verlangen den Namen zur Bestätigung.
+- **Gäste-Ansicht** neu: Dienste als Zeilen mit Logo oder Anfangsbuchstabe, Servername oben.
+- Deutsche Texte in Du-Form; Knöpfe sagen, was passiert („Image laden“, „Ungenutzte löschen“,
+  „Proxy-Host anlegen“). Die anderen Sprachen ziehen nach.
+
+### Added
+- **Hell und Dunkel** für jedes Theme. Wahl zwischen Hell, Dunkel und „Wie das System“ unter
+  Einstellungen → Erscheinungsbild oder mit dem Knopf unten in der Seitenleiste. Die Wahl gilt fürs
+  Konto, auf jedem Gerät. Beim Laden blitzt nichts in der falschen Farbe auf.
+- **Übersicht:** was gerade Aufmerksamkeit braucht (fehlgeschlagene Aufgaben, Neustart-Schleifen,
+  Updates), erreichbare Dienste und Systemdaten auf einen Blick.
+- **Schnellsuche** mit Strg K (oder ⌘ K): Container, Proxy-Hosts, Apps, Seiten und Aktionen wie
+  „… neu starten“. `/` springt auf der Container-Seite ins Suchfeld.
+- **Erster Start:** Ist der Server leer, zeigt die Übersicht drei Schritte (App installieren, Domain
+  verbinden, absichern) und beliebte Apps zum Installieren.
+- **Mehrfachauswahl im Dateimanager:** Häkchen pro Zeile, „Alle auswählen“, Strg/⌘ + Klick,
+  Umschalt + Klick für Bereiche, Strg/⌘ A, Esc und Entf. Ausgewählte Einträge lassen sich gemeinsam
+  herunterladen (als ein `.tar.gz`), kopieren, ausschneiden und löschen.
+- **Handy (unter 1024 px):** Kopfzeile, vier Reiter unten (Übersicht, Container, Netzwerk, Mehr),
+  „+“ unten rechts, Tippflächen mindestens 44 px.
+
+### Migration
+- Bestehende Konten starten im **dunklen** Modus (wie bisher), neue Konten mit „Wie das System“.
+  Wer bisher das Community-Theme „Hearth Light“ nutzte, bekommt stattdessen den hellen Modus.
+- **Themes brauchen jetzt einen hellen und einen dunklen Modus.** Ein bisher aktives Theme mit nur
+  einem Modus wird abgeschaltet, aber nicht gelöscht (`customThemeLegacy` in der Konfiguration).
+  Unter Einstellungen → Erscheinungsbild steht ein Hinweis; mit einem zweiten Block lässt es sich
+  wieder anwenden.
+- Der Community-Katalog enthält nur noch Themes mit beiden Modi. Für ältere Hearth-Versionen liegt
+  bei jedem Eintrag weiterhin das alte CSS bei.
+- `GET /api/containers` liefert zusätzlich `imageId`.
+- `GET /api/files/download` nimmt `path` auch mehrfach; die Einträge müssen im selben Ordner liegen.
+- `GET /api/vpn/status` liefert pro Client zusätzlich `address`, `handshake` (Unix-Sekunden, 0 = nie),
+  `rx` und `tx` (Bytes). Clients, die nur in WireGuard stehen, haben dazu `pubkey`.
+
+### Security
+- Ordner-Download: Ein Ordnername, der mit `-` beginnt, wurde bisher als Option an `tar` übergeben.
+  Hearth übergibt Namen jetzt als `./name`. Der Dateiname im Download-Header wird außerdem korrekt
+  kodiert.
+- Themes sind jetzt reine Farbwerte. Hearth prüft jede Farbe (nur `#rgb`/`#rrggbb`), den Kontrast
+  (Text mindestens 4,5:1 in beiden Modi) und erzeugt das CSS selbst. Eigenes CSS mit Selektoren,
+  `url()` oder `@import` wird nicht mehr ausgeliefert.
+
 ## [1.5.68] - 2026-12-12
 
 ### Added

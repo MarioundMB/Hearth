@@ -1,5 +1,5 @@
 name: Community Theme Submission
-description: Submit a CSS theme for the Hearth Community Hub
+description: Submit a theme (light and dark mode) for the Hearth Community Hub
 title: "[Community Theme] "
 labels: ["community-theme"]
 body:
@@ -37,8 +37,15 @@ body:
     attributes:
       label: CSS
       description: >
-        Must set at least --bg, --panel, --accent, --text and --border on :root.
-        No @import, no remote url(...) (data: URIs are fine).
+        Every theme needs a dark and a light mode, as two blocks:
+        :root[data-mode="dark"] { ... } and :root[data-mode="light"] { ... }.
+        Each sets at least --bg, --surface, --surface-raised, --border, --ink, --muted,
+        --faint, --accent, --on-accent and --accent-text as #rrggbb. Text needs 4.5:1
+        contrast on its background in both modes; the check tells you which pair is short.
+        Token list: see CONTRIBUTING.md › Themes.
+      placeholder: |
+        :root[data-mode="dark"]  { --bg: #0f1012; --surface: #131417; --ink: #e7e8ea; ... }
+        :root[data-mode="light"] { --bg: #f6f5f3; --surface: #ffffff; --ink: #1c1b1a; ... }
       render: css
     validations:
       required: true
