@@ -14,7 +14,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Benachrichtigungen, Gäste-Ansicht, Hell/Dunkel und Abmelden. Die Seite steht in der Adresse
   (`/admin#proxy`), Zurück im Browser funktioniert.
 - **Listen sind Tabellen:** Container (nach Stack gruppiert), Images (mit „Verwendet von“),
-  Proxy-Hosts (Domain, Ziel, Zertifikat, Zugriff, Status, Aktiv). Auf dem Handy werden daraus Karten.
+  Proxy-Hosts (Domain, Ziel, Zertifikat, Zugriff, Status, Aktiv), Weiterleitungen, Streams,
+  404-Hosts, Firewall-Regeln, Aliase und VPN-Clients. Auf dem Handy werden daraus Karten.
+- **Firewall:** Status und Regelanzahl unter dem Titel, Schnellfreigaben als Chips, eigene Regeln mit
+  Schalter und Ziehgriff, externe Regeln eingeklappt. Ein- und Ausschalten steht unten in einem
+  eigenen Bereich; Ausschalten fragt nach.
+- **VPN:** Server-Adresse, Protokoll, Port und Anzahl als Leiste; fehlt die Server-Adresse, steht ein
+  Hinweis darüber. Die Clients zeigen Adresse, letzte Verbindung und Datenmenge.
 - Die Systemwerte (CPU, RAM, Speicher, Netzwerk, Temperatur) stehen als flache Leiste nur noch auf
   Übersicht und Container. Die rechte Spalte mit Diagrammen ist weg.
 - **Einstellungen sind eine eigene Seite** mit Menü links, eine Rubrik auf einmal.
@@ -48,6 +54,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Der Community-Katalog enthält nur noch Themes mit beiden Modi. Für ältere Hearth-Versionen liegt
   bei jedem Eintrag weiterhin das alte CSS bei.
 - `GET /api/containers` liefert zusätzlich `imageId`.
+- `GET /api/vpn/status` liefert pro Client zusätzlich `address`, `handshake` (Unix-Sekunden, 0 = nie),
+  `rx` und `tx` (Bytes). Clients, die nur in WireGuard stehen, haben dazu `pubkey`.
 
 ### Security
 - Themes sind jetzt reine Farbwerte. Hearth prüft jede Farbe (nur `#rgb`/`#rrggbb`), den Kontrast
