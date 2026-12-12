@@ -5,227 +5,79 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hearth · Dienste</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>(function(){var d=document.documentElement;try{var p=d.getAttribute('data-mode-pref')||localStorage.getItem('hearth-mode');if(p!=='light'&&p!=='dark')p=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.setAttribute('data-mode',p)}catch(e){d.setAttribute('data-mode','dark')}})();</script>
+    <script src="/js/mode.js"></script>
     <link rel="stylesheet" href="/css/style.css" />
     <link rel="stylesheet" href="/custom.css" />
     <script src="/js/i18n.js"></script>
     <style>
-      /* Hero */
-      .hero {
-        padding: 44px 0 24px;
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 16px;
-        flex-wrap: wrap;
-      }
-      .hero h1 {
-        font-family: var(--font-display);
-        font-size: clamp(28px, 5vw, 42px);
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        line-height: 1;
-      }
-      .stat-row {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        align-items: center;
-        margin-top: 10px;
-      }
-      .stat-row .pill { background: var(--panel); }
-
-      /* Square card grid */
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-        gap: 14px;
-        padding-bottom: 60px;
-      }
-
-      /* Square aspect-ratio card */
-      .app-card {
-        aspect-ratio: 1 / 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: flex-start;
-        /* bottom padding = open-bar height so content never slides behind it */
-        padding: 16px 12px 38px;
-        border-radius: var(--radius);
-        background: var(--panel);
-        border: 1px solid var(--border);
-        transition: all 0.18s ease;
-        position: relative;
-        overflow: hidden;
-        text-decoration: none;
-        color: inherit;
-      }
-      .app-card::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        border-radius: inherit;
-        border: 1px solid transparent;
-        pointer-events: none;
-        transition: border-color 0.18s ease;
-      }
-      .app-card:hover {
-        transform: translateY(-2px);
-        border-color: var(--border-bright);
-        box-shadow: var(--shadow);
-      }
-      .app-card:hover::after { border-color: var(--accent-dim); }
-
-      /* Card body — icon, name, status */
-      .app-body {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        text-align: center;
-        width: 100%;
-        min-height: 0; /* allow shrinking */
-      }
-      .app-icon {
-        width: 48px;
-        height: 48px;
-        border-radius: 12px;
-        display: grid;
-        place-items: center;
-        font-size: 24px;
-        background: var(--panel-2);
-        border: 1px solid var(--border);
-        flex-shrink: 0;
-        overflow: hidden;
-      }
-      .app-icon img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-      }
-      .app-name {
-        font-family: var(--font-display);
-        font-weight: 700;
-        font-size: 14px;
-        letter-spacing: -0.01em;
-        line-height: 1.2;
-        word-break: break-word;
-        max-width: 100%;
-      }
-
-      /* Open bar — fixed at bottom of card */
-      .app-open-bar {
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        padding: 9px 0;
-        border-top: 1px solid var(--border);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 5px;
-        font-size: 12.5px;
-        font-weight: 700;
-        color: var(--accent);
-        background: var(--panel);
-        transition: background 0.15s ease;
-      }
-      .app-card:hover .app-open-bar {
-        background: var(--accent-glow);
-      }
-
-      /* Offline / stopped card — dimmed */
-      .app-card.offline .app-icon     { opacity: 0.45; filter: grayscale(60%); }
-      .app-card.offline .app-name     { color: var(--text-dim); }
-      .app-card.offline .app-open-bar { color: var(--text-faint); }
-      .app-card.offline:hover         { transform: none; box-shadow: none; }
-      .app-card.offline::after        { display: none; }
-
-      /* Status pill variants */
-      .pill.paused     { color: var(--warn); border-color: rgba(245,196,81,.35); }
-      .pill.paused .dot { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
-      .pill.restarting { color: var(--accent); border-color: rgba(196,240,66,.35); animation: blink 1.2s infinite; }
-      .pill.restarting .dot { background: var(--accent); }
-      .pill.starting   { color: var(--accent-dim); border-color: rgba(143,174,58,.35); }
-      .pill.starting .dot { background: var(--accent-dim); }
-      .pill.error      { color: var(--danger); border-color: rgba(255,107,94,.35); }
-      .pill.error .dot { background: var(--danger); }
-      @keyframes blink { 0%,100% { opacity:1 } 50% { opacity:.4 } }
-
-      /* Reload button */
-      .reload { cursor: pointer; }
-      .reload.spin svg { animation: spin 0.8s linear; }
-      @keyframes spin { to { transform: rotate(360deg); } }
-
-      /* Language selector */
-      .lang-select {
-        font-family: var(--font-mono);
-        font-size: 12px;
-        padding: 5px 8px;
-        background: var(--panel);
-        border: 1px solid var(--border-bright);
-        border-radius: var(--radius-sm);
-        color: var(--text-dim);
-        cursor: pointer;
-        transition: border-color 0.15s;
-      }
-      .lang-select:focus { outline: none; border-color: var(--accent-dim); }
-
-      @media (max-width: 480px) {
-        .wrap { padding: 0 12px; }
-        .brand span { display: none; }
-        /* Reload Button: nur Icon */
-        .reload span { display: none; }
-        /* Grid: 2 kompakte Spalten */
-        .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
-      }
+      .guest { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+      .guest-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+      .guest-brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
+      .guest-brand .brand-mark { width: 26px; height: 26px; }
+      .guest-tools { display: flex; align-items: center; gap: 8px; }
+      .guest-tools .input { height: 36px; width: auto; font-size: 13px; padding: 0 8px; }
+      .guest-main { padding: 48px 0 64px; display: flex; flex-direction: column; gap: 28px; }
+      .guest-main h1 { font-size: 32px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
+      .guest-sub { margin-top: 8px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+      .svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+      .svc { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); text-decoration: none; }
+      .svc:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+      .svc:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .svc-icon { width: 44px; height: 44px; flex: none; border-radius: var(--radius-lg); background: var(--surface-raised); color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 18px; overflow: hidden; }
+      .svc-icon img { width: 100%; height: 100%; object-fit: cover; }
+      .svc-main { flex: 1; min-width: 0; }
+      .svc-name { display: block; font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .svc-state { display: block; color: var(--faint); font-size: 13px; }
+      .svc .icon { color: var(--faint); }
+      .svc.offline { pointer-events: none; }
+      .svc.offline .svc-name { color: var(--muted); }
+      .svc.offline .svc-icon { opacity: .55; }
+      .guest-foot { padding: 20px 0 32px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13px; }
+      .guest-foot a { color: var(--muted); text-decoration: underline; }
+      @media (max-width: 480px) { .guest { padding: 0 16px; } .guest-main { padding-top: 32px; } .reload-label { display: none; } }
     </style>
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap topbar-inner">
-        <div class="brand">
-          <img src="/favicon.svg" alt="Hearth" class="flame" width="28" height="28">
-          <span>Hearth <small id="guest-server-name">Home Server</small></span>
+    <div class="guest">
+      <header class="guest-head">
+        <div class="guest-brand">
+          <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="var(--accent)"/><path d="M7 19V11.5L13 7l6 4.5V19h-4v-4.5h-4V19z" fill="var(--on-accent)"/></svg>
+          <span id="guest-server-name">Hearth</span>
         </div>
-        <div class="spacer"></div>
-        <select class="lang-select" id="lang-select" title="Language">
-          <option value="de">🇩🇪 DE</option>
-          <option value="en">🇬🇧 EN</option>
-          <option value="ro">🇷🇴 RO</option>
-          <option value="fr">🇫🇷 FR</option>
-          <option value="es">🇪🇸 ES</option>
-          <option value="it">🇮🇹 IT</option>
-          <option value="pl">🇵🇱 PL</option>
-          <option value="nl">🇳🇱 NL</option>
-          <option value="pt">🇵🇹 PT</option>
-        </select>
-        <button class="btn ghost sm reload" id="reload" data-i18n-title="nav.refresh" title="Aktualisieren">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v4h-4"/></svg>
-          <span data-i18n="nav.refresh">Aktualisieren</span>
-        </button>
-        <a class="btn sm" href="/admin" data-i18n="nav.adminLogin">Admin-Login →</a>
-      </div>
-    </header>
+        <div class="guest-tools">
+          <label class="sr-only" for="lang-select" data-i18n="settings.language">Sprache</label>
+          <select class="input" id="lang-select">
+            <option value="de">Deutsch</option>
+            <option value="en">English</option>
+            <option value="ro">Română</option>
+            <option value="fr">Français</option>
+            <option value="es">Español</option>
+            <option value="it">Italiano</option>
+            <option value="pl">Polski</option>
+            <option value="nl">Nederlands</option>
+            <option value="pt">Português</option>
+          </select>
+          <button class="btn ghost reload" id="reload" type="button" data-i18n-title="nav.refresh" title="Aktualisieren">
+            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3"/></svg>
+            <span class="reload-label" data-i18n="nav.refresh">Aktualisieren</span>
+          </button>
+          <a class="btn" href="/admin" data-i18n="nav.adminLogin">Admin-Login</a>
+        </div>
+      </header>
 
-    <div class="wrap">
-      <section class="hero">
+      <main class="guest-main">
         <div>
           <h1 data-i18n="guest.welcome">Willkommen</h1>
-          <div class="stat-row" id="stats"></div>
+          <div class="guest-sub" id="stats"></div>
         </div>
-      </section>
+        <section class="svc-grid" id="grid" aria-live="polite">
+          <div class="empty" data-i18n="guest.loading">Lade Dienste …</div>
+        </section>
+      </main>
 
-      <section class="grid" id="grid">
-        <div class="empty" style="flex-direction:column;gap:12px"><svg class="hearth-spin" width="36" height="36" viewBox="0 0 32 32" aria-hidden="true"><polygon class="hs-bg" points="16,4 29,27 3,27"/><polygon class="hs-run" points="16,4 29,27 3,27"/></svg><span data-i18n="guest.loading">Lade Dienste…</span></div>
-      </section>
-
-      <footer style="padding:32px 0 48px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--text-faint);font-size:12px;border-top:1px solid var(--border);margin-top:16px">
-        <img src="/favicon.svg" alt="" width="14" height="14" style="opacity:.4">
-        <span>Powered by <a href="https://github.com/MarioundMB/Hearth" target="_blank" rel="noopener" style="color:var(--text-faint);text-decoration:none;border-bottom:1px dotted var(--border-bright)">Hearth</a></span>
+      <footer class="guest-foot">
+        <span data-i18n="guest.poweredBy">Läuft mit</span> <a href="https://github.com/MarioundMB/Hearth" target="_blank" rel="noopener">Hearth</a>
       </footer>
     </div>
 
