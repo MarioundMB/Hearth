@@ -80,7 +80,9 @@ Hearth is a lightweight, self-hosted Docker management panel — a clean, modern
 | 📦 **App Store** | 1-click install for 20+ popular self-hosted apps |
 | 📊 **Monitoring** | Live CPU, RAM, network, storage, temperatures |
 | 🔁 **Self-Update** | Built-in updater with live log stream — see every step as it happens |
-| 🔔 **Notifications** | Update alerts and system events in the topbar |
+| 🔔 **Notifications** | Update alerts and system events in the sidebar |
+| 🌓 **Light & Dark** | Every theme in a light and a dark mode — per account, or follow the system |
+| 🔎 **Quick Search** | Ctrl K jumps to any container, proxy host, app or page |
 | 🌍 **9 Languages** | DE · EN · RO · FR · ES · IT · PL · NL · PT |
 
 ---
