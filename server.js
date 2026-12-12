@@ -6247,25 +6247,36 @@ const _restartTracker = restartLoop.createRestartTracker();
 
 // Adds restartLoop: { restarts, windowMinutes, exitCode } to containers that
 // keep crashing. Only containers that look like they just restarted are
-// inspected.
+// inspected. restarts is Docker's total count; when the restarts seen within
+// the window are what makes it a loop, that number with windowMinutes.
+function _loopSummary(r) {
+  const inWindow = r.restarts >= restartLoop.THRESHOLD;
+  return {
+    restarts: inWindow ? r.restarts : (r.total || 0),
+    windowMinutes: inWindow ? 10 : null,
+    exitCode: r.exitCode ?? null,
+  };
+}
+
 async function _restartLoopInfo(containers) {
   const out = {};
   await Promise.all(containers.map(async (c) => {
     if (!restartLoop.looksRestarting(c)) {
       const known = _restartTracker.peek(c.Id);
-      if (known && c.State !== 'exited') out[c.Id] = { restarts: known.restarts, windowMinutes: 10, exitCode: null };
+      if (known && c.State !== 'exited') out[c.Id] = _loopSummary(known);
       return;
     }
     try {
       const info = await docker.getContainer(c.Id).inspect();
-      const r = _restartTracker.observe(c.Id, info.RestartCount, { restarting: !!info.State?.Restarting });
-      if (r.loop) {
-        out[c.Id] = {
-          restarts: r.restarts || info.RestartCount || 0,
-          windowMinutes: r.restarts ? 10 : null,
-          exitCode: info.State?.ExitCode ?? restartLoop.exitCodeFromStatus(c.Status),
-        };
-      }
+      const st = info.State || {};
+      const finished = Date.parse(st.FinishedAt || '');
+      const r = _restartTracker.observe(c.Id, info.RestartCount, {
+        restarting: !!st.Restarting,
+        // while it runs again Docker reports 0; the tracker keeps the crash's code
+        exitCode: st.Restarting ? (st.ExitCode ?? restartLoop.exitCodeFromStatus(c.Status)) : (st.ExitCode || null),
+        finishedAt: finished > 0 ? finished : null,
+      });
+      if (r.loop) out[c.Id] = _loopSummary(r);
     } catch (_) { /* gone meanwhile */ }
   }));
   _restartTracker.forget(containers.map((c) => c.Id));

@@ -239,7 +239,7 @@ async function loadContainers() {
 // "Startet ständig neu · 14 Neustarts in 10 Minuten · beendet mit Code 1"
 function restartLoopText(loop) {
   const parts = [];
-  if (loop.restarts) parts.push(loop.windowMinutes ? t('containers.loopRestartsWindow', { n: loop.restarts, m: loop.windowMinutes }) : t('containers.loopRestarts', { n: loop.restarts }));
+  if (loop.restarts > 1) parts.push(loop.windowMinutes ? t('containers.loopRestartsWindow', { n: loop.restarts, m: loop.windowMinutes }) : t('containers.loopRestarts', { n: loop.restarts }));
   if (loop.exitCode != null) parts.push(t('containers.loopExit', { code: loop.exitCode }));
   return parts.join(' · ');
 }

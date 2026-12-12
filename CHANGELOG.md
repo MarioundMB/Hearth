@@ -32,6 +32,15 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Host gar keins mehr. Das alte bleibt jetzt, bis das neue installiert ist.
 - Geteilte Let's-Encrypt-Zertifikate werden auch dann erneuert, wenn ihr ursprünglicher Host
   gelöscht wurde.
+- **Bei einer frischen Installation startete nginx nicht** (seit 1.5.15). Das Standard-Zertifikat
+  wurde nicht erzeugt („Cannot access 'IPV4_RE' before initialization“), nginx brach ab und der
+  Reverse Proxy blieb aus, bis Hearth neu gestartet wurde.
+- **nginx lieferte nach einem Upload noch das alte Zertifikat aus.** Ab nginx 1.27.4 bleiben
+  Zertifikate über einen Reload hinweg im Speicher, solange Inode und Änderungszeit gleich
+  bleiben. Hearth ersetzt Zertifikatsdateien jetzt immer durch eine neue Datei (Upload,
+  selbstsigniert, Let's Encrypt).
+- Die Anzeige „Startet ständig neu“ sprang zwischen zwei Abstürzen auf „Läuft“, und der Exit-Code
+  fehlte, solange der Container gerade wieder lief.
 
 ### Security
 - Zertifikate verlassen den Server nie als PEM: `/api/certs` liefert nur Namen, Aussteller und
