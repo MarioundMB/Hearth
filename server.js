@@ -35,6 +35,9 @@ const {
   verifyAuthenticationResponse,
 } = require('@simplewebauthn/server');
 const { WebSocketServer } = require('ws');
+const updateSchedule = require('./lib/update-schedule');
+const { buildRecreateOptions } = require('./lib/container-recreate');
+const { createNotifStore } = require('./lib/notif-store');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -58,6 +61,7 @@ const DOCKER_SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
 // file manager's root is currently set to.
 const CONFIG_PATH        = process.env.CONFIG_PATH        || '/mnt/data/hearth.config.json';
 const NOTIF_ARCHIVE_PATH = process.env.NOTIF_ARCHIVE_PATH || '/mnt/data/hearth.notifications.json';
+const NOTIF_ACTIVE_PATH  = process.env.NOTIF_ACTIVE_PATH  || path.join(path.dirname(CONFIG_PATH), 'hearth.notifications-active.json');
 
 // Early config read so saved port/files-root values can override defaults before server binds
 let _earlyConfig = {};
@@ -3093,6 +3097,9 @@ app.get('/api/settings', requireAuth, (req, res) => {
     cfTunnelToken:    isAdmin ? (runtimeConfig.cfTunnelToken || '') : '',
     serverPublicIp:   runtimeConfig.serverPublicIp || '',
     autoUpdateLinux:        runtimeConfig.autoUpdateLinux ?? { enabled: false },
+    // Schedule times are wall-clock times in this zone (the host's).
+    timezone:               scheduleTimezone(),
+    nextAutoUpdate:         updateSchedule.nextRun(runtimeConfig.autoUpdate ?? { hour: 0, minute: 0 }, new Date(), scheduleTimezone()).toISOString(),
     notifArchiveMax:        runtimeConfig.notifArchiveMax  || 500,
     proxyLogRetentionDays:  proxyLogRetentionDays(),
     containerAutoUpdates:   runtimeConfig.containerAutoUpdates || {},
@@ -3183,8 +3190,23 @@ app.post(
       updates.containerAutoUpdates = cleaned;
     }
 
+    const prevContainerUpdates = runtimeConfig.containerAutoUpdates || {};
+    const prevNightly = JSON.stringify([runtimeConfig.autoUpdate, runtimeConfig.autoUpdateLinux]);
     saveConfig(updates);
-    if (updates.autoUpdate) scheduleNightlyUpdate();
+    if (updates.autoUpdate || updates.autoUpdateLinux || updates.containerAutoUpdates) {
+      // A changed time only applies to future occurrences — never fire
+      // immediately because the new time already passed today.
+      const st = _schedState();
+      st.containers = st.containers || {};
+      const nowIso = new Date().toISOString();
+      if (JSON.stringify([runtimeConfig.autoUpdate, runtimeConfig.autoUpdateLinux]) !== prevNightly) st.nightly = nowIso;
+      if (updates.containerAutoUpdates) {
+        for (const [n, c] of Object.entries(updates.containerAutoUpdates)) {
+          if (JSON.stringify(prevContainerUpdates[n]) !== JSON.stringify(c)) st.containers[n] = nowIso;
+        }
+      }
+      saveConfig({ schedulerState: st });
+    }
     if (updates.proxyLogRetentionDays) pruneProxyLogs();
     res.json({ ok: true });
   })
@@ -4276,37 +4298,34 @@ function _linuxUpdateCmd(pm) {
 const _sysUpdateJobs = new Map();
 let _sysUpdateJobSeq = 1;
 
+// Returns a promise that resolves with the job once it has finished.
 function _runLinuxUpdateJob(job) {
+  let finish;
+  const finished = new Promise((r) => { finish = r; });
+  const fail = (msg) => {
+    job.output = [msg];
+    job.status = 'error'; job.exitCode = -1; job.done = true;
+    finish(job);
+    return finished;
+  };
   const pm = _detectPackageManager();
-  if (!pm) {
-    job.output = ['No supported package manager found.\n'];
-    job.status = 'error'; job.done = true;
-    return;
-  }
+  if (!pm) return fail('No supported package manager found.\n');
   const cmd = _linuxUpdateCmd(pm);
-  if (!cmd) {
-    job.output = [`Package manager '${pm}' not supported.\n`];
-    job.status = 'error'; job.done = true;
-    return;
-  }
+  if (!cmd) return fail(`Package manager '${pm}' not supported.\n`);
   const fullCmd = `nsenter -t 1 -m -u -n -i -- sh -c '${cmd.replace(/'/g, "'\\''")}'`;
   const proc = spawn('docker', ['run', '--rm', '--privileged', '--pid=host', _hearthImage, 'sh', '-c', fullCmd]);
   proc.stdout.on('data', d => job.output.push(d.toString()));
   proc.stderr.on('data', d => job.output.push(d.toString()));
+  proc.on('error', (e) => { job.output.push(`${e.message}\n`); });
   proc.on('close', code => {
     job.rebootRequired = _checkRebootRequired();
     job.status   = code === 0 ? 'done' : 'error';
     job.exitCode = code;
     job.done     = true;
-    if (job.isAuto) {
-      console.log(`[LINUX-UPDATE] Scheduled run done (exit ${code}).`);
-      if (job.rebootRequired) {
-        addNotif('linux-reboot', 'Neustart erforderlich', 'Ein Linux-Update erfordert einen Server-Neustart.', { section: 'updates' });
-      } else if (code === 0) {
-        addNotif('linux-update-done', 'Linux aktualisiert', 'Alle Systempakete wurden erfolgreich aktualisiert.');
-      }
-    }
+    console.log(`[LINUX-UPDATE] ${job.isAuto ? 'Scheduled' : 'Manual'} run done (exit ${code}).`);
+    finish(job);
   });
+  return finished;
 }
 
 app.get('/api/system-updates/check', requireAuth, asyncHandler(async (req, res) => {
@@ -4534,8 +4553,11 @@ app.delete('/api/raid/array/:dev', requireAdmin, asyncHandler(async (req, res) =
 // ---------------------------------------------------------------------------
 // Notifications — active (in-memory) + persistent archive (file-based)
 // ---------------------------------------------------------------------------
-const _notifs = [];
-let   _notifSeq    = 1;
+// Active notifications are persisted (lib/notif-store.js) so ones raised
+// right before a restart — e.g. by the self-update — aren't lost.
+const _notifStore = createNotifStore({ activePath: NOTIF_ACTIVE_PATH });
+_notifStore.load();
+const _notifs = _notifStore.items;
 let   _notifArchive = [];
 let   _dismissedUpdateVersion = null; // remote version the user has already dismissed
 
@@ -4566,8 +4588,9 @@ function addNotif(type, title, body, action = null, version = null) {
     const idx = _notifs.findIndex(n => n.type === 'update');
     if (idx >= 0) _notifs.splice(idx, 1);
   }
-  _notifs.unshift({ id: _notifSeq++, type, title, body, action, version, ts: Date.now() });
+  _notifs.unshift({ id: _notifStore.nextId++, type, title, body, action, version, ts: Date.now() });
   if (_notifs.length > 30) _notifs.pop();
+  _notifStore.save();
 }
 
 // Only unread (active) notifications
@@ -4581,6 +4604,7 @@ app.post('/api/notifications/:id/read', requireAuth, (req, res) => {
     if (n.type === 'update' && n.version) _dismissedUpdateVersion = n.version;
     _archiveNotif(n);
     _notifs.splice(idx, 1);
+    _notifStore.save();
   }
   res.json({ ok: true });
 });
@@ -4591,6 +4615,7 @@ app.post('/api/notifications/read-all', requireAuth, (req, res) => {
   if (updateNotif?.version) _dismissedUpdateVersion = updateNotif.version;
   const copy = [..._notifs];
   _notifs.length = 0;
+  _notifStore.save();
   copy.forEach(n => _notifArchive.unshift({ id: n.id, type: n.type, title: n.title, body: n.body, ts: n.ts }));
   _saveNotifArchive();
   res.json({ ok: true });
@@ -4954,54 +4979,7 @@ app.post(
   asyncHandler(async (req, res) => {
     const c    = docker.getContainer(req.params.id);
     const info = await c.inspect();
-    const image = info.Config.Image;
-    const wasRunning = info.State.Running;
-
-    // Neues Image ziehen
-    await pullImage(image);
-
-    // Container neu erstellen mit identischer Konfiguration
-    if (wasRunning) await c.stop().catch(() => {});
-
-    const hc = info.HostConfig;
-    const cc = info.Config;
-    const portBindings = hc.PortBindings || {};
-    const exposedPorts = {};
-    for (const key of Object.keys(portBindings)) exposedPorts[key] = {};
-
-    // HostConfig.Binds only reflects mounts created with the legacy `-v`
-    // syntax. Containers created via Docker Compose's long-form `volumes:`
-    // (type/source/target) — which is how CasaOS and most Compose stacks
-    // declare mounts — store them in HostConfig.Mounts instead, which
-    // Binds misses entirely. info.Mounts is the normalized view Docker
-    // always populates on inspect regardless of how the mount was
-    // declared, so rebuild from that instead of trusting Binds.
-    const mounts = (info.Mounts || []).map(m => ({
-      Type:     m.Type,
-      Source:   m.Type === 'volume' ? m.Name : m.Source,
-      Target:   m.Destination,
-      ReadOnly: !m.RW,
-    }));
-
-    const name = info.Name.replace(/^\//, '');
-    const newC = await safeRecreateContainer(c, name, {
-      Image: image,
-      name,
-      Env:   cc.Env    || [],
-      Labels: cc.Labels || {},
-      ExposedPorts: exposedPorts,
-      HostConfig: {
-        PortBindings: portBindings,
-        Mounts:       mounts,
-        RestartPolicy: hc.RestartPolicy || { Name: 'unless-stopped' },
-        Privileged:   hc.Privileged   || false,
-        NetworkMode:  hc.NetworkMode  || 'bridge',
-      },
-    }, wasRunning);
-    await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, hc.NetworkMode || 'bridge');
-
-    // Cache invalidieren
-    _updateCache = { ts: 0, data: null };
+    const newC = await recreateOnNewImage(c, info);
     res.json({ ok: true, id: newC.id });
   })
 );
@@ -5242,6 +5220,7 @@ async function runHearthSelfUpdate(emit = () => {}) {
     emit('log', `v${VERSION} → v${pkg.version}`);
     _updateCache = { ts: 0, data: null };
     emit('restarting', pkg.version);
+    saveConfig({ pendingSelfUpdate: { version: pkg.version, startedAt: Date.now() } });
     spawnUpdater(repoHostPath);
     return { upToDate: false, version: pkg.version };
   }
@@ -5307,8 +5286,25 @@ async function runHearthSelfUpdate(emit = () => {}) {
   emit('log', `v${VERSION} → v${newVersion}`);
   _updateCache = { ts: 0, data: null };
   emit('restarting', newVersion);
+  if (newVersion) saveConfig({ pendingSelfUpdate: { version: newVersion, startedAt: Date.now() } });
   spawnUpdater(UPDATE_VOL);
   return { upToDate: false, version: newVersion };
+}
+
+// Pull the container's image tag and recreate the container on it, keeping
+// its full configuration (lib/container-recreate.js). The old image's own
+// config is read first so its ENV/labels/default command aren't pinned
+// onto the new image.
+async function recreateOnNewImage(c, info) {
+  const oldImageConfig = await docker.getImage(info.Image).inspect().then((i) => i.Config).catch(() => null);
+  await pullImage(info.Config.Image);
+  const opts = buildRecreateOptions(info, oldImageConfig);
+  const wasRunning = info.State.Running;
+  if (wasRunning) await c.stop().catch(() => {});
+  const newC = await safeRecreateContainer(c, opts.name, opts, wasRunning);
+  await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, opts.HostConfig.NetworkMode);
+  _updateCache = { ts: 0, data: null };
+  return newC;
 }
 
 // Recreating a container (stop → remove → create) to apply an edit, image
@@ -5367,108 +5363,164 @@ async function runContainerAutoUpdate(name) {
   const check = await checkImageUpdate(image);
   if (!check.hasUpdate) return { updated: false, name };
 
-  const wasRunning = info.State.Running;
-  await pullImage(image);
-  if (wasRunning) await c.stop().catch(() => {});
-
-  const hc = info.HostConfig;
-  const cc = info.Config;
-  const portBindings = hc.PortBindings || {};
-  const exposedPorts = {};
-  for (const key of Object.keys(portBindings)) exposedPorts[key] = {};
-
-  // See the identical comment in /api/updates/container/:id — HostConfig.Binds
-  // misses Compose long-form volume mounts; rebuild from the normalized
-  // info.Mounts view instead so scheduled updates don't silently drop mounts.
-  const mounts = (info.Mounts || []).map(m => ({
-    Type:     m.Type,
-    Source:   m.Type === 'volume' ? m.Name : m.Source,
-    Target:   m.Destination,
-    ReadOnly: !m.RW,
-  }));
-
-  const newC = await safeRecreateContainer(c, name, {
-    Image: image,
-    name,
-    Env:   cc.Env    || [],
-    Labels: cc.Labels || {},
-    ExposedPorts: exposedPorts,
-    HostConfig: {
-      PortBindings: portBindings,
-      Mounts:       mounts,
-      RestartPolicy: hc.RestartPolicy || { Name: 'unless-stopped' },
-      Privileged:   hc.Privileged   || false,
-      NetworkMode:  hc.NetworkMode  || 'bridge',
-    },
-  }, wasRunning);
-  await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, hc.NetworkMode || 'bridge');
-  _updateCache = { ts: 0, data: null };
+  await recreateOnNewImage(c, info);
   return { updated: true, name };
 }
 
-let _containerUpdateInterval = null;
+// ---------------------------------------------------------------------------
+// Update scheduler (nightly Hearth/Linux + per-container updates)
+// ---------------------------------------------------------------------------
+// One tick every 30 s checks every schedule with updateSchedule.isDue():
+// times are interpreted in the HOST's timezone (the container itself runs
+// in UTC), the last run is persisted in runtimeConfig.schedulerState so a
+// run is neither repeated after a restart nor skipped when a tick jumps
+// over the exact minute, and a run missed by ≤ 2 h (server off/rebooting)
+// is caught up. Nightly order is fixed: Linux first, then Hearth.
 
-function startContainerAutoUpdater() {
-  if (_containerUpdateInterval) return;
-  _containerUpdateInterval = setInterval(async () => {
-    const updates = runtimeConfig.containerAutoUpdates || {};
-    const now = new Date();
-    const h = now.getHours(), m = now.getMinutes();
-    const due = Object.entries(updates).filter(([, c]) => c.enabled && c.hour === h && c.minute === m);
-    if (!due.length) return;
-
-    console.log(`[CONTAINER-UPDATE] Running auto-update for: ${due.map(([n]) => n).join(', ')}`);
-    const results = await Promise.allSettled(due.map(([n]) => runContainerAutoUpdate(n)));
-
-    const updated = [], failed = [];
-    results.forEach((r, i) => {
-      const name = due[i][0];
-      if (r.status === 'fulfilled' && r.value?.updated) updated.push(name);
-      else if (r.status === 'rejected') failed.push(name);
+let _scheduleTz = null;
+function scheduleTimezone() {
+  if (updateSchedule.isValidTimezone(runtimeConfig.timezone)) return runtimeConfig.timezone;
+  if (!_scheduleTz) {
+    _scheduleTz = updateSchedule.detectHostTimezone({
+      readFile: (p) => fs.readFileSync(p, 'utf8'),
+      readlink: (p) => fs.readlinkSync(p),
+      env: process.env,
     });
-
-    if (updated.length) addNotif('update-done', 'Container Auto-Update', `Updated: ${updated.join(', ')}.`, { section: 'updates' });
-    if (failed.length)  addNotif('error', 'Container Auto-Update failed', `Failed: ${failed.join(', ')}.`);
-  }, 60000);
-  console.log('[CONTAINER-UPDATE] Auto-updater started.');
+  }
+  return _scheduleTz;
 }
 
-// Nightly auto-update — time and enabled flag read from runtimeConfig.autoUpdate
-let _nightlyTimer = null;
+function _schedState() {
+  const st = runtimeConfig.schedulerState;
+  return (st && typeof st === 'object') ? st : { nightly: null, containers: {} };
+}
 
-function scheduleNightlyUpdate() {
-  if (_nightlyTimer) { clearTimeout(_nightlyTimer); _nightlyTimer = null; }
-  const cfg = runtimeConfig.autoUpdate ?? { enabled: true, hour: 0, minute: 0 };
-  if (!cfg.enabled) { console.log('[UPDATE] Auto-update disabled.'); return; }
+function _markScheduleRun(key, name, at = new Date()) {
+  const st = _schedState();
+  st.containers = st.containers || {};
+  if (key === 'container') st.containers[name] = at.toISOString();
+  else st[key] = at.toISOString();
+  saveConfig({ schedulerState: st });
+}
 
-  const hour   = Math.max(0, Math.min(23, cfg.hour   ?? 0));
-  const minute = Math.max(0, Math.min(59, cfg.minute ?? 0));
-  const now    = new Date();
-  let   next   = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0);
-  if (next <= now) next.setDate(next.getDate() + 1);
+let _nightlyRunning = false;
+const _containerRunning = new Set();
 
-  _nightlyTimer = setTimeout(() => {
-    _nightlyTimer = null;
-    console.log('[UPDATE] Running scheduled auto-update…');
-    runHearthSelfUpdate()
-      .then(r => {
-        if (!r.upToDate) addNotif('update-done', 'Hearth updated', `Successfully updated to ${r.sha}.`, { section: 'updates' });
-        console.log(r.upToDate ? '[UPDATE] Already up to date.' : `[UPDATE] Updated to ${r.sha}.`);
-      })
-      .catch(e => {
-        addNotif('error', 'Auto-update failed', e.message);
-        console.error('[UPDATE] Auto-update failed:', e.message);
-      });
-    if (runtimeConfig.autoUpdateLinux?.enabled) {
-      console.log('[LINUX-UPDATE] Running scheduled auto-update…');
-      const jobId = String(_sysUpdateJobSeq++);
-      const job = { id: jobId, status: 'running', output: [], done: false, rebootRequired: false, isAuto: true };
-      _sysUpdateJobs.set(jobId, job);
-      _runLinuxUpdateJob(job);
+async function runScheduledNightly() {
+  if (_nightlyRunning) return;
+  _nightlyRunning = true;
+  try {
+    await updateSchedule.runNightly(runtimeConfig, {
+      runLinux: () => {
+        console.log('[LINUX-UPDATE] Running scheduled auto-update…');
+        const jobId = String(_sysUpdateJobSeq++);
+        const job = { id: jobId, status: 'running', output: [], done: false, rebootRequired: false, isAuto: true };
+        _sysUpdateJobs.set(jobId, job);
+        if (_sysUpdateJobs.size > 20) _sysUpdateJobs.delete([..._sysUpdateJobs.keys()][0]);
+        return _runLinuxUpdateJob(job);
+      },
+      runHearth: async () => {
+        console.log('[UPDATE] Running scheduled auto-update…');
+        const r = await runHearthSelfUpdate();
+        console.log(r.upToDate ? '[UPDATE] Already up to date.' : `[UPDATE] Updating to v${r.version}…`);
+        return r;
+      },
+      notify: (n) => {
+        if (n.type === 'error') console.error(`[UPDATE] ${n.title}: ${n.body}`);
+        addNotif(n.type, n.title, n.body, n.action || null);
+      },
+    });
+  } finally {
+    _nightlyRunning = false;
+  }
+}
+
+async function runScheduledContainerUpdates(names) {
+  console.log(`[CONTAINER-UPDATE] Running auto-update for: ${names.join(', ')}`);
+  const updated = [], failed = [];
+  for (const n of names) {
+    _containerRunning.add(n);
+    try {
+      const r = await runContainerAutoUpdate(n);
+      if (r?.updated) updated.push(n);
+    } catch (e) {
+      console.error(`[CONTAINER-UPDATE] ${n}: ${e.message}`);
+      failed.push(`${n} (${e.message})`);
+    } finally {
+      _containerRunning.delete(n);
     }
-    scheduleNightlyUpdate();
-  }, next - now);
-  console.log(`[UPDATE] Next auto-update scheduled at ${next.toLocaleString()}`);
+  }
+  if (updated.length) addNotif('update-done', 'Container aktualisiert', `Aktualisiert: ${updated.join(', ')}.`, { section: 'updates' });
+  if (failed.length)  addNotif('error', 'Container-Update fehlgeschlagen', `Fehlgeschlagen: ${failed.join(', ')}.`, { section: 'updates' });
+}
+
+function schedulerTick(now = new Date()) {
+  const tz = scheduleTimezone();
+  const st = _schedState();
+
+  const hearthCfg = runtimeConfig.autoUpdate ?? { enabled: true, hour: 0, minute: 0 };
+  const linuxOn   = !!runtimeConfig.autoUpdateLinux?.enabled;
+  if ((hearthCfg.enabled !== false || linuxOn) && !_nightlyRunning
+      && updateSchedule.isDue(hearthCfg, st.nightly, now, tz)) {
+    _markScheduleRun('nightly', null, now);
+    runScheduledNightly().catch((e) => console.error('[UPDATE] nightly run crashed:', e.message));
+  }
+
+  const due = Object.entries(runtimeConfig.containerAutoUpdates || {})
+    .filter(([n, c]) => c?.enabled && !_containerRunning.has(n)
+      && updateSchedule.isDue(c, st.containers?.[n], now, tz))
+    .map(([n]) => n);
+  if (due.length) {
+    for (const n of due) _markScheduleRun('container', n, now);
+    runScheduledContainerUpdates(due).catch((e) => console.error('[CONTAINER-UPDATE] crashed:', e.message));
+  }
+}
+
+// Seed last-run timestamps for schedules that have none yet (first start
+// after upgrading, or a schedule that was just created/changed) so that
+// saving a time that already passed today doesn't fire it immediately.
+function seedSchedulerState(now = new Date()) {
+  const st = _schedState();
+  st.containers = st.containers || {};
+  let changed = !runtimeConfig.schedulerState;
+  if (!st.nightly) { st.nightly = now.toISOString(); changed = true; }
+  for (const n of Object.keys(runtimeConfig.containerAutoUpdates || {})) {
+    if (!st.containers[n]) { st.containers[n] = now.toISOString(); changed = true; }
+  }
+  for (const n of Object.keys(st.containers)) {
+    if (!(runtimeConfig.containerAutoUpdates || {})[n]) { delete st.containers[n]; changed = true; }
+  }
+  if (changed && runtimeConfig.setupDone) saveConfig({ schedulerState: st });
+  else runtimeConfig.schedulerState = st;
+}
+
+// After a self-update Hearth comes back as a new process. Compare with the
+// version the update was started for, so a rebuild that silently failed
+// is reported instead of going unnoticed.
+function checkPendingSelfUpdate() {
+  const pending = runtimeConfig.pendingSelfUpdate;
+  if (!pending?.version) return;
+  if (pending.version === VERSION) {
+    addNotif('update-done', 'Hearth aktualisiert', `Hearth läuft jetzt mit v${VERSION}.`, { section: 'updates' });
+  } else if (Date.now() - (pending.startedAt || 0) < 6 * 60 * 60 * 1000) {
+    addNotif('error', 'Hearth-Update nicht abgeschlossen',
+      `Das Update auf v${pending.version} wurde gestartet, Hearth läuft aber noch mit v${VERSION}. Protokoll: .hearth-update.log im Hearth-Verzeichnis.`,
+      { section: 'updates' });
+  }
+  saveConfig({ pendingSelfUpdate: null });
+}
+
+let _schedulerInterval = null;
+function startUpdateScheduler() {
+  if (_schedulerInterval) return;
+  seedSchedulerState();
+  checkPendingSelfUpdate();
+  _schedulerInterval = setInterval(() => {
+    try { schedulerTick(); } catch (e) { console.error('[UPDATE] scheduler tick failed:', e.message); }
+  }, 30_000);
+  const tz = scheduleTimezone();
+  const au = runtimeConfig.autoUpdate ?? { enabled: true, hour: 0, minute: 0 };
+  console.log(`[UPDATE] Scheduler started (timezone ${tz}). Next nightly run: ${updateSchedule.nextRun(au, new Date(), tz).toISOString()}`);
 }
 
 // Manual trigger endpoint
@@ -6491,8 +6543,7 @@ wss.on('connection', async (ws, req) => {
 adminHttpServer.listen(PORT, () => {
   console.log(`\x1b[32m✓ Admin panel   http://localhost:${PORT}/admin\x1b[0m`);
   console.log(`  File manager root: ${FILES_ROOT}`);
-  scheduleNightlyUpdate();
-  startContainerAutoUpdater();
+  startUpdateScheduler();
   // Remove leftover ephemeral update containers from previous runs
   docker.listContainers({ all: true }).then(list => {
     for (const c of list) {

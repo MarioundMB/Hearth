@@ -159,6 +159,8 @@ All settings are in `.env` (created by the installer):
 
 Additional settings (server name, language, auto-refresh, Cloudflare, nightly auto-update, etc.) are available in the admin panel under **⚙ Settings**.
 
+Scheduled updates (Hearth, Linux packages, containers) run at the configured time in the **server's time zone** (read from the host's `/etc/timezone` or `/etc/localtime`). The Linux update always runs first, then Hearth, never both at once. A run missed because the server was off is caught up if it comes back within 2 hours. Failed runs show up as a notification.
+
 ---
 
 ## 🔀 Reverse Proxy

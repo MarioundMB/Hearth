@@ -3,6 +3,35 @@
 Alle nennenswerten Änderungen an Hearth werden hier festgehalten (menschenlesbar, pro Version).
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.5.65] - 2026-12-12
+
+### Fixed
+- **Auto-Update lief zur falschen Uhrzeit** — der Hearth-Container setzt keine Zeitzone, die
+  eingestellte Zeit galt deshalb in UTC („03:00“ war in Deutschland 04:00 bzw. 05:00). Die Zeiten
+  gelten jetzt in der Zeitzone des Servers (aus `/etc/timezone` bzw. `/etc/localtime` des Hosts),
+  und die Einstellungen zeigen sie an.
+- **Linux-Auto-Update lief nie, wenn das Hearth-Auto-Update aus war** — beide hingen am selben
+  Schalter. Jetzt sind sie unabhängig.
+- **Linux- und Hearth-Update liefen gleichzeitig** (siehe Issue #1). Die Reihenfolge ist jetzt fest:
+  erst Linux, dann Hearth. Schlägt Linux fehl, läuft das Hearth-Update trotzdem.
+- **Fehlgeschlagene Linux-Updates blieben unbemerkt** — jetzt gibt es eine Benachrichtigung mit
+  Exit-Code und den letzten Zeilen der Ausgabe.
+- **„Hearth updated to undefined“** — die Meldung nennt jetzt die neue Version. Nach dem Neustart prüft
+  Hearth, ob es wirklich mit der neuen Version läuft, und meldet sonst einen Fehler.
+- **Benachrichtigungen gingen bei jedem Neustart verloren** — aktive Benachrichtigungen werden jetzt in
+  `hearth.notifications-active.json` neben der Konfiguration gespeichert.
+- **Geplante Läufe konnten ausfallen** — der Minutentakt konnte die eingestellte Minute überspringen,
+  und ein Lauf während eines Neustarts entfiel ganz. Der letzte Lauf wird jetzt in
+  `schedulerState` gespeichert; verpasste Läufe werden bis zu 2 Stunden später nachgeholt, aber nie
+  doppelt ausgeführt. Container-Updates laufen nacheinander statt alle gleichzeitig.
+- **Container-Updates verloren Einstellungen** — beim Neuerstellen auf dem neuen Image gingen u. a.
+  `command`, `entrypoint`, `user`, Geräte, GPUs, Capabilities, `extra_hosts`, Healthcheck, feste IP
+  und Netzwerk-Aliase verloren, und ENV-Werte/Labels des alten Images wurden fest übernommen. Gilt für
+  das manuelle und das geplante Update.
+
+### Added
+- Automatische Tests (`npm test`, `node:test`) und ein GitHub-Workflow, der sie bei jedem PR ausführt.
+
 ## [1.5.64] - 2026-11-01
 
 ### Privacy
