@@ -159,6 +159,8 @@ Alle Einstellungen werden in `.env` gespeichert (vom Installer automatisch erste
 
 Weitere Einstellungen (Server-Name, Sprache, Auto-Refresh, Cloudflare, nächtliches Auto-Update usw.) sind im Admin-Panel unter **⚙ Einstellungen** verfügbar.
 
+Geplante Updates (Hearth, Linux-Pakete, Container) laufen zur eingestellten Uhrzeit in der **Zeitzone des Servers** (aus `/etc/timezone` bzw. `/etc/localtime` des Hosts). Das Linux-Update läuft immer zuerst, danach Hearth, nie beide gleichzeitig. War der Server zur geplanten Zeit aus, wird der Lauf nachgeholt, wenn er innerhalb von 2 Stunden wieder läuft. Fehlgeschlagene Läufe erscheinen als Benachrichtigung.
+
 ---
 
 ## 🔀 Reverse Proxy
