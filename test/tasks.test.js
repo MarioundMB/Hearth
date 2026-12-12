@@ -139,3 +139,17 @@ test('findRunning finds a running task by kind and meta', () => {
   store.done(a.id);
   assert.equal(store.findRunning('cert', (m) => m.id === 'r1'), null);
 });
+
+test('settle turns an interrupted task into done or back into running', () => {
+  const store = createTaskStore();
+  const a = store.create({ kind: 'hearth-update', steps: ['fetch', 'restart'] });
+  store.fail(a.id, 'interrupted');
+  store.settle(a.id, 'done', 'v2.0.0');
+  assert.equal(store.get(a.id).state, 'done');
+  assert.equal(store.get(a.id).error, null);
+  assert.equal(store.get(a.id).detail, 'v2.0.0');
+  store.settle(a.id, 'running');
+  assert.equal(store.get(a.id).state, 'running');
+  store.done(a.id);
+  assert.equal(store.get(a.id).state, 'done');
+});
