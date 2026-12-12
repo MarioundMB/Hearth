@@ -13,7 +13,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { validateStackDefinition, validateThemeCss, extractCssColors } = require('../../lib/community-validation');
+const { validateStackDefinition, validateThemeCss } = require('../../lib/community-validation');
+const theme = require('../../lib/theme');
 const { parseIssueForm } = require('./parse-issue-form');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
@@ -108,6 +109,10 @@ function processStack(fields, issueAuthor, issueNumber) {
   });
 }
 
+// A theme brings a light and a dark mode: two blocks
+//   :root[data-mode="dark"]  { --bg: #…; --surface: #…; … }
+//   :root[data-mode="light"] { … }
+// Only the colour values are stored; Hearth writes the CSS from them.
 function processTheme(fields, issueAuthor, issueNumber) {
   const name = (fields['Theme name'] || '').trim();
   const description = (fields['Description'] || '').trim();
@@ -116,22 +121,31 @@ function processTheme(fields, issueAuthor, issueNumber) {
 
   const errors = [];
   if (!name) errors.push('Theme name is missing.');
-  errors.push(...validateThemeCss(css));
+  // still refuse @import / remote url(...) outright
+  errors.push(...validateThemeCss(css, { requireColorVars: false }));
+  const parsed = theme.parseThemeCss(css);
+  if (!parsed) {
+    errors.push('The theme needs both modes: a :root[data-mode="dark"] { … } and a :root[data-mode="light"] { … } block. Themes with only one mode are not accepted.');
+  } else {
+    errors.push(...theme.validateTheme({ name, modes: parsed.modes }));
+  }
   if (errors.length) return fail(errors);
 
   const { filePath, data } = readIndex('community/themes/index.json');
   const existingIds = new Set(data.themes.map(t => t.id));
   const id = uniqueId(slugify(name), existingIds);
-  const colors = extractCssColors(css);
+  const entry = theme.cleanTheme({ id, name, modes: parsed.modes });
+  const d = entry.modes.dark;
 
   data.themes.push({
     id,
     name,
     author: authorField || issueAuthor,
     description,
-    preview: colors.bg || '#333333',
-    colors,
-    css,
+    preview: d.bg,
+    colors: { bg: d.bg, panel: d.surface, accent: d.accent, text: d.ink, border: d.border },
+    modes: entry.modes,
+    css: theme.legacyCss(entry),
   });
   writeIndex(filePath, data);
 
