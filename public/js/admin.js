@@ -1253,6 +1253,7 @@ async function loadSettings() {
     document.getElementById('s-autoupdate-minute').value = String(au.minute ?? 0).padStart(2, '0');
     const al = s.autoUpdateLinux ?? { enabled: false };
     document.getElementById('s-autoupdate-linux').checked = !!al.enabled;
+    document.getElementById('s-autoupdate-linux-exclude-docker').checked = al.excludeDocker !== false;
     syncAutoUpdateTimeVisibility();
     // Zone names are language-neutral; shown so "03:00" is unambiguous.
     document.getElementById('s-autoupdate-tz').textContent = s.timezone ? `(${s.timezone})` : t('settings.serverTime');
@@ -1291,7 +1292,10 @@ document.getElementById('s-save').addEventListener('click', async () => {
     const updateBranch    = document.getElementById('s-update-branch').value || 'main';
     const configPort      = parseInt(document.getElementById('s-port').value, 10) || null;
     const configGuestPort = parseInt(document.getElementById('s-guest-port').value, 10) || null;
-    const autoUpdateLinux = { enabled: document.getElementById('s-autoupdate-linux').checked };
+    const autoUpdateLinux = {
+      enabled:       document.getElementById('s-autoupdate-linux').checked,
+      excludeDocker: document.getElementById('s-autoupdate-linux-exclude-docker').checked,
+    };
     const filesRootFull   = document.getElementById('s-filesroot-full').checked;
     await api('POST', '/api/settings', { serverName, lang, showOfflineApps, refreshInterval, autoUpdate, autoUpdateLinux, updateBranch, configPort, configGuestPort, filesRootFull });
     closeModal('modal-settings');
@@ -1449,11 +1453,12 @@ function renderNotifications(list) {
     el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
     return;
   }
-  const icons = { update: '🔼', 'update-done': '✅', error: '⚠️', info: 'ℹ️' };
+  const icons = { update: '🔼', 'update-done': '✅', error: '⚠️', 'dpkg-broken': '⚠️', info: 'ℹ️' };
   el.innerHTML = list.map(n => {
-    const actionBtn = n.action?.label
+    const actionLabel = n.action?.fix === 'dpkg-repair' ? t('settings.dpkgRepairBtn') : n.action?.label;
+    const actionBtn = actionLabel
       ? `<button class="btn sm primary" style="margin-top:8px;font-size:12px;padding:4px 10px"
-           onclick="event.stopPropagation();_notifAction(${esc(JSON.stringify(n.action))})">${esc(n.action.label)}</button>`
+           onclick="event.stopPropagation();_notifAction(${esc(JSON.stringify(n.action))})">${esc(actionLabel)}</button>`
       : '';
     return `
       <div class="notif-item unread" data-id="${n.id}" data-action='${JSON.stringify(n.action || {})}'>
@@ -1504,6 +1509,12 @@ async function markAllRead() {
 
 function _notifAction(action) {
   document.getElementById('notif-panel').style.display = 'none';
+  if (action.fix === 'dpkg-repair') {
+    openSettings(); openSettingsCat('updates');
+    checkLinuxUpdates();
+    repairDpkg();
+    return;
+  }
   if (action.section === 'updates') updateHearth();
 }
 
@@ -1530,7 +1541,7 @@ async function openNotifArchive() {
       listEl.innerHTML = `<div class="notif-empty">${t('notif.archiveEmpty')}</div>`;
       return;
     }
-    const icons = { update: '🔼', 'update-done': '✅', error: '⚠️', info: 'ℹ️' };
+    const icons = { update: '🔼', 'update-done': '✅', error: '⚠️', 'dpkg-broken': '⚠️', info: 'ℹ️' };
     listEl.innerHTML = items.map(n => `
       <div class="notif-item notif-archive-item">
         <div class="notif-item-icon">${icons[n.type] || 'ℹ️'}</div>
@@ -5619,6 +5630,23 @@ async function checkLinuxUpdates() {
       }
       if (d.rebootRequired) hintText += ' · ' + t('settings.serverRebootLabel');
       if (hint) hint.textContent = hintText;
+
+      // Docker packages are excluded from the automatic run (Issue #1) —
+      // offer them separately.
+      const dockerRow = document.getElementById('linux-docker-row');
+      const dockerPkgs = d.dockerPackages || [];
+      if (dockerRow) dockerRow.style.display = dockerPkgs.length ? '' : 'none';
+      const dockerHint = document.getElementById('linux-docker-hint');
+      if (dockerHint) dockerHint.textContent = dockerPkgs.length
+        ? `${dockerPkgs.join(', ')} · ${t('settings.linuxDockerHint')}` : '';
+
+      const dpkgRow = document.getElementById('linux-dpkg-row');
+      if (dpkgRow) dpkgRow.style.display = d.dpkgBroken ? '' : 'none';
+      const dpkgHint = document.getElementById('linux-dpkg-hint');
+      if (dpkgHint) {
+        dpkgHint.textContent = t('settings.dpkgBrokenSub');
+        if (d.audit) dpkgHint.title = d.audit;
+      }
     } else {
       if (hint) hint.textContent = d.error || t('settings.linuxNotChecked');
     }
@@ -5631,9 +5659,12 @@ async function checkLinuxUpdates() {
 
 let _linuxUpdatePollTimer = null;
 
-async function installLinuxUpdates() {
-  if (!confirm(t('settings.linuxConfirmInstall'))) return;
-  const btn     = document.getElementById('btn-linux-install');
+async function installLinuxUpdates(kind = 'upgrade') {
+  const confirmKey = { upgrade: 'settings.linuxConfirmInstall', docker: 'settings.linuxDockerConfirm', repair: 'settings.dpkgRepairConfirm' }[kind];
+  if (!confirm(t(confirmKey))) return;
+  const btnId   = { upgrade: 'btn-linux-install', docker: 'btn-linux-docker', repair: 'btn-dpkg-repair' }[kind];
+  const btnText = { upgrade: 'settings.linuxInstallBtn', docker: 'settings.linuxDockerBtn', repair: 'settings.dpkgRepairBtn' }[kind];
+  const btn     = document.getElementById(btnId);
   const logWrap = document.getElementById('linux-log-wrap');
   const log     = document.getElementById('linux-log');
   if (btn) { btn.disabled = true; btn.innerHTML = hearthSpinner(14); }
@@ -5641,7 +5672,9 @@ async function installLinuxUpdates() {
   if (log) log.textContent = t('settings.linuxStarting');
 
   try {
-    const { jobId } = await api('POST', '/api/system-updates/install');
+    const { jobId } = kind === 'repair'
+      ? await api('POST', '/api/system-updates/repair')
+      : await api('POST', '/api/system-updates/install', { kind });
 
     const poll = async () => {
       try {
@@ -5651,21 +5684,53 @@ async function installLinuxUpdates() {
           _linuxUpdatePollTimer = setTimeout(poll, 1500);
           return;
         }
-        if (btn) { btn.disabled = false; btn.textContent = job.status === 'done' ? '✓ ' + t('settings.linuxAllGood') : '⚠ Fehler'; }
+        if (btn) { btn.disabled = false; btn.textContent = job.status === 'done' ? t('settings.linuxDone') : t('settings.linuxFailed'); }
         if (job.rebootRequired) {
           if (confirm(t('settings.linuxRebootRequired'))) systemReboot();
         } else {
           checkLinuxUpdates();
         }
       } catch (e) {
-        if (btn) { btn.disabled = false; btn.textContent = t('settings.linuxInstallBtn'); }
+        // A Docker update restarts Hearth too: keep polling until it's back,
+        // then show the result from the journal.
+        if (kind === 'docker') {
+          if (log) log.textContent += `\n${t('settings.linuxDockerRestarting')}\n`;
+          const waitForHearth = async () => {
+            try { await api('GET', '/api/system-updates/check'); showLinuxLog('docker'); if (btn) { btn.disabled = false; btn.textContent = t(btnText); } }
+            catch (_) { _linuxUpdatePollTimer = setTimeout(waitForHearth, 5000); }
+          };
+          _linuxUpdatePollTimer = setTimeout(waitForHearth, 5000);
+          return;
+        }
+        if (btn) { btn.disabled = false; btn.textContent = t(btnText); }
         toast(e.message, 'error');
       }
     };
     _linuxUpdatePollTimer = setTimeout(poll, 1500);
   } catch (e) {
     toast(e.message, 'error');
-    if (btn) { btn.disabled = false; btn.textContent = t('settings.linuxInstallBtn'); }
+    if (btn) { btn.disabled = false; btn.textContent = t(btnText); }
+  }
+}
+
+function repairDpkg() { return installLinuxUpdates('repair'); }
+
+// journalctl -u hearth-apt-<kind>: the full log of the last runs, also
+// after Hearth itself was restarted.
+async function showLinuxLog(kind = 'upgrade') {
+  const logWrap = document.getElementById('linux-log-wrap');
+  const log     = document.getElementById('linux-log');
+  if (logWrap) logWrap.style.display = '';
+  if (log) log.textContent = t('settings.linuxLogLoading');
+  try {
+    const d = await api('GET', `/api/system-updates/log?kind=${encodeURIComponent(kind)}`);
+    const text = (d.log || '').trim();
+    if (log) {
+      log.textContent = text && !/^-- No entries --$/m.test(text) ? text : t('settings.linuxLogEmpty');
+      log.scrollTop = log.scrollHeight;
+    }
+  } catch (e) {
+    if (log) log.textContent = e.message;
   }
 }
 
