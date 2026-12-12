@@ -72,16 +72,30 @@ function startFakeCloudflare(zones) {
 
 // Writes a fake acme.sh into dir. Every call appends one JSON line to
 // <dir>/acme-calls.jsonl with its args and the CF_* env it saw.
-// --install-cert writes dummy cert/key files.
-function writeFakeAcme(dir) {
+// --install-cert writes cert/key files (certPem, if given, else dummies).
+// failIssue(true) makes --issue fail; delay(ms) slows --issue down.
+function writeFakeAcme(dir, { certPem = null } = {}) {
   const script = path.join(dir, 'acme.sh');
-  const log = path.join(dir, 'acme-calls.jsonl').replace(/\\/g, '/');
+  const fwd = (p) => p.replace(/\\/g, '/');
+  const log = fwd(path.join(dir, 'acme-calls.jsonl'));
+  const failFlag = fwd(path.join(dir, 'fail-issue'));
+  const delayFile = fwd(path.join(dir, 'delay-ms'));
+  const certSrc = certPem ? fwd(path.join(dir, 'issued.pem')) : '';
+  if (certPem) fs.writeFileSync(path.join(dir, 'issued.pem'), certPem);
   fs.writeFileSync(script, `#!/bin/sh
 node -e 'const fs=require("fs");fs.appendFileSync(process.argv[1], JSON.stringify({args:process.argv.slice(2),CF_Token:process.env.CF_Token||null,CF_Zone_ID:process.env.CF_Zone_ID||null})+"\\n")' "${log}" "$@"
 case " $* " in
+  *" --issue "*)
+    if [ -f "${delayFile}" ]; then node -e 'setTimeout(()=>{}, +require("fs").readFileSync(process.argv[1],"utf8"))' "${delayFile}"; fi
+    echo "[fake] Verifying: $3"
+    if [ -f "${failFlag}" ]; then echo "[fake] Verify error: DNS problem: NXDOMAIN looking up TXT"; exit 1; fi
+    echo "[fake] Cert success.";;
   *" --install-cert "*)
     while [ $# -gt 0 ]; do
-      case "$1" in --fullchain-file) shift; echo CERT > "$1";; --key-file) shift; echo KEY > "$1";; esac
+      case "$1" in
+        --fullchain-file) shift; if [ -n "${certSrc}" ]; then cp "${certSrc}" "$1"; else echo CERT > "$1"; fi;;
+        --key-file) shift; echo KEY > "$1";;
+      esac
       shift
     done;;
 esac
@@ -91,6 +105,8 @@ exit 0
   return {
     script,
     calls: () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } },
+    failIssue: (on) => { if (on) fs.writeFileSync(path.join(dir, 'fail-issue'), '1'); else fs.rmSync(path.join(dir, 'fail-issue'), { force: true }); },
+    delay: (ms) => { if (ms) fs.writeFileSync(path.join(dir, 'delay-ms'), String(ms)); else fs.rmSync(path.join(dir, 'delay-ms'), { force: true }); },
   };
 }
 

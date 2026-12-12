@@ -46,6 +46,8 @@ async function startServer({ config = {}, env = {}, password = 'test-password-12
       HEARTH_NGINX_LOG_DIR: path.join(dir, 'nginx-log'),
       HEARTH_ACME_SH: path.join(dir, 'no-acme.sh'),
       HEARTH_ACME_WEBROOT: path.join(dir, 'acme-webroot'),
+      // No nginx in tests: reloading always "works".
+      HEARTH_NGINX_RELOAD: 'exit 0',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
