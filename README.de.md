@@ -75,7 +75,7 @@ Hearth ist ein leichtgewichtiges, selbst gehostetes Docker-Management-Panel — 
 | 🔀 **Reverse Proxy** | Eingebautes Nginx — Domains auf Container routen, SSL/Let's Encrypt, WebSocket |
 | 🛡 **Firewall** | UFW-basiert — Rate Limiting, Regel-Reihenfolge, Live-Logs, Outbound-Regeln |
 | 🔒 **VPN** | WireGuard-Integration — Peers verwalten, QR-Codes generieren |
-| 📁 **Dateimanager** | Upload, Download, Umbenennen, Löschen — auf ein sicheres Verzeichnis begrenzt |
+| 📁 **Dateimanager** | Upload, Download, Umbenennen, Kopieren, Verschieben, Löschen; mehrere Einträge auswählen und gemeinsam bearbeiten (mehrere laden als ein `.tar.gz`) — auf ein sicheres Verzeichnis begrenzt |
 | 🌐 **Gäste-Ansicht** | Öffentliche Seite mit laufenden Diensten — kein Login nötig |
 | 📦 **App-Store** | 1-Klick-Installation für 20+ beliebte Self-Hosted-Apps |
 | 📊 **Monitoring** | Live CPU, RAM, Netzwerk, Speicher, Temperaturen |

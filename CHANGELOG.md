@@ -21,6 +21,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   eigenen Bereich; Ausschalten fragt nach.
 - **VPN:** Server-Adresse, Protokoll, Port und Anzahl als Leiste; fehlt die Server-Adresse, steht ein
   Hinweis darüber. Die Clients zeigen Adresse, letzte Verbindung und Datenmenge.
+- **Dateien:** Zurück, Vorwärts und Hoch stehen links neben dem Pfad. Datei-Icons nach Typ (Ordner,
+  Text, Bild, Video, Audio, Archiv, Code), Aktionen als einheitliche Icon-Knöpfe. Das Symbol für
+  Einstellungen ist ein Zahnrad.
 - Die Systemwerte (CPU, RAM, Speicher, Netzwerk, Temperatur) stehen als flache Leiste nur noch auf
   Übersicht und Container. Die rechte Spalte mit Diagrammen ist weg.
 - **Einstellungen sind eine eigene Seite** mit Menü links, eine Rubrik auf einmal.
@@ -41,6 +44,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   „… neu starten“. `/` springt auf der Container-Seite ins Suchfeld.
 - **Erster Start:** Ist der Server leer, zeigt die Übersicht drei Schritte (App installieren, Domain
   verbinden, absichern) und beliebte Apps zum Installieren.
+- **Mehrfachauswahl im Dateimanager:** Häkchen pro Zeile, „Alle auswählen“, Strg/⌘ + Klick,
+  Umschalt + Klick für Bereiche, Strg/⌘ A, Esc und Entf. Ausgewählte Einträge lassen sich gemeinsam
+  herunterladen (als ein `.tar.gz`), kopieren, ausschneiden und löschen.
 - **Handy (unter 1024 px):** Kopfzeile, vier Reiter unten (Übersicht, Container, Netzwerk, Mehr),
   „+“ unten rechts, Tippflächen mindestens 44 px.
 
@@ -54,10 +60,14 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Der Community-Katalog enthält nur noch Themes mit beiden Modi. Für ältere Hearth-Versionen liegt
   bei jedem Eintrag weiterhin das alte CSS bei.
 - `GET /api/containers` liefert zusätzlich `imageId`.
+- `GET /api/files/download` nimmt `path` auch mehrfach; die Einträge müssen im selben Ordner liegen.
 - `GET /api/vpn/status` liefert pro Client zusätzlich `address`, `handshake` (Unix-Sekunden, 0 = nie),
   `rx` und `tx` (Bytes). Clients, die nur in WireGuard stehen, haben dazu `pubkey`.
 
 ### Security
+- Ordner-Download: Ein Ordnername, der mit `-` beginnt, wurde bisher als Option an `tar` übergeben.
+  Hearth übergibt Namen jetzt als `./name`. Der Dateiname im Download-Header wird außerdem korrekt
+  kodiert.
 - Themes sind jetzt reine Farbwerte. Hearth prüft jede Farbe (nur `#rgb`/`#rrggbb`), den Kontrast
   (Text mindestens 4,5:1 in beiden Modi) und erzeugt das CSS selbst. Eigenes CSS mit Selektoren,
   `url()` oder `@import` wird nicht mehr ausgeliefert.
