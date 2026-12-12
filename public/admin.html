@@ -1698,6 +1698,12 @@
           🌐 <span data-i18n="community.nav">Community</span>
         </button>
         <div class="spacer"></div>
+        <!-- Aufgaben (task center) -->
+        <button class="btn ghost sm tasks-btn" id="btn-tasks" type="button" onclick="openTasks()">
+          <svg class="tasks-spin" id="tasks-spin" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" hidden><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border)" stroke-width="2"/><path d="M8 2a6 6 0 016 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg>
+          <span id="tasks-label" data-i18n="tasks.title">Aufgaben</span>
+          <span class="tasks-fail-badge" id="tasks-fail-badge" hidden></span>
+        </button>
         <!-- Notification bell -->
         <div class="notif-wrap" id="notif-wrap">
           <button class="btn ghost sm notif-btn" id="btn-bell" onclick="toggleNotifPanel()" title="Notifications" style="position:relative">
@@ -1723,6 +1729,13 @@
         </div>
       </div>
     </header>
+
+    <div class="offline-banner" id="offline-banner" role="alert" hidden>
+      <span class="offline-dot" aria-hidden="true"></span>
+      <span class="offline-text" id="offline-text"></span>
+      <span class="offline-retry" id="offline-retry"></span>
+      <button class="btn sm" id="offline-retry-btn" type="button" data-i18n="offline.retryNow">Jetzt versuchen</button>
+    </div>
 
     <!-- Tab accent glow — position:fixed, top set by JS to sit right at the tab border -->
     <div style="position:fixed;top:var(--tab-glow-top,104px);left:0;right:0;height:0;overflow:visible;pointer-events:none;z-index:19" aria-hidden="true">
@@ -2602,6 +2615,25 @@
                 </select>
               </div>
             </div>
+            <div class="s-cat-title" style="margin-top:22px" data-i18n="suggest.title">Vorschläge</div>
+            <div class="s-sub" style="margin:-6px 0 12px" data-i18n="suggest.intro">Hearth schlägt passende Dienste für deine Stacks vor. Was du ausblendest, bleibt auch nach Neustarts und Updates ausgeblendet.</div>
+            <div class="s-group">
+              <div class="s-row">
+                <div class="s-row-l">
+                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-layers"/></svg></span>
+                  <div>
+                    <div class="s-label" data-i18n="suggest.show">Stack-Vorschläge auf der Container-Seite zeigen</div>
+                    <div class="s-sub" data-i18n="suggest.showSub">Aus = keine Vorschläge mehr, egal für welchen Stack.</div>
+                  </div>
+                </div>
+                <label class="toggle">
+                  <input type="checkbox" id="s-show-stack-suggestions">
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+            </div>
+            <div class="suggest-hidden-head"><span class="s-label" data-i18n="suggest.hidden">Ausgeblendet</span><span class="s-sub" id="s-hidden-stacks-count"></span></div>
+            <div class="s-group" id="s-hidden-stacks"></div>
           </div><!-- /#s-cat-behavior -->
 
 
@@ -3212,6 +3244,7 @@
               <input class="input" id="prl-domain" placeholder="app.myserver.com" autocomplete="off" />
               <input class="input" id="prl-extra-domains" placeholder="second.myserver.com, third.myserver.com …" autocomplete="off" style="margin-top:6px" />
               <div class="s-sub" style="margin-top:4px" data-i18n="proxy.extraDomainsHint">Weitere Domains, Komma-getrennt (optional).</div>
+              <div class="prl-cert-summary" id="prl-cert-summary" hidden></div>
             </div>
             <div class="field">
               <label data-i18n="proxy.forwardTo">Forward To</label>
@@ -3301,11 +3334,54 @@
 
           <!-- Tab: SSL -->
           <div class="prl-tab-panel" id="prl-panel-cert">
-            <div class="cert-panel">
+            <div class="cert-choice" id="prl-cert-choice" role="radiogroup" aria-labelledby="prl-cert-choice-title">
+              <div class="cert-panel-title" id="prl-cert-choice-title" data-i18n="proxy.certChoice">Zertifikat</div>
+              <label class="cert-opt" id="prl-cert-opt-existing">
+                <input type="radio" name="prl-cert-mode" value="existing">
+                <span class="cert-opt-body">
+                  <span class="cert-opt-title"><span data-i18n="proxy.certExisting">Vorhandenes Zertifikat verwenden</span> <span class="cert-fit" id="prl-cert-fit" hidden data-i18n="proxy.certFits">passt</span></span>
+                  <select class="input" id="prl-cert-existing"></select>
+                  <span class="cert-opt-sub" id="prl-cert-existing-sub"></span>
+                </span>
+              </label>
+              <label class="cert-opt" id="prl-cert-opt-le">
+                <input type="radio" name="prl-cert-mode" value="letsencrypt">
+                <span class="cert-opt-body">
+                  <span class="cert-opt-title" data-i18n="proxy.certLE">Neues von Let’s Encrypt holen</span>
+                  <span class="cert-opt-sub" id="prl-cert-le-sub"></span>
+                  <button class="btn sm ghost" type="button" id="prl-cert-add-zone" hidden data-i18n="proxy.certAddZone">Zone hinzufügen</button>
+                </span>
+              </label>
+              <label class="cert-opt">
+                <input type="radio" name="prl-cert-mode" value="upload">
+                <span class="cert-opt-body">
+                  <span class="cert-opt-title" data-i18n="proxy.certUpload">Eigenes Zertifikat hochladen</span>
+                  <span class="cert-upload-row" id="prl-new-upload" hidden>
+                    <label class="s-sub"><span data-i18n="proxy.certFile">Zertifikat (PEM, mit Kette)</span><input type="file" id="prl-new-cert-file" accept=".pem,.crt"></label>
+                    <label class="s-sub"><span data-i18n="proxy.keyFile">Privater Schlüssel (PEM)</span><input type="file" id="prl-new-key-file" accept=".pem,.key"></label>
+                  </span>
+                </span>
+              </label>
+              <label class="cert-opt">
+                <input type="radio" name="prl-cert-mode" value="none">
+                <span class="cert-opt-body">
+                  <span class="cert-opt-title" data-i18n="proxy.certNone">Kein HTTPS</span>
+                  <span class="cert-opt-sub" data-i18n="proxy.certNoneSub">Nur http://, zum Beispiel im Heimnetz.</span>
+                </span>
+              </label>
+            </div>
+            <div class="cert-panel" id="prl-cert-current">
               <div class="cert-panel-title" data-i18n="proxy.certCurrent">Aktuelles Zertifikat</div>
               <div id="prl-cert-info" style="font-size:13px;color:var(--text-faint)">Save rule first to manage certificate.</div>
             </div>
-            <div class="cert-panel">
+            <div class="cert-panel" id="prl-cert-use-panel" hidden>
+              <div class="cert-panel-title" data-i18n="proxy.certExisting">Vorhandenes Zertifikat verwenden</div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <select class="input" id="prl-cert-use-select" style="flex:1"></select>
+                <button class="btn sm" type="button" id="prl-cert-use-btn" data-i18n="proxy.certUse">Dieses verwenden</button>
+              </div>
+            </div>
+            <div class="cert-panel" id="prl-cert-replace">
               <div class="cert-panel-title" data-i18n="proxy.certReplace">Zertifikat holen / ersetzen</div>
               <div class="cert-method-btns">
                 <button class="btn sm primary" id="prl-le-btn" onclick="prlRequestLE()">
@@ -3352,6 +3428,41 @@
         <div class="modal-foot">
           <button class="btn ghost" data-close data-i18n="modal.cancel">Cancel</button>
           <button class="btn primary" id="prl-save" data-i18n="proxy.save">Save Rule</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Aufgaben -->
+    <div class="modal-backdrop" id="modal-tasks">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tasks-title" style="max-width:520px">
+        <div class="modal-head">
+          <div style="flex:1;min-width:0">
+            <h3 id="tasks-title" data-i18n="tasks.title">Aufgaben</h3>
+            <div class="s-sub" id="tasks-summary"></div>
+          </div>
+          <button class="iconbtn" data-close aria-label="Schließen">✕</button>
+        </div>
+        <div class="modal-body tasks-body" id="tasks-list"></div>
+        <div class="modal-foot">
+          <button class="btn ghost" type="button" id="tasks-hide-done" data-i18n="tasks.hideDone">Erledigte ausblenden</button>
+          <div class="spacer" style="flex:1"></div>
+          <button class="btn" data-close data-i18n="tasks.close">Schließen</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Protokoll einer Aufgabe -->
+    <div class="modal-backdrop" id="modal-task-log">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="task-log-title" style="max-width:720px">
+        <div class="modal-head">
+          <h3 id="task-log-title" data-i18n="tasks.log">Protokoll</h3>
+          <button class="iconbtn" data-close aria-label="Schließen">✕</button>
+        </div>
+        <div class="modal-body">
+          <pre class="task-log" id="task-log-body"></pre>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" data-close data-i18n="tasks.close">Schließen</button>
         </div>
       </div>
     </div>

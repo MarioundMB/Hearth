@@ -22,3 +22,5 @@ Hearth requires Docker socket access to manage containers, which is root-equival
 - Tokens are not written to logs. Error texts from Cloudflare and `acme.sh` are scrubbed of every configured token before they are logged or shown.
 - Tokens are not part of any export (firewall export, stack export). They are stored in plain text only in `hearth.config.json` in the data directory, so protect that file and its backups like a password store. `acme.sh` keeps the token of the last DNS-01 run in `/root/.acme.sh/account.conf` inside the Hearth container (not on a volume).
 - Give each Cloudflare token the smallest scope that works: *Zone → DNS → Edit* for the zones it serves.
+- Task logs (`hearth.tasks.json`, shown under **Tasks → Log**) contain the output of `acme.sh`, `apt` and image pulls. They are scrubbed of every configured token before they are stored.
+- Certificates never leave the server as PEM: `GET /api/certs` lists only names, issuer and expiry. Private keys are only read by nginx.

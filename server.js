@@ -40,6 +40,9 @@ const linuxUpdate = require('./lib/linux-update');
 const { buildRecreateOptions } = require('./lib/container-recreate');
 const { createNotifStore } = require('./lib/notif-store');
 const cloudflare = require('./lib/cloudflare');
+const certsLib = require('./lib/certs');
+const { createTaskStore } = require('./lib/tasks');
+const restartLoop = require('./lib/restart-loop');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -64,6 +67,7 @@ const DOCKER_SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
 const CONFIG_PATH        = process.env.CONFIG_PATH        || '/mnt/data/hearth.config.json';
 const NOTIF_ARCHIVE_PATH = process.env.NOTIF_ARCHIVE_PATH || '/mnt/data/hearth.notifications.json';
 const NOTIF_ACTIVE_PATH  = process.env.NOTIF_ACTIVE_PATH  || path.join(path.dirname(CONFIG_PATH), 'hearth.notifications-active.json');
+const TASKS_PATH         = process.env.HEARTH_TASKS_PATH  || path.join(path.dirname(CONFIG_PATH), 'hearth.tasks.json');
 
 // Early config read so saved port/files-root values can override defaults before server binds
 let _earlyConfig = {};
@@ -211,6 +215,54 @@ if (runtimeConfig.autoUpdateLinux && typeof runtimeConfig.autoUpdateLinux === 'o
   }
 }
 
+// Stack suggestions (v1.5.68): hidden ones and the master switch live in the
+// config, so they survive restarts, updates and other browsers.
+if (!Array.isArray(runtimeConfig.hiddenStackSuggestions) || typeof runtimeConfig.showStackSuggestions !== 'boolean') {
+  const m = {
+    hiddenStackSuggestions: Array.isArray(runtimeConfig.hiddenStackSuggestions) ? runtimeConfig.hiddenStackSuggestions : [],
+    showStackSuggestions: typeof runtimeConfig.showStackSuggestions === 'boolean' ? runtimeConfig.showStackSuggestions : true,
+  };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+
+// Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
+// as failed; a few kinds are settled further down once we know more (a
+// Hearth update that restarted us, a Linux run in its own host unit).
+const _tasks = createTaskStore({ file: TASKS_PATH, redact: (t) => cloudflare.redact(t, runtimeConfig) });
+const _interruptedTasks = _tasks.load();
+
+// A certificate that was still being requested when Hearth stopped will
+// never finish: show it as failed, with retry.
+{
+  let changed = false;
+  const fix = (list) => (list || []).map((r) => {
+    if (r.certState !== 'pending') return r;
+    changed = true;
+    return { ...r, certState: 'failed', certError: 'Hearth wurde neu gestartet, bevor das Zertifikat fertig war.' };
+  });
+  const lists = { proxyRules: fix(runtimeConfig.proxyRules), redirectRules: fix(runtimeConfig.redirectRules), notFoundHosts: fix(runtimeConfig.notFoundHosts) };
+  if (changed) saveConfig(lists);
+}
+
+// Runs fn as a task. fn gets { id, step(key, detail), progress(pct, detail), log(text) }.
+async function runTask({ kind, subject = '', steps = [], meta = {} }, fn) {
+  const task = _tasks.create({ kind, subject, steps, meta });
+  const h = {
+    id: task.id,
+    step: (k, d) => _tasks.step(task.id, k, d),
+    progress: (pct, d) => _tasks.progress(task.id, pct, d),
+    log: (text) => _tasks.log(task.id, text),
+  };
+  try {
+    const r = await fn(h);
+    _tasks.done(task.id, typeof r?.taskDetail === 'string' ? r.taskDetail : undefined);
+    return r;
+  } catch (e) {
+    _tasks.fail(task.id, e);
+    throw e;
+  }
+}
+
 if (!runtimeConfig.setupDone) {
   console.log('\x1b[33m[SETUP] First run → Setup wizard at http://localhost:' + PORT + '/setup\x1b[0m');
 } else if (runtimeConfig.adminPassword === 'changeme') {
@@ -218,6 +270,12 @@ if (!runtimeConfig.setupDone) {
 }
 
 // Nginx starten (läuft parallel zum Express-Server)
+// IP patterns for allow/deny lists and self-signed SANs. Declared before
+// startNginx() runs below: it creates the _default certificate while this
+// file is still loading, and a const further down is not initialised yet.
+const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/;
+const IPV6_RE = /^[0-9a-fA-F:]+(\/\d{1,3})?$/;
+
 startNginx();
 renewCertsIfNeeded().catch(() => {});
 // LE certs are 90 days — check daily so long-uptime deployments still renew
@@ -697,6 +755,29 @@ function certExists(domain) {
   return fs.existsSync(cert) && fs.existsSync(key);
 }
 
+// Directory of the certificate a rule is served with: its own (named after
+// the domain) or a shared one (certType 'shared' + certRef, e.g. a wildcard
+// another host already has). A shared certificate that has disappeared
+// falls back to the rule's own, so nginx still starts.
+function ruleCertKey(rule) {
+  if (rule.certType === 'shared' && certsLib.validRef(rule.certRef) && certExists(rule.certRef)) return rule.certRef;
+  return rule.domain;
+}
+
+// Certificates on disk that can be offered for reuse (not the internal
+// fallback ones).
+function listReusableCerts() {
+  return certsLib.scanCerts(CERTS_DIR, { exclude: ['_default', ADMIN_LOCAL_CERT_KEY] });
+}
+
+// A shared certificate must exist, be trusted and valid, and cover every
+// domain of the rule.
+function assertCertFits(ref, domains) {
+  if (!certsLib.validRef(ref)) throw _httpError('Ungültiges Zertifikat.');
+  const fits = certsLib.matchCerts(listReusableCerts(), domains).some((c) => c.ref === ref);
+  if (!fits) throw _httpError(`Das Zertifikat ${ref} passt nicht zu ${domains.join(', ')} (oder ist abgelaufen).`);
+}
+
 function getCertInfo(domain) {
   const { cert } = certPaths(domain);
   if (!fs.existsSync(cert)) return null;
@@ -713,8 +794,24 @@ function getCertInfo(domain) {
   } catch (_) { return { domain }; }
 }
 
-// IPV4_RE is declared once, further down, and reused here — see its
-// definition for why (IP allowlist validation elsewhere in the file).
+// nginx >= 1.27.4 keeps certificates cached across reloads and only reads a
+// file again when its inode or mtime (whole seconds) changed. A certificate
+// rewritten in place within the same second as the previous write (self-
+// signed at creation, then an upload) kept being served until nginx was
+// restarted. Certificate files are therefore always replaced through a new
+// file and a rename, never overwritten.
+function installCertFile(src, dest) {
+  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    fs.copyFileSync(src, tmp);
+    fs.renameSync(tmp, dest);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    throw e;
+  }
+}
+
+// IPV4_RE is declared near the top, before startNginx() runs.
 function generateSelfSignedCert(domain, allDomains = [domain], force = false) {
   return new Promise((resolve, reject) => {
     const { dir, cert, key } = certPaths(domain);
@@ -726,14 +823,26 @@ function generateSelfSignedCert(domain, allDomains = [domain], force = false) {
     // won't accept the connection as a valid secure context.
     const sanList = (allDomains.length ? allDomains : [domain])
       .map((d) => `${IPV4_RE.test(d) ? 'IP' : 'DNS'}:${d}`).join(',');
+    // written next to the real files, then renamed (see installCertFile)
+    const tmpKey = `${key}.tmp-${process.pid}-${Date.now()}`;
+    const tmpCert = `${cert}.tmp-${process.pid}-${Date.now()}`;
+    const cleanup = () => { for (const f of [tmpKey, tmpCert]) { try { fs.unlinkSync(f); } catch (_) {} } };
     const p = spawn('openssl', [
       'req', '-x509', '-newkey', 'rsa:2048',
-      '-keyout', key, '-out', cert,
+      '-keyout', tmpKey, '-out', tmpCert,
       '-days', '3650', '-nodes',
       '-subj', `/CN=${domain}`,
       '-addext', `subjectAltName=${sanList}`,
     ], { stdio: 'ignore' });
-    p.on('close', code => code === 0 ? resolve() : reject(new Error(`openssl fehlgeschlagen für ${domain}`)));
+    p.on('error', (e) => { cleanup(); reject(new Error(`openssl fehlgeschlagen für ${domain}: ${e.message}`)); });
+    p.on('close', (code) => {
+      if (code !== 0) { cleanup(); reject(new Error(`openssl fehlgeschlagen für ${domain}`)); return; }
+      try {
+        fs.renameSync(tmpKey, key);
+        fs.renameSync(tmpCert, cert);
+        resolve();
+      } catch (e) { cleanup(); reject(e); }
+    });
   });
 }
 
@@ -760,7 +869,8 @@ function cfDnsChallengeFor(domains) {
   return { usesCf: true, cfToken: token, cfZoneId: zone.zoneId, zone };
 }
 
-async function requestLECert(domain, allDomains = [domain]) {
+// opts.onLog(line): acme.sh output, redacted, line by line.
+async function requestLECert(domain, allDomains = [domain], opts = {}) {
   // Checked first: a missing zone is the admin's to fix, and must not end
   // up as a cryptic acme.sh failure.
   cfDnsChallengeFor(allDomains.length ? allDomains : [domain]);
@@ -792,11 +902,21 @@ async function requestLECert(domain, allDomains = [domain]) {
       : [ACME_SH, '--issue', '--webroot', ACME_WEBROOT, ...domainFlags, '--accountemail', accountEmail, '--server', 'letsencrypt'];
     const p = spawn('sh', args, { env, stdio: 'pipe' });
     let out = '';
-    p.stdout.on('data', d => out += d);
-    p.stderr.on('data', d => out += d);
+    let partial = '';
+    const onData = (d) => {
+      out += d;
+      if (!opts.onLog) return;
+      const lines = (partial + d).split(/\r?\n/);
+      partial = lines.pop();
+      for (const l of lines) if (l.trim()) opts.onLog(cloudflare.redact(l, runtimeConfig));
+    };
+    p.stdout.on('data', onData);
+    p.stderr.on('data', onData);
+    p.on('error', (e) => reject(new Error(`acme.sh konnte nicht gestartet werden: ${e.message}`)));
     p.on('close', code => {
+      if (opts.onLog && partial.trim()) opts.onLog(cloudflare.redact(partial, runtimeConfig));
       if (code === 0 || code === 2) resolve(out);  // code 2 = already issued
-      else reject(new Error(cloudflare.redact(out.slice(-500), runtimeConfig) || 'acme.sh fehlgeschlagen'));
+      else reject(new Error(_acmeReason(cloudflare.redact(out, runtimeConfig)) || 'acme.sh fehlgeschlagen'));
     });
   });
 
@@ -812,6 +932,18 @@ async function requestLECert(domain, allDomains = [domain]) {
     const p = spawn('sh', args, { env, stdio: 'ignore' });
     p.on('close', code => code === 0 ? resolve() : reject(new Error('acme.sh install-cert fehlgeschlagen')));
   });
+  // acme.sh overwrites the files in place (and keeps these paths for its
+  // own renewals), so give them a new inode for nginx (see installCertFile).
+  installCertFile(key, key);
+  installCertFile(cert, cert);
+}
+
+// The line of acme.sh output that says why it failed (shown in the proxy
+// list), else its last lines.
+function _acmeReason(out) {
+  const lines = String(out || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const hit = [...lines].reverse().find((l) => /error|invalid|fail|nxdomain|timeout|rate ?limit|unauthorized/i.test(l));
+  return (hit || lines.slice(-3).join(' ')).replace(/^\[[^\]]*\]\s*/, '').slice(0, 400);
 }
 
 async function renewCertsIfNeeded() {
@@ -821,12 +953,29 @@ async function renewCertsIfNeeded() {
     ...(runtimeConfig.redirectRules || []),
     ...(runtimeConfig.notFoundHosts || []),
   ];
-  for (const r of all.filter(r => r.certType === 'letsencrypt')) {
+  const owned = new Set();
+  for (const r of all.filter(r => r.certType === 'letsencrypt' && !r.awaitingCert)) {
+    owned.add(r.domain);
     const info = getCertInfo(r.domain);
     if (info?.daysLeft != null && info.daysLeft < 30) {
       console.log(`[CERT] Renewing LE cert for ${r.domain} (${info.daysLeft} days left)`);
-      await requestLECert(r.domain, allDomainsOf(r)).catch(e => console.warn('[CERT] Renewal failed:', e.message));
+      await runTask({ kind: 'cert-renew', subject: r.domain, steps: ['cert'] },
+        (h) => requestLECert(r.domain, allDomainsOf(r), { onLog: h.log }))
+        .catch(e => console.warn('[CERT] Renewal failed:', e.message));
     }
+  }
+  // Shared certificates (a wildcard used by several hosts) whose own host
+  // is gone: renew them by the names they contain.
+  const refs = new Set(all.filter(r => r.certType === 'shared' && r.certRef && !owned.has(r.certRef)).map(r => r.certRef));
+  if (!refs.size) return;
+  const onDisk = listReusableCerts();
+  for (const ref of refs) {
+    const c = onDisk.find((x) => x.ref === ref);
+    if (!c || !c.isLE || c.daysLeft >= 30 || !c.names.includes(ref)) continue;
+    console.log(`[CERT] Renewing shared LE cert ${ref} (${c.daysLeft} days left)`);
+    await runTask({ kind: 'cert-renew', subject: ref, steps: ['cert'] },
+      (h) => requestLECert(ref, [ref, ...c.names.filter((n) => n !== ref)], { onLog: h.log }))
+      .catch(e => console.warn('[CERT] Renewal failed:', e.message));
   }
 }
 
@@ -837,7 +986,9 @@ async function ensureDefaultCert() {
 }
 
 async function ensureCertsForRules(rules) {
-  for (const r of (rules || []).filter(r => r.enabled)) {
+  for (const r of (rules || []).filter(r => r.enabled && !r.awaitingCert)) {
+    if (r.certType === 'none') continue;
+    if (r.certType === 'shared' && ruleCertKey(r) === r.certRef) continue;
     if (!r.certType || r.certType === 'self-signed') {
       // Regenerated every time so the SAN list always matches the rule's
       // current domain + extraDomains — cheap, no rate limits, no external calls.
@@ -902,13 +1053,15 @@ const BLOCK_EXPLOITS_SNIPPET = `
     if ($query_string ~ "base64_(en|de)code\\(.*\\)") { return 403; }`;
 
 function nginxConfForRule(rule) {
-  const { cert, key } = certPaths(rule.domain);
+  const { cert, key } = certPaths(ruleCertKey(rule));
   const logFile = path.join(NGINX_LOG_DIR, `hearth-${rule.id}.log`);
   const ba = rule.basicAuth;
   const maxBody = rule.maxBodySize ? rule.maxBodySize.replace(/[^0-9kmgKMG]/g, '') : '';
   const serverNames = allDomainsOf(rule).join(' ');
   const websockets = rule.websockets !== false;
-  const forceSsl = rule.forceSsl !== false;
+  // certType 'none' ("Kein HTTPS"): plain HTTP only, no TLS server block.
+  const noTls = rule.certType === 'none';
+  const forceSsl = !noTls && rule.forceSsl !== false;
   const http2 = !!rule.http2;
 
   // IP access control — validated here (not just at rule-save time) since
@@ -977,16 +1130,9 @@ function nginxConfForRule(rule) {
     }
 }`;
 
-  return `# Hearth Proxy: ${rule.id} (${serverNames})
-${httpServer}
-server {
-    listen ${PROXY_PORT} ssl${http2 ? ' http2' : ''};
-    server_name ${serverNames};
-    ssl_certificate     ${cert};
-    ssl_certificate_key ${key};
-    access_log ${logFile} hearth_combined;
+  const siteBody = `    access_log ${logFile} hearth_combined;
     ${maxBody ? `client_max_body_size ${maxBody};` : ''}
-    ${hstsHeader}
+    ${noTls ? '' : hstsHeader}
     ${secHeaders}
     ${ipLines.join('\n    ')}
     ${blockExploits}
@@ -995,7 +1141,29 @@ server {
     location / {
         ${proxyPassBlock(rule.target, { basicAuthLines, websockets })}
         ${snippet}
+    }`;
+
+  if (noTls) {
+    return `# Hearth Proxy: ${rule.id} (${serverNames}, HTTP only)
+server {
+    listen ${HTTP_PORT};
+    server_name ${serverNames};
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
     }
+${siteBody}
+}
+`;
+  }
+
+  return `# Hearth Proxy: ${rule.id} (${serverNames})
+${httpServer}
+server {
+    listen ${PROXY_PORT} ssl${http2 ? ' http2' : ''};
+    server_name ${serverNames};
+    ssl_certificate     ${cert};
+    ssl_certificate_key ${key};
+${siteBody}
 }
 `;
 }
@@ -1003,7 +1171,7 @@ server {
 // Redirection Hosts — same domain/cert machinery as proxy rules, but the
 // location block just returns a redirect instead of proxy_pass-ing anywhere.
 function nginxConfForRedirect(rule) {
-  const { cert, key } = certPaths(rule.domain);
+  const { cert, key } = certPaths(ruleCertKey(rule));
   const serverNames = allDomainsOf(rule).join(' ');
   const forceSsl = rule.forceSsl !== false;
   const http2 = !!rule.http2;
@@ -1046,7 +1214,7 @@ server {
 // falling through to nginx's self-signed `_default` catch-all, which breaks
 // strict TLS clients like cloudflared (see nginxConfForRule's HSTS comment).
 function nginxConfForNotFound(rule) {
-  const { cert, key } = certPaths(rule.domain);
+  const { cert, key } = certPaths(ruleCertKey(rule));
   const serverNames = allDomainsOf(rule).join(' ');
   const http2 = !!rule.http2;
   const hstsHeader = rule.hstsEnabled
@@ -1103,13 +1271,15 @@ async function writeProxyConfigs(
     await ensureCertsForRules(rules);
     await ensureCertsForRules(redirects);
     await ensureCertsForRules(notFoundHosts);
-    for (const r of (rules || []).filter((r) => r.enabled)) {
+    // A host waiting for its first certificate stays off until it is there.
+    const live = (r) => r.enabled && !r.awaitingCert;
+    for (const r of (rules || []).filter(live)) {
       fs.writeFileSync(path.join(NGINX_PROXY_DIR, `${r.id}.conf`), nginxConfForRule(r));
     }
-    for (const r of (redirects || []).filter((r) => r.enabled)) {
+    for (const r of (redirects || []).filter(live)) {
       fs.writeFileSync(path.join(NGINX_PROXY_DIR, `redirect-${r.id}.conf`), nginxConfForRedirect(r));
     }
-    for (const r of (notFoundHosts || []).filter((r) => r.enabled)) {
+    for (const r of (notFoundHosts || []).filter(live)) {
       fs.writeFileSync(path.join(NGINX_PROXY_DIR, `404host-${r.id}.conf`), nginxConfForNotFound(r));
     }
   } catch (e) {
@@ -1133,7 +1303,7 @@ async function writeStreamConfigs(streams = runtimeConfig.streamRules || []) {
 
 function reloadNginx() {
   return new Promise((resolve) => {
-    exec('nginx -s reload 2>/dev/null', (err) => resolve(!err));
+    exec(process.env.HEARTH_NGINX_RELOAD || 'nginx -s reload 2>/dev/null', (err) => resolve(!err));
   });
 }
 
@@ -1147,7 +1317,7 @@ function renderNginxBaseConfig() {
 }
 
 async function startNginx() {
-  const nginxBin = ['/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx'].find(fs.existsSync);
+  const nginxBin = [process.env.HEARTH_NGINX_BIN, '/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx'].filter(Boolean).find(fs.existsSync);
   if (!nginxBin) {
     console.log('[PROXY] Nginx nicht gefunden – Reverse Proxy deaktiviert');
     return;
@@ -1327,8 +1497,6 @@ function fwError(msg, statusCode = 400) {
 }
 
 // ---- Aliases: named, reusable IP/network or port lists (referenced as "@Name") ----
-const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/;
-const IPV6_RE = /^[0-9a-fA-F:]+(\/\d{1,3})?$/;
 const ALIAS_NAME_RE = /^[A-Za-z0-9_-]+$/;
 
 function isValidNetworkLiteral(v) {
@@ -1882,10 +2050,106 @@ app.get(
 // Each rule carries the Cloudflare zone its domain belongs to (or null).
 function _withCfZone(rules) {
   const zones = runtimeConfig.cfZones || [];
+  let onDisk = null;
   return (rules || []).map((r) => {
     const z = cloudflare.zoneForDomain(r.domain, zones);
-    return { ...r, cfZoneName: z ? (z.name || z.zoneId) : null };
+    // Which certificate serves the row (name + expiry), for the list.
+    let cert = null;
+    if (r.certType !== 'none' && !r.awaitingCert) {
+      onDisk = onDisk || certsLib.scanCerts(CERTS_DIR);
+      const c = onDisk.find((x) => x.ref === ruleCertKey(r));
+      if (c) cert = { ref: c.ref, names: c.names, notAfter: c.notAfter, daysLeft: c.daysLeft, selfSigned: c.selfSigned };
+    }
+    return { ...r, cfZoneName: z ? (z.name || z.zoneId) : null, cert };
   });
+}
+
+// --- Certificates on disk -------------------------------------------------
+app.get('/api/certs', requireAuth, (req, res) => {
+  const all = [
+    ...(runtimeConfig.proxyRules || []), ...(runtimeConfig.redirectRules || []), ...(runtimeConfig.notFoundHosts || []),
+  ];
+  res.json(listReusableCerts().map((c) => ({
+    ...c, usedBy: all.filter((r) => ruleCertKey(r) === c.ref && r.certType !== 'none').map((r) => r.domain),
+  })));
+});
+
+// Certificates that can serve the given domains, best first.
+app.get('/api/certs/match', requireAuth, (req, res) => {
+  const domains = String(req.query.domains || '').split(',').map((d) => d.trim()).filter(Boolean).slice(0, 50);
+  res.json(certsLib.matchCerts(listReusableCerts(), domains));
+});
+
+// --- Let's Encrypt as a task ----------------------------------------------
+const _CERT_LISTS = { rules: 'proxyRules', redirects: 'redirectRules', '404hosts': 'notFoundHosts' };
+
+function _ruleIn(listKey, id) {
+  return (runtimeConfig[listKey] || []).find((r) => r.id === id) || null;
+}
+function _patchRuleIn(listKey, id, patch) {
+  saveConfig({ [listKey]: (runtimeConfig[listKey] || []).map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+}
+
+// Requests a certificate for a rule as a task with steps: DNS record
+// (proxy hosts with Cloudflare sync), certificate, nginx reload. Returns
+// { task, done }. A new host (awaitingCert) goes live only on success;
+// an existing host keeps its current certificate if this fails.
+function startCertTask(listKey, id) {
+  const rule = _ruleIn(listKey, id);
+  if (!rule) throw _httpError('Regel nicht gefunden', 404);
+  const running = _tasks.findRunning('cert', (m) => m.list === listKey && m.id === id);
+  if (running) throw Object.assign(_httpError('Für diesen Host wird gerade schon ein Zertifikat geholt.', 409), { taskId: running.id });
+  const withDns = listKey === 'proxyRules' && !!rule.cfSync && (runtimeConfig.cfZones || []).length > 0;
+  const steps = [...(withDns ? ['dns'] : []), 'cert', 'reload'];
+  const task = _tasks.create({ kind: 'cert', subject: rule.domain, steps, meta: { list: listKey, id } });
+  _patchRuleIn(listKey, id, { certState: 'pending', certError: null, certTaskId: task.id });
+  const done = (async () => {
+    try {
+      const current = _ruleIn(listKey, id) || rule;
+      if (withDns) {
+        _tasks.step(task.id, 'dns');
+        await cfSyncRule(current);
+      }
+      _tasks.step(task.id, 'cert');
+      await requestLECert(current.domain, allDomainsOf(current), { onLog: (l) => _tasks.log(task.id, l) });
+      _tasks.step(task.id, 'reload');
+      _patchRuleIn(listKey, id, { certType: 'letsencrypt', certRef: null, awaitingCert: false, certState: null, certError: null });
+      await writeProxyConfigs();
+      if (!(await reloadNginx())) throw new Error('Das Zertifikat ist da, aber Nginx ließ sich nicht neu laden. Prüfe Domain und Ziel des Hosts.');
+      _tasks.done(task.id);
+      return getCertInfo(current.domain) || {};
+    } catch (e) {
+      _tasks.log(task.id, e.message);
+      _patchRuleIn(listKey, id, { certState: 'failed', certError: cloudflare.redact(e.message, runtimeConfig) });
+      _tasks.fail(task.id, e);
+      throw e;
+    }
+  })();
+  done.catch(() => {});
+  return { task, done };
+}
+_tasks.onRetry('cert', (t) => {
+  const { list, id } = t.meta || {};
+  if (!Object.values(_CERT_LISTS).includes(list)) throw _httpError('Unbekannte Regel.');
+  return { taskId: startCertTask(list, id).task.id };
+});
+
+// Certificate choice of a new host: { mode: 'existing', ref } | { mode:
+// 'letsencrypt' } | { mode: 'upload' } | { mode: 'none' }. Without one the
+// host starts self-signed, as before. Returns the rule fields to set.
+function certFieldsFromChoice(choice, domains) {
+  const mode = choice && typeof choice === 'object' ? choice.mode : null;
+  if (!mode || mode === 'upload' || mode === 'self-signed') return { certType: 'self-signed' };
+  if (mode === 'existing') {
+    assertCertFits(choice.ref, domains);
+    return { certType: 'shared', certRef: choice.ref };
+  }
+  if (mode === 'letsencrypt') {
+    cfDnsChallengeFor(domains);   // a missing zone is a 400 now, not a failed task later
+    return { certType: 'letsencrypt', awaitingCert: true, certState: 'pending' };
+  }
+  if (mode === 'none') return { certType: 'none', forceSsl: false, hstsEnabled: false, http2: false };
+  throw _httpError('Unbekannte Zertifikats-Auswahl.');
 }
 
 app.get('/api/proxy/rules', requireAuth, (req, res) => {
@@ -1904,7 +2168,7 @@ app.post('/api/proxy/rules', requireAdmin, asyncHandler(async (req, res) => {
     basicAuth, ipAllowlist = '', ipDenylist = '',
     securityHeaders = false, hstsEnabled = false, hstsSubdomains = false,
     forceSsl = true, http2 = false, blockExploits = false, websockets = true,
-    cacheStatic = false, maxBodySize = '', customSnippet = '',
+    cacheStatic = false, maxBodySize = '', customSnippet = '', cert: certChoice,
   } = req.body || {};
   if (!domain || !forwardHost || !forwardPort) return res.status(400).json({ error: 'domain, forwardHost and forwardPort are required' });
   assertNoUnsecuredAdminExposure(forwardPort, enabled);
@@ -1913,6 +2177,7 @@ app.post('/api/proxy/rules', requireAdmin, asyncHandler(async (req, res) => {
   const extraDomainsClean = normalizeExtraDomains(extraDomains);
   extraDomainsClean.forEach(validateDomain);
   const locationsClean = normalizeLocations(locations);
+  const certFields = certFieldsFromChoice(certChoice, [domain.trim(), ...extraDomainsClean]);
 
   const rules = [...(runtimeConfig.proxyRules || [])];
   const id = Date.now().toString(36);
@@ -1926,6 +2191,7 @@ app.post('/api/proxy/rules', requireAdmin, asyncHandler(async (req, res) => {
     securityHeaders: !!securityHeaders, hstsEnabled: !!hstsEnabled, hstsSubdomains: !!hstsSubdomains,
     forceSsl: !!forceSsl, http2: !!http2, blockExploits: !!blockExploits, websockets: !!websockets,
     cacheStatic: !!cacheStatic, maxBodySize, customSnippet, certType: 'self-signed',
+    ...certFields,
   };
   if (basicAuth?.enabled && basicAuth?.user && basicAuth?.password) {
     await writeHtpasswd(id, basicAuth.user, basicAuth.password).catch(e => console.warn('[AUTH]', e.message));
@@ -1933,6 +2199,11 @@ app.post('/api/proxy/rules', requireAdmin, asyncHandler(async (req, res) => {
   }
   rules.push(rule);
   saveConfig({ proxyRules: rules });
+  // Let's Encrypt: the dialog closes right away, the row shows the steps.
+  if (rule.awaitingCert) {
+    const { task } = startCertTask('proxyRules', id);
+    return res.json({ ok: true, id, taskId: task.id });
+  }
   await writeProxyConfigs(rules);
   const reloadOk = await reloadNginx();
   if (!reloadOk) {
@@ -2044,12 +2315,12 @@ app.post('/api/proxy/rules/:id/cert/upload', requireAdmin, certUpload.fields([
   if (!certFile || !keyFile) return res.status(400).json({ ok: false, error: 'cert and key files required' });
   const { dir, cert, key } = certPaths(rule.domain);
   fs.mkdirSync(dir, { recursive: true });
-  fs.copyFileSync(certFile.path, cert);
-  fs.copyFileSync(keyFile.path, key);
+  installCertFile(keyFile.path, key);
+  installCertFile(certFile.path, cert);
   fs.unlinkSync(certFile.path);
   fs.unlinkSync(keyFile.path);
   const rules = (runtimeConfig.proxyRules || []).map(r =>
-    r.id === req.params.id ? { ...r, certType: 'custom' } : r
+    r.id === req.params.id ? { ...r, certType: 'custom', certRef: null, awaitingCert: false, certState: null, certError: null } : r
   );
   saveConfig({ proxyRules: rules });
   await writeProxyConfigs(rules);
@@ -2057,21 +2328,39 @@ app.post('/api/proxy/rules/:id/cert/upload', requireAdmin, certUpload.fields([
   res.json({ ok: true });
 }));
 
-app.post('/api/proxy/rules/:id/cert/letsencrypt', requireAdmin, asyncHandler(async (req, res) => {
-  const rule = (runtimeConfig.proxyRules || []).find(r => r.id === req.params.id);
+// Request (or renew) a Let's Encrypt certificate and wait for it. The
+// working certificate stays until the new one is installed — it used to be
+// deleted first, so a failed request left the host without one.
+app.post('/api/proxy/:list(rules|redirects|404hosts)/:id/cert/letsencrypt', requireAdmin, asyncHandler(async (req, res) => {
+  const listKey = _CERT_LISTS[req.params.list];
+  if (!_ruleIn(listKey, req.params.id)) return res.status(404).json({ ok: false });
+  const { task, done } = startCertTask(listKey, req.params.id);
+  const info = await done;
+  res.json({ ok: true, taskId: task.id, ...info });
+}));
+
+// Same, but answer at once; the list follows the task (retry button).
+app.post('/api/proxy/:list(rules|redirects|404hosts)/:id/cert/retry', requireAdmin, asyncHandler(async (req, res) => {
+  const listKey = _CERT_LISTS[req.params.list];
+  const rule = _ruleIn(listKey, req.params.id);
   if (!rule) return res.status(404).json({ ok: false });
-  // Remove existing cert so it can be replaced
-  const { cert, key } = certPaths(rule.domain);
-  try { fs.unlinkSync(cert); fs.unlinkSync(key); } catch (_) {}
-  await requestLECert(rule.domain, allDomainsOf(rule));
-  const rules = (runtimeConfig.proxyRules || []).map(r =>
-    r.id === req.params.id ? { ...r, certType: 'letsencrypt' } : r
-  );
-  saveConfig({ proxyRules: rules });
-  await writeProxyConfigs(rules);
+  const old = rule.certTaskId;
+  const { task } = startCertTask(listKey, req.params.id);
+  if (old && old !== task.id) _tasks.hide(old);
+  res.json({ ok: true, taskId: task.id });
+}));
+
+// Serve the host with an existing (shared) certificate.
+app.post('/api/proxy/:list(rules|redirects|404hosts)/:id/cert/use', requireAdmin, asyncHandler(async (req, res) => {
+  const listKey = _CERT_LISTS[req.params.list];
+  const rule = _ruleIn(listKey, req.params.id);
+  if (!rule) return res.status(404).json({ ok: false });
+  const ref = req.body?.ref;
+  assertCertFits(ref, allDomainsOf(rule));
+  _patchRuleIn(listKey, rule.id, { certType: 'shared', certRef: ref, awaitingCert: false, certState: null, certError: null });
+  await writeProxyConfigs();
   await reloadNginx();
-  const info = getCertInfo(rule.domain);
-  res.json({ ok: true, ...info });
+  res.json({ ok: true });
 }));
 
 // Delete the current certificate and fall back to a fresh self-signed one —
@@ -2083,7 +2372,7 @@ app.delete('/api/proxy/rules/:id/cert', requireAdmin, asyncHandler(async (req, r
   const { dir } = certPaths(rule.domain);
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   const rules = (runtimeConfig.proxyRules || []).map(r =>
-    r.id === req.params.id ? { ...r, certType: 'self-signed' } : r
+    r.id === req.params.id ? { ...r, certType: 'self-signed', certRef: null, awaitingCert: false, certState: null, certError: null } : r
   );
   saveConfig({ proxyRules: rules });
   await writeProxyConfigs(rules);  // regenerates a fresh self-signed cert
@@ -2196,29 +2485,13 @@ app.get('/api/proxy/redirects/:id/cert', requireAuth, (req, res) => {
   res.json({ ok: true, ...info, certType: rule.certType || 'self-signed' });
 });
 
-app.post('/api/proxy/redirects/:id/cert/letsencrypt', requireAdmin, asyncHandler(async (req, res) => {
-  const rule = (runtimeConfig.redirectRules || []).find(r => r.id === req.params.id);
-  if (!rule) return res.status(404).json({ ok: false });
-  const { cert, key } = certPaths(rule.domain);
-  try { fs.unlinkSync(cert); fs.unlinkSync(key); } catch (_) {}
-  await requestLECert(rule.domain, allDomainsOf(rule));
-  const redirects = (runtimeConfig.redirectRules || []).map(r =>
-    r.id === req.params.id ? { ...r, certType: 'letsencrypt' } : r
-  );
-  saveConfig({ redirectRules: redirects });
-  await writeProxyConfigs(runtimeConfig.proxyRules || [], redirects);
-  await reloadNginx();
-  const info = getCertInfo(rule.domain);
-  res.json({ ok: true, ...info });
-}));
-
 app.delete('/api/proxy/redirects/:id/cert', requireAdmin, asyncHandler(async (req, res) => {
   const rule = (runtimeConfig.redirectRules || []).find(r => r.id === req.params.id);
   if (!rule) return res.status(404).json({ ok: false });
   const { dir } = certPaths(rule.domain);
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   const redirects = (runtimeConfig.redirectRules || []).map(r =>
-    r.id === req.params.id ? { ...r, certType: 'self-signed' } : r
+    r.id === req.params.id ? { ...r, certType: 'self-signed', certRef: null, awaitingCert: false, certState: null, certError: null } : r
   );
   saveConfig({ redirectRules: redirects });
   await writeProxyConfigs(runtimeConfig.proxyRules || [], redirects);
@@ -2307,29 +2580,13 @@ app.get('/api/proxy/404hosts/:id/cert', requireAuth, (req, res) => {
   res.json({ ok: true, ...info, certType: rule.certType || 'self-signed' });
 });
 
-app.post('/api/proxy/404hosts/:id/cert/letsencrypt', requireAdmin, asyncHandler(async (req, res) => {
-  const rule = (runtimeConfig.notFoundHosts || []).find(r => r.id === req.params.id);
-  if (!rule) return res.status(404).json({ ok: false });
-  const { cert, key } = certPaths(rule.domain);
-  try { fs.unlinkSync(cert); fs.unlinkSync(key); } catch (_) {}
-  await requestLECert(rule.domain, allDomainsOf(rule));
-  const hosts = (runtimeConfig.notFoundHosts || []).map(r =>
-    r.id === req.params.id ? { ...r, certType: 'letsencrypt' } : r
-  );
-  saveConfig({ notFoundHosts: hosts });
-  await writeProxyConfigs(runtimeConfig.proxyRules || [], runtimeConfig.redirectRules || [], hosts);
-  await reloadNginx();
-  const info = getCertInfo(rule.domain);
-  res.json({ ok: true, ...info });
-}));
-
 app.delete('/api/proxy/404hosts/:id/cert', requireAdmin, asyncHandler(async (req, res) => {
   const rule = (runtimeConfig.notFoundHosts || []).find(r => r.id === req.params.id);
   if (!rule) return res.status(404).json({ ok: false });
   const { dir } = certPaths(rule.domain);
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
   const hosts = (runtimeConfig.notFoundHosts || []).map(r =>
-    r.id === req.params.id ? { ...r, certType: 'self-signed' } : r
+    r.id === req.params.id ? { ...r, certType: 'self-signed', certRef: null, awaitingCert: false, certState: null, certError: null } : r
   );
   saveConfig({ notFoundHosts: hosts });
   await writeProxyConfigs(runtimeConfig.proxyRules || [], runtimeConfig.redirectRules || [], hosts);
@@ -3274,6 +3531,11 @@ app.get('/api/settings', requireAuth, (req, res) => {
     notifArchiveMax:        runtimeConfig.notifArchiveMax  || 500,
     proxyLogRetentionDays:  proxyLogRetentionDays(),
     containerAutoUpdates:   runtimeConfig.containerAutoUpdates || {},
+    showStackSuggestions:   runtimeConfig.showStackSuggestions !== false,
+    hiddenStackSuggestions: _hiddenStacks().map((h) => {
+      const p = _stackPresetById(h.id);
+      return { ...h, name: p?.name || h.id, services: (p?.services || []).map((x) => x.name) };
+    }),
   });
 });
 
@@ -3284,9 +3546,10 @@ app.post(
     const {
       serverName, lang, showOfflineApps, refreshInterval, autoUpdate, updateBranch,
       cfApiToken, cfZoneId, cfTunnelToken, serverPublicIp, configPort, configGuestPort,
-      configHttpPort, configProxyPort, filesRootFull,
+      configHttpPort, configProxyPort, filesRootFull, showStackSuggestions,
     } = req.body || {};
     const updates = {};
+    if (showStackSuggestions !== undefined) updates.showStackSuggestions = !!showStackSuggestions;
 
     if (serverName !== undefined) {
       const cleanName = (serverName || '').trim().replace(/[^a-zA-Z0-9-]/g, '').slice(0, 63) || 'hearth';
@@ -4216,12 +4479,34 @@ function _enrichPreset(preset, rawContainers) {
   };
 }
 
+// Hidden stack suggestions: [{ id, hiddenAt }] (plain ids are accepted too).
+function _hiddenStacks() {
+  return (runtimeConfig.hiddenStackSuggestions || [])
+    .map((h) => (typeof h === 'string' ? { id: h, hiddenAt: null } : h))
+    .filter((h) => h && typeof h.id === 'string');
+}
+
 app.get('/api/stacks', requireAuth, asyncHandler(async (req, res) => {
   const rawContainers = await docker.listContainers({ all: true }).catch(() => []);
   const customStacks  = (runtimeConfig.customStacks || []).map(s => ({ ...s, _custom: true }));
   const allPresets    = [...STACK_PRESETS, ...customStacks];
-  res.json(allPresets.map(p => _enrichPreset(p, rawContainers)));
+  const hidden = new Set(_hiddenStacks().map((h) => h.id));
+  res.json(allPresets.map(p => ({ ..._enrichPreset(p, rawContainers), suggestionHidden: hidden.has(p.id) })));
 }));
+
+function _stackPresetById(id) {
+  return [...STACK_PRESETS, ...(runtimeConfig.customStacks || [])].find((p) => p.id === id) || null;
+}
+
+// Hide / show the suggestion card of one stack (stored server-side, so it
+// stays hidden across restarts, updates and browsers).
+app.post('/api/stacks/:id/suggestion/:action(hide|show)', requireAdmin, (req, res) => {
+  if (!_stackPresetById(req.params.id)) return res.status(404).json({ error: 'Stack not found' });
+  const rest = _hiddenStacks().filter((h) => h.id !== req.params.id);
+  if (req.params.action === 'hide') rest.push({ id: req.params.id, hiddenAt: new Date().toISOString() });
+  saveConfig({ hiddenStackSuggestions: rest });
+  res.json({ ok: true, hiddenStackSuggestions: rest });
+});
 
 // ── Custom Stack CRUD ────────────────────────────────────────────────────────
 
@@ -4289,48 +4574,50 @@ app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyn
     return p.replace(/\{(\w+)\}/g, (_, k) => pathVars[k] || preset.paths[k]?.default || `/${k}`);
   }
 
-  // Pull image
-  await new Promise((resolve, reject) => {
-    docker.pull(service.image, (err, stream) => {
-      if (err) return reject(err);
-      docker.modem.followProgress(stream, (pullErr) => pullErr ? reject(pullErr) : resolve());
+  const newC = await runTask({
+    kind: 'stack-install', subject: `${preset.name}: ${service.name}`, steps: ['pull', 'create', 'start'],
+    meta: { stack: preset.id, service: service.key },
+  }, async (h) => {
+    await pullImage(service.image, (pct) => h.progress(pct));
+    h.step('create');
+
+    const portBindings = {}, exposedPorts = {};
+    (service.ports || []).forEach(p => {
+      const key = `${p.container}/tcp`;
+      exposedPorts[key] = {};
+      portBindings[key] = [{ HostPort: String(p.host || '') }];
     });
+
+    const binds = (service.volumes || [])
+      .filter(v => v.host && v.container)
+      .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
+
+    const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
+
+    const labels = {
+      'hearth.stack':         preset.id,
+      'hearth.stack.service': service.key,
+    };
+
+    const extra = service.extra || {};
+    const newC = await docker.createContainer({
+      Image: service.image,
+      name:  service.key,
+      Env:   envArr,
+      Labels: labels,
+      ExposedPorts: exposedPorts,
+      HostConfig: {
+        PortBindings: portBindings,
+        Binds: binds,
+        RestartPolicy: { Name: 'unless-stopped' },
+        Privileged: !!extra.privileged,
+        NetworkMode: extra.network || 'bridge',
+      },
+    });
+    h.step('start');
+    await newC.start();
+    return newC;
   });
-
-  const portBindings = {}, exposedPorts = {};
-  (service.ports || []).forEach(p => {
-    const key = `${p.container}/tcp`;
-    exposedPorts[key] = {};
-    portBindings[key] = [{ HostPort: String(p.host || '') }];
-  });
-
-  const binds = (service.volumes || [])
-    .filter(v => v.host && v.container)
-    .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
-
-  const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
-
-  const labels = {
-    'hearth.stack':         preset.id,
-    'hearth.stack.service': service.key,
-  };
-
-  const extra = service.extra || {};
-  const newC = await docker.createContainer({
-    Image: service.image,
-    name:  service.key,
-    Env:   envArr,
-    Labels: labels,
-    ExposedPorts: exposedPorts,
-    HostConfig: {
-      PortBindings: portBindings,
-      Binds: binds,
-      RestartPolicy: { Name: 'unless-stopped' },
-      Privileged: !!extra.privileged,
-      NetworkMode: extra.network || 'bridge',
-    },
-  });
-  await newC.start();
   res.json({ ok: true, id: newC.id });
 }));
 
@@ -4545,7 +4832,25 @@ function _startLinuxJob(kind, extra = {}) {
   _sysUpdateJobs.set(jobId, job);
   if (_sysUpdateJobs.size > 20) _sysUpdateJobs.delete([..._sysUpdateJobs.keys()][0]);
   job.finished = _runLinuxUpdateJob(job);
+  const task = _tasks.create({
+    kind: `linux-${kind}`, subject: _detectPackageManager() || '', steps: ['run'],
+    meta: { excludeDocker: kind === 'upgrade' && _linuxExcludeDocker() },
+  });
+  job.taskId = task.id;
+  job.finished.then((j) => _finishLinuxTask(task.id, j));
   return { job, started: true };
+}
+
+function _finishLinuxTask(taskId, j) {
+  _tasks.log(taskId, (j.output || []).join('').split(/\r?\n/).slice(-200).join('\n'));
+  if (j.exitCode === 0) {
+    const notes = [];
+    if (j.kind === 'upgrade' && _linuxExcludeDocker()) notes.push('Docker-Pakete übersprungen');
+    if (j.rebootRequired) notes.push('Neustart nötig');
+    _tasks.done(taskId, notes.join(' · '));
+  } else {
+    _tasks.fail(taskId, updateSchedule.linuxJobNotification(j).body);
+  }
 }
 
 function _linuxJobRunning() {
@@ -4823,6 +5128,50 @@ function addNotif(type, title, body, action = null, version = null) {
 }
 
 // Only unread (active) notifications
+// ---------------------------------------------------------------------------
+// Aufgaben (task center): list, live updates, log, hide, retry
+// ---------------------------------------------------------------------------
+app.get('/api/tasks', requireAuth, (req, res) => {
+  res.json({ tasks: _tasks.list(), counts: _tasks.counts() });
+});
+
+// Server-sent events: one "snapshot", then a "task" event per change.
+app.get('/api/tasks/stream', requireAuth, (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+  const send = (event, data) => { if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
+  send('snapshot', { tasks: _tasks.list(), counts: _tasks.counts() });
+  const onChange = (task) => send('task', { task, counts: _tasks.counts() });
+  _tasks.on('change', onChange);
+  const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 25_000);
+  req.on('close', () => { _tasks.off('change', onChange); clearInterval(ping); });
+});
+
+app.get('/api/tasks/:id/log', requireAuth, (req, res) => {
+  const task = _tasks.get(req.params.id);
+  if (!task) return res.status(404).json({ error: 'Aufgabe nicht gefunden' });
+  res.json({ task, lines: _tasks.logOf(req.params.id) });
+});
+
+app.post('/api/tasks/:id/hide', requireAdmin, (req, res) => {
+  if (!_tasks.get(req.params.id)) return res.status(404).json({ error: 'Aufgabe nicht gefunden' });
+  if (!_tasks.hide(req.params.id)) return res.status(409).json({ error: 'Die Aufgabe läuft noch.' });
+  res.json({ ok: true });
+});
+
+app.post('/api/tasks/hide-done', requireAdmin, (req, res) => {
+  _tasks.hideFinished();
+  res.json({ ok: true });
+});
+
+app.post('/api/tasks/:id/retry', requireAdmin, asyncHandler(async (req, res) => {
+  const r = await _tasks.retry(req.params.id);
+  res.json({ ok: true, ...(r && typeof r === 'object' ? r : {}) });
+}));
+
 app.get('/api/notifications', requireAuth, (req, res) => res.json(_notifs));
 
 // Mark single notification as read → move to archive
@@ -5338,7 +5687,28 @@ async function resolveUpdateBranch(branch, emit = () => {}) {
   }
 }
 
+// The update ends with Hearth restarting itself, so its task is finished
+// by the new process (checkPendingSelfUpdate). If no restart comes, the
+// task fails after 20 minutes instead of spinning forever.
 async function runHearthSelfUpdate(emit = () => {}) {
+  const task = _tasks.create({ kind: 'hearth-update', subject: `v${VERSION}`, steps: ['fetch', 'restart'] });
+  const relay = (type, msg) => {
+    if (type === 'log' && msg) _tasks.log(task.id, msg);
+    if (type === 'restarting') _tasks.step(task.id, 'restart', msg ? `v${msg}` : '');
+    emit(type, msg);
+  };
+  try {
+    const r = await _runHearthSelfUpdate(relay);
+    if (r?.upToDate) _tasks.done(task.id, `v${r.version || VERSION}`);
+    else setTimeout(() => _tasks.fail(task.id, 'Hearth hat sich nach dem Update nicht neu gestartet. Protokoll: .hearth-update.log im Hearth-Verzeichnis.'), 20 * 60e3).unref();
+    return r;
+  } catch (e) {
+    _tasks.fail(task.id, e);
+    throw e;
+  }
+}
+
+async function _runHearthSelfUpdate(emit = () => {}) {
   emit('log', 'Branch wird geprüft…');
   const branch      = await resolveUpdateBranch((runtimeConfig.updateBranch || 'main').trim(), emit);
   const GITHUB_REPO = 'https://github.com/MarioundMB/Hearth.git';
@@ -5525,8 +5895,15 @@ async function runHearthSelfUpdate(emit = () => {}) {
 // config is read first so its ENV/labels/default command aren't pinned
 // onto the new image.
 async function recreateOnNewImage(c, info) {
+  const name = (info.Name || '').replace(/^\//, '') || info.Config.Image;
+  return runTask({ kind: 'container-update', subject: name, steps: ['pull', 'recreate'], meta: { image: info.Config.Image } },
+    (h) => _recreateOnNewImage(c, info, h));
+}
+
+async function _recreateOnNewImage(c, info, h) {
   const oldImageConfig = await docker.getImage(info.Image).inspect().then((i) => i.Config).catch(() => null);
-  await pullImage(info.Config.Image);
+  await pullImage(info.Config.Image, (pct) => h.progress(pct));
+  h.step('recreate');
   const opts = buildRecreateOptions(info, oldImageConfig);
   const wasRunning = info.State.Running;
   if (wasRunning) await c.stop().catch(() => {});
@@ -5739,6 +6116,11 @@ function seedSchedulerState(now = new Date()) {
 // is reported instead of going unnoticed.
 function checkPendingSelfUpdate() {
   const pending = runtimeConfig.pendingSelfUpdate;
+  // The update task was "interrupted" by the restart it asked for.
+  for (const t of _interruptedTasks.filter((x) => x.kind === 'hearth-update')) {
+    if (pending?.version && pending.version === VERSION) _tasks.settle(t.id, 'done', `v${VERSION}`);
+    else if (pending?.version) _tasks.settle(t.id, 'failed', `Das Update auf v${pending.version} wurde gestartet, Hearth läuft aber noch mit v${VERSION}.`);
+  }
   if (!pending?.version) return;
   if (pending.version === VERSION) {
     addNotif('update-done', 'Hearth aktualisiert', `Hearth läuft jetzt mit v${VERSION}.`, { section: 'updates' });
@@ -5757,6 +6139,14 @@ const _LINUX_DONE_TEXT = {
   docker:  { title: 'Docker aktualisiert', body: 'Die Docker-Pakete wurden aktualisiert.' },
   repair:  { title: 'dpkg repariert', body: 'Die Paketverwaltung ist wieder in Ordnung.' },
 };
+function _settleLinuxTasks(kind, s, running) {
+  for (const t of _interruptedTasks.filter((x) => x.kind === `linux-${kind}`)) {
+    if (running) { _tasks.settle(t.id, 'running'); continue; }
+    if (s.exit === 0) _tasks.settle(t.id, 'done', kind === 'upgrade' && _linuxExcludeDocker() ? 'Docker-Pakete übersprungen' : '');
+    else _tasks.settle(t.id, 'failed', updateSchedule.linuxJobNotification({ exitCode: s.exit, output: [] }).body);
+  }
+}
+
 function reportLinuxRunsAfterRestart() {
   const st = _schedState();
   const reported = st.linuxReported || {};
@@ -5764,6 +6154,7 @@ function reportLinuxRunsAfterRestart() {
     const s = _readAptStatus(kind);
     if (!s.started) continue;
     const running = !s.finished || s.finished < s.started;
+    if (Date.now() - s.started <= 3 * 60 * 60 * 1000) _settleLinuxTasks(kind, s, running);
     if (running) {
       if (Date.now() - s.started > 3 * 60 * 60 * 1000) continue; // stale, gave up long ago
       const iv = setInterval(() => {
@@ -5852,11 +6243,52 @@ app.get('/api/updates/hearth/stream', requireAuth, (req, res) => {
 // ---------------------------------------------------------------------------
 // Container-Verwaltung (Admin)
 // ---------------------------------------------------------------------------
+const _restartTracker = restartLoop.createRestartTracker();
+
+// Adds restartLoop: { restarts, windowMinutes, exitCode } to containers that
+// keep crashing. Only containers that look like they just restarted are
+// inspected. restarts is Docker's total count; when the restarts seen within
+// the window are what makes it a loop, that number with windowMinutes.
+function _loopSummary(r) {
+  const inWindow = r.restarts >= restartLoop.THRESHOLD;
+  return {
+    restarts: inWindow ? r.restarts : (r.total || 0),
+    windowMinutes: inWindow ? 10 : null,
+    exitCode: r.exitCode ?? null,
+  };
+}
+
+async function _restartLoopInfo(containers) {
+  const out = {};
+  await Promise.all(containers.map(async (c) => {
+    if (!restartLoop.looksRestarting(c)) {
+      const known = _restartTracker.peek(c.Id);
+      if (known && c.State !== 'exited') out[c.Id] = _loopSummary(known);
+      return;
+    }
+    try {
+      const info = await docker.getContainer(c.Id).inspect();
+      const st = info.State || {};
+      const finished = Date.parse(st.FinishedAt || '');
+      const r = _restartTracker.observe(c.Id, info.RestartCount, {
+        restarting: !!st.Restarting,
+        // while it runs again Docker reports 0; the tracker keeps the crash's code
+        exitCode: st.Restarting ? (st.ExitCode ?? restartLoop.exitCodeFromStatus(c.Status)) : (st.ExitCode || null),
+        finishedAt: finished > 0 ? finished : null,
+      });
+      if (r.loop) out[c.Id] = _loopSummary(r);
+    } catch (_) { /* gone meanwhile */ }
+  }));
+  _restartTracker.forget(containers.map((c) => c.Id));
+  return out;
+}
+
 app.get(
   '/api/containers',
   requireAuth,
   asyncHandler(async (req, res) => {
     const containers = await docker.listContainers({ all: true });
+    const loops = await _restartLoopInfo(containers);
     const guestHiddenSet = new Set(runtimeConfig.guestHidden || []);
     res.json(
       containers
@@ -5870,6 +6302,7 @@ app.get(
         .map((c) => ({
           ...c,
           guestVisible: !guestHiddenSet.has(c.id) && !guestHiddenSet.has(c.name),
+          restartLoop: loops[c.id] || null,
         }))
     );
   })
@@ -6006,7 +6439,7 @@ app.post(
     }
 
     if (b.pull) {
-      await pullImage(b.image);
+      await pullImageTask(b.image);
     }
 
     // Port-Bindings aufbauen (mit automatischer Konflikt-Auflösung)
@@ -6097,17 +6530,33 @@ app.get(
   })
 );
 
-function pullImage(image) {
+// onProgress(percent) — summed over all layers that report a size.
+function pullImage(image, onProgress = null) {
   return new Promise((resolve, reject) => {
     docker.pull(image, (err, stream) => {
       if (err) return reject(err);
+      const layers = {};
       docker.modem.followProgress(
         stream,
         (doneErr) => (doneErr ? reject(doneErr) : resolve()),
-        () => {}
+        (ev) => {
+          if (!onProgress || !ev || !ev.id) return;
+          const d = ev.progressDetail || {};
+          if (d.total) layers[ev.id] = { current: d.current || 0, total: d.total };
+          else if (/complete|already exists/i.test(ev.status || '') && layers[ev.id]) layers[ev.id].current = layers[ev.id].total;
+          const all = Object.values(layers);
+          const total = all.reduce((n, l) => n + l.total, 0);
+          if (total) onProgress((100 * all.reduce((n, l) => n + Math.min(l.current, l.total), 0)) / total);
+        }
       );
     });
   });
+}
+
+// Pull as a task in the task list.
+function pullImageTask(image, meta = {}) {
+  return runTask({ kind: 'image-pull', subject: image, steps: ['pull'], meta },
+    (h) => pullImage(image, (pct) => h.progress(pct)));
 }
 
 app.post(
@@ -6119,7 +6568,7 @@ app.post(
       res.status(400);
       throw new Error('Image-Name erforderlich');
     }
-    await pullImage(image);
+    await pullImageTask(image);
     res.json({ ok: true });
   })
 );

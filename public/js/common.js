@@ -8,7 +8,19 @@ async function api(method, url, body, isForm) {
   } else if (isForm) {
     opts.body = body;
   }
-  const res = await fetch(url, opts);
+  let res;
+  try {
+    res = await fetch(url, opts);
+  } catch (e) {
+    // Network error: server or connection gone. The admin page shows a
+    // banner and keeps the last values (window.hearthConnection).
+    if (window.hearthConnection) window.hearthConnection.lost();
+    throw new Error((typeof t === 'function' && t('offline.short') !== 'offline.short') ? t('offline.short') : 'Keine Verbindung zum Server');
+  }
+  if (window.hearthConnection) {
+    if (res.status === 502 || res.status === 504) window.hearthConnection.lost();
+    else window.hearthConnection.ok();
+  }
   if (res.status === 401) {
     // Session abgelaufen -> zum Login
     if (!location.pathname.endsWith('/login') && location.pathname !== '/') {

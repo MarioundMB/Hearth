@@ -46,6 +46,8 @@ async function startServer({ config = {}, env = {}, password = 'test-password-12
       HEARTH_NGINX_LOG_DIR: path.join(dir, 'nginx-log'),
       HEARTH_ACME_SH: path.join(dir, 'no-acme.sh'),
       HEARTH_ACME_WEBROOT: path.join(dir, 'acme-webroot'),
+      // No nginx in tests: reloading always "works".
+      HEARTH_NGINX_RELOAD: 'exit 0',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -82,8 +84,17 @@ async function startServer({ config = {}, env = {}, password = 'test-password-12
   const login = await request('POST', '/api/login', { username: 'admin', password });
   if (login.status !== 200) throw new Error(`login failed: ${login.status} ${login.text}\n${log}`);
 
+  // multipart upload (FormData) with the session cookie
+  async function upload(p, formData) {
+    const res = await fetch(base + p, { method: 'POST', body: formData, headers: cookie ? { cookie } : {} });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (_) {}
+    return { status: res.status, body: json, text };
+  }
+
   return {
-    dir, configPath, base, request,
+    dir, configPath, base, request, upload,
     get log() { return log; },
     readConfig: () => JSON.parse(fs.readFileSync(configPath, 'utf8')),
     async stop() {
