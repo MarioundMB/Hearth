@@ -2982,18 +2982,155 @@ function _cfUpdateStatus() {
   statusEl.className     = `cf-settings-status ${_cfConfigured ? 'configured' : 'unconfigured'}`;
 }
 
+// Secrets are write-only (Issue #2): the server only says whether one is
+// set plus a masked hint. An empty input means "keep".
+function _cfSecretInput(id, isSet, hint) {
+  const el = document.getElementById(id);
+  el.value = '';
+  el.placeholder = isSet ? `${t('cf.stored')} ${hint || ''}`.trim() : '';
+  const clearBtn = document.getElementById(`${id}-clear`);
+  if (clearBtn) clearBtn.style.display = isSet ? '' : 'none';
+}
+
+function _cfApplySettings(s) {
+  _cfSecretInput('s-cf-token', s.cfApiTokenSet, s.cfApiTokenHint);
+  _cfSecretInput('s-cf-tunnel', s.cfTunnelTokenSet, s.cfTunnelTokenHint);
+  document.getElementById('s-cf-ip').value = s.serverPublicIp || '';
+  _cfConfigured = !!s.cfConfigured;
+  _cfGlobalTokenSet = !!s.cfApiTokenSet;
+  renderCfZones(s.cfZones || []);
+}
+
 async function openProxySettingsModal() {
   try {
     const s = await api('GET', '/api/settings');
     document.getElementById('prxs-http-port').value  = s.configHttpPort  || s.httpPort;
     document.getElementById('prxs-proxy-port').value = s.configProxyPort || s.proxyPort;
     document.getElementById('prxs-log-days').value   = s.proxyLogRetentionDays || 7;
-    document.getElementById('s-cf-token').value  = s.cfApiToken || '';
-    document.getElementById('s-cf-zone').value   = s.cfZoneId || '';
-    document.getElementById('s-cf-ip').value     = s.serverPublicIp || '';
-    document.getElementById('s-cf-tunnel').value = s.cfTunnelToken || '';
+    _cfApplySettings(s);
+    cfZoneFormClose();
   } catch (e) { toast(e.message, 'error'); }
   openModal('modal-proxy-settings');
+}
+
+// ── Cloudflare zones ──────────────────────────────────────────────────────
+let _cfZones = [];
+let _cfGlobalTokenSet = false;
+let _cfEditingZoneId = null;
+
+function renderCfZones(zones) {
+  _cfZones = zones;
+  const box = document.getElementById('cf-zones-list');
+  if (!box) return;
+  if (!zones.length) { box.innerHTML = `<div class="cf-zone-empty">${t('cf.noZones')}</div>`; return; }
+  box.innerHTML = zones.map((z) => {
+    const tokenText = z.usesGlobalToken ? t('cf.usesGlobalToken')
+      : z.hasToken ? `${t('cf.ownToken')} ${esc(z.tokenHint)}` : t('cf.noToken');
+    return `<div class="cf-zone-row" data-zone="${esc(z.id)}">
+      <div class="cf-zone-main">
+        <div class="cf-zone-name">${esc(z.name || t('cf.nameUnknown'))}</div>
+        <div class="cf-zone-meta">${esc(z.zoneId)} · ${tokenText}</div>
+      </div>
+      <button class="btn sm ghost" type="button" data-cfz-verify="${esc(z.id)}">${t('cf.verify')}</button>
+      <button class="btn sm ghost" type="button" data-cfz-edit="${esc(z.id)}">${t('cf.edit')}</button>
+      <button class="btn sm ghost" type="button" data-cfz-del="${esc(z.id)}">${t('cf.remove')}</button>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('cf-zones-list')?.addEventListener('click', async (e) => {
+  const v = e.target.closest('[data-cfz-verify]');
+  const ed = e.target.closest('[data-cfz-edit]');
+  const del = e.target.closest('[data-cfz-del]');
+  if (v) {
+    v.disabled = true;
+    try {
+      const r = await api('POST', '/api/cloudflare/verify', { id: v.dataset.cfzVerify });
+      toast(`${t('cf.verifyOk')}${r.name ? ` (${r.name})` : ''}`);
+    } catch (err) { toast(err.message, 'error'); }
+    finally { v.disabled = false; }
+  } else if (ed) {
+    cfZoneFormOpen(ed.dataset.cfzEdit);
+  } else if (del) {
+    const z = _cfZones.find((x) => x.id === del.dataset.cfzDel);
+    if (!confirm(t('cf.zoneDeleteConfirm', { name: z?.name || z?.zoneId || '' }))) return;
+    try {
+      await api('DELETE', `/api/cloudflare/zones/${encodeURIComponent(del.dataset.cfzDel)}`);
+      const r = await api('GET', '/api/cloudflare/zones');
+      renderCfZones(r.zones);
+    } catch (err) { toast(err.message, 'error'); }
+  }
+});
+
+function cfZoneFormOpen(id = null) {
+  _cfEditingZoneId = id;
+  const z = id ? _cfZones.find((x) => x.id === id) : null;
+  document.getElementById('cf-zone-id').value = z?.zoneId || '';
+  document.getElementById('cf-zone-name').value = z?.name || '';
+  const tok = document.getElementById('cf-zone-token');
+  tok.value = '';
+  tok.placeholder = z && z.hasToken && !z.usesGlobalToken ? `${t('cf.stored')} ${z.tokenHint}` : '';
+  document.getElementById('cf-zone-token-hint').textContent = _cfGlobalTokenSet ? t('cf.zoneTokenHint') : t('cf.zoneTokenRequired');
+  document.getElementById('cf-zone-form').style.display = '';
+  document.getElementById('cf-zone-add').style.display = 'none';
+  document.getElementById('cf-zone-id').focus();
+}
+
+function cfZoneFormClose() {
+  _cfEditingZoneId = null;
+  const f = document.getElementById('cf-zone-form');
+  if (f) f.style.display = 'none';
+  const add = document.getElementById('cf-zone-add');
+  if (add) add.style.display = '';
+}
+
+function _cfZoneFormBody() {
+  return {
+    zoneId: document.getElementById('cf-zone-id').value.trim(),
+    apiToken: document.getElementById('cf-zone-token').value.trim(),
+    name: document.getElementById('cf-zone-name').value.trim(),
+  };
+}
+
+async function cfZoneFormTest() {
+  const btn = document.getElementById('cf-zone-test');
+  btn.disabled = true;
+  try {
+    const body = _cfZoneFormBody();
+    // Editing without typing a new token → verify the stored one.
+    const r = (!body.apiToken && _cfEditingZoneId)
+      ? await api('POST', '/api/cloudflare/verify', { id: _cfEditingZoneId })
+      : await api('POST', '/api/cloudflare/verify', { zoneId: body.zoneId, apiToken: body.apiToken });
+    if (r.name && !document.getElementById('cf-zone-name').value) document.getElementById('cf-zone-name').value = r.name;
+    toast(`${t('cf.verifyOk')}${r.name ? ` (${r.name})` : ''}`);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+
+async function cfZoneFormSave() {
+  const btn = document.getElementById('cf-zone-save');
+  btn.disabled = true;
+  try {
+    const body = _cfZoneFormBody();
+    if (_cfEditingZoneId) await api('PUT', `/api/cloudflare/zones/${encodeURIComponent(_cfEditingZoneId)}`, body);
+    else await api('POST', '/api/cloudflare/zones', body);
+    const r = await api('GET', '/api/cloudflare/zones');
+    renderCfZones(r.zones);
+    _cfConfigured = r.zones.some((z) => z.hasToken);
+    _cfUpdateStatus();
+    cfZoneFormClose();
+    toast(t('cf.zoneSaved'));
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+
+async function cfClearSecret(field) {
+  if (!confirm(t('cf.removeConfirm'))) return;
+  try {
+    await api('POST', '/api/settings', { [`${field}Clear`]: true });
+    _cfApplySettings(await api('GET', '/api/settings'));
+    _cfUpdateStatus();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 document.getElementById('proxy-settings-btn').addEventListener('click', openProxySettingsModal);
@@ -3002,15 +3139,18 @@ document.getElementById('prxs-save').addEventListener('click', async () => {
   const configHttpPort  = parseInt(document.getElementById('prxs-http-port').value, 10) || null;
   const configProxyPort = parseInt(document.getElementById('prxs-proxy-port').value, 10) || null;
   const proxyLogRetentionDays = parseInt(document.getElementById('prxs-log-days').value, 10) || null;
-  const cfApiToken     = document.getElementById('s-cf-token').value.trim();
-  const cfZoneId       = document.getElementById('s-cf-zone').value.trim();
   const serverPublicIp = document.getElementById('s-cf-ip').value.trim();
-  const cfTunnelToken  = document.getElementById('s-cf-tunnel').value.trim();
+  // Only typed secrets are sent; empty = keep the stored one.
+  const secrets = {};
+  const cfApiToken    = document.getElementById('s-cf-token').value.trim();
+  const cfTunnelToken = document.getElementById('s-cf-tunnel').value.trim();
+  if (cfApiToken) secrets.cfApiToken = cfApiToken;
+  if (cfTunnelToken) secrets.cfTunnelToken = cfTunnelToken;
   const btn = document.getElementById('prxs-save');
   btn.disabled = true;
   try {
-    await api('POST', '/api/settings', { configHttpPort, configProxyPort, proxyLogRetentionDays, cfApiToken, cfZoneId, serverPublicIp, cfTunnelToken });
-    _cfConfigured = !!(cfApiToken && cfZoneId);
+    await api('POST', '/api/settings', { configHttpPort, configProxyPort, proxyLogRetentionDays, serverPublicIp, ...secrets });
+    _cfApplySettings(await api('GET', '/api/settings'));
     _cfUpdateStatus();
     toast(t('proxy.saved'));
     closeModal('modal-proxy-settings');
@@ -3027,14 +3167,7 @@ async function loadProxyRules() {
 
   // Load CF settings into the panel on first load
   api('GET', '/api/settings').then(s => {
-    const tokenEl  = document.getElementById('s-cf-token');
-    if (tokenEl && !tokenEl.value) {
-      tokenEl.value = s.cfApiToken || '';
-      document.getElementById('s-cf-zone').value   = s.cfZoneId || '';
-      document.getElementById('s-cf-ip').value     = s.serverPublicIp || '';
-      document.getElementById('s-cf-tunnel').value = s.cfTunnelToken || '';
-    }
-    _cfConfigured = !!(s.cfApiToken && s.cfZoneId);
+    _cfConfigured = !!s.cfConfigured;
     _cfUpdateStatus();
     if (_cfConfigured) {
       const body    = document.getElementById('cf-settings-body');
@@ -3063,8 +3196,10 @@ async function loadProxyRules() {
     return;
   }
   box.innerHTML = rules.map((r) => {
+    const cfTitle = !r.cfZoneName ? t('cf.noZoneForDomain')
+      : `${t('cf.zoneLabel')}: ${r.cfZoneName} · ${r.cfSync && r.cfDnsId ? 'DNS synced' : 'Click to sync DNS'}`;
     const cfBadge = _cfConfigured
-      ? `<span class="cf-badge ${r.cfSync && r.cfDnsId ? 'synced' : 'unsynced'}" data-proxy-cf="${esc(r.id)}" title="${r.cfSync && r.cfDnsId ? 'DNS synced' : 'Click to sync DNS'}">CF</span>`
+      ? `<span class="cf-badge ${r.cfZoneName && r.cfSync && r.cfDnsId ? 'synced' : 'unsynced'}" data-proxy-cf="${esc(r.id)}" title="${esc(cfTitle)}">${r.cfZoneName ? 'CF' : 'CF ?'}</span>`
       : '';
     const certType = r.certType || 'self-signed';
     const certBadgeClass = certType === 'letsencrypt' ? 'le' : certType === 'custom' ? 'custom' : 'self';
@@ -3267,6 +3402,23 @@ document.getElementById('prl-access-mode').addEventListener('change', function (
   document.getElementById('prl-ip-deny').style.display  = this.value === 'deny'  ? '' : 'none';
 });
 
+// Shows which Cloudflare zone the domain in the proxy dialog belongs to.
+let _prlZoneTimer = null;
+function _prlShowCfZone(domain) {
+  const el = document.getElementById('prl-cf-zone');
+  if (!el) return;
+  clearTimeout(_prlZoneTimer);
+  if (!domain) { el.textContent = t('cf.syncSub'); el.style.color = ''; return; }
+  _prlZoneTimer = setTimeout(async () => {
+    try {
+      const { zone } = await api('GET', `/api/cloudflare/zone-for?domain=${encodeURIComponent(domain)}`);
+      el.textContent = zone ? `${t('cf.zoneLabel')}: ${zone.name}` : t('cf.noZoneForDomain');
+      el.style.color = zone ? '' : 'var(--warn, #d29922)';
+    } catch (_) { el.textContent = t('cf.syncSub'); }
+  }, 250);
+}
+document.getElementById('prl-domain')?.addEventListener('input', (e) => _prlShowCfZone(e.target.value.trim()));
+
 async function openProxyModal(id, tab = 'general') {
   _editingProxyId = id || null;
   document.getElementById('prl-title').textContent = id ? t('proxy.editTitle') : t('proxy.addTitle');
@@ -3277,6 +3429,7 @@ async function openProxyModal(id, tab = 'general') {
 
   const cfRow = document.getElementById('prl-cf-row');
   if (cfRow) cfRow.style.display = _cfConfigured ? 'flex' : 'none';
+  _prlShowCfZone('');
 
   // Reset fields
   document.getElementById('prl-domain').value = '';
@@ -3320,6 +3473,7 @@ async function openProxyModal(id, tab = 'general') {
       document.getElementById('prl-fwd-port').value = r.forwardPort || '';
       document.getElementById('prl-enabled').checked = r.enabled;
       document.getElementById('prl-cf-sync').checked = !!r.cfSync;
+      _prlShowCfZone(r.domain);
       const accessMode = (r.ipAllowlist || '').trim() ? 'allow' : (r.ipDenylist || '').trim() ? 'deny' : 'public';
       document.getElementById('prl-access-mode').value = accessMode;
       document.getElementById('prl-ip-allow').value  = r.ipAllowlist || '';
@@ -4042,20 +4196,6 @@ async function loadProxyLogs(ruleId) {
 }
 
 // ---------- Cloudflare Settings helpers ----------
-async function cfVerifyCredentials(btn) {
-  if (!btn) btn = document.getElementById('s-cf-verify');
-  if (!btn) return;
-  btn.disabled = true; btn.textContent = '…';
-  try {
-    await api('POST', '/api/cloudflare/verify');
-    toast('Cloudflare API: connected ✓');
-    btn.textContent = '✓';
-  } catch(e) {
-    toast(e.message, 'error');
-    btn.textContent = 'Verify';
-  } finally { btn.disabled = false; }
-}
-
 async function cfDetectPublicIp(btn) {
   if (!btn) btn = document.getElementById('s-cf-detect-ip');
   if (!btn) return;

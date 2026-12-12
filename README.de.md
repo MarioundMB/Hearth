@@ -176,6 +176,8 @@ Hearth enthält einen eingebauten Nginx-Reverse-Proxy mit vollständiger SSL-Unt
 - **Traffic-Logs** mit Statuscode-Aufschlüsselung — werden nach 7 Tagen automatisch gelöscht (einstellbar, sie enthalten IP-Adressen)
 - Vollständige WebSocket-Unterstützung
 
+**Cloudflare mit mehreren Domains:** Unter **Reverse Proxy → Einstellungen → Cloudflare** legst du pro Cloudflare-Zone einen Eintrag an (Zone-ID plus API-Token mit *Zone → DNS → Bearbeiten*; ein Standard-Token kann alle Zonen ohne eigenes Token bedienen). Für jede Regel wählt Hearth die Zone über die längste passende Endung (`ha.example.de` → `example.de`, `*.example.de` → `example.de`) und nutzt deren Token für Let's Encrypt per DNS-01 und den DNS-Sync. Der Regel-Dialog zeigt die erkannte Zone. Ein Zertifikat kann nur Domains aus einer Zone enthalten; für eine Domain ohne Zone gibt es eine klare Fehlermeldung statt eines acme.sh-Fehlers. Tokens lassen sich nur schreiben: Das Panel zeigt nur, ob eins gespeichert ist (`••••abcd`). Ein bestehendes Setup mit einem Token wird automatisch übernommen. Ein Cloudflare-Tunnel-Token reicht für alle Zonen.
+
 ---
 
 ## 🛡 Firewall

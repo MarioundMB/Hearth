@@ -15,3 +15,10 @@ Hearth ships continuous rolling releases from `main` via the built-in self-updat
 ## Scope notes
 
 Hearth requires Docker socket access to manage containers, which is root-equivalent on the host by design — this is documented in the [README](README.md#-security-notes) and is not itself a vulnerability. Reports about privilege boundaries *within* Hearth (e.g. auth bypass, path traversal in the file manager, proxy/firewall rule injection) are very welcome.
+
+## How Hearth handles secrets
+
+- **Cloudflare API tokens** (one per zone in `cfZones[]`, plus an optional default `cfApiToken`) and the **Cloudflare Tunnel token** are write-only. The API never returns them, not even to admins: `GET /api/settings` and `GET /api/cloudflare/zones` only say whether a token is set, with a masked hint (`••••abcd`). To change a token you type a new one; leaving the field empty keeps the stored value.
+- Tokens are not written to logs. Error texts from Cloudflare and `acme.sh` are scrubbed of every configured token before they are logged or shown.
+- Tokens are not part of any export (firewall export, stack export). They are stored in plain text only in `hearth.config.json` in the data directory, so protect that file and its backups like a password store. `acme.sh` keeps the token of the last DNS-01 run in `/root/.acme.sh/account.conf` inside the Hearth container (not on a volume).
+- Give each Cloudflare token the smallest scope that works: *Zone → DNS → Edit* for the zones it serves.

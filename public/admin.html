@@ -651,6 +651,13 @@
       .cf-field-sub { font-size: 11px; color: var(--text-faint); margin-bottom: 6px; }
       .cf-settings-foot { display: flex; justify-content: flex-end; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
       @media (max-width: 600px) { .cf-settings-grid { grid-template-columns: 1fr; } }
+      .cf-zones-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+      .cf-zone-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+      .cf-zone-row .cf-zone-main { flex: 1; min-width: 0; }
+      .cf-zone-row .cf-zone-name { font-weight: 600; font-size: 13px; }
+      .cf-zone-row .cf-zone-meta { font-size: 11px; color: var(--text-faint); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .cf-zone-form { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+      .cf-zone-empty { font-size: 12px; color: var(--text-faint); padding: 6px 0; }
       /* Tunnel card */
       .proxy-tunnel-card { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 16px; }
       .proxy-tunnel-card .tunnel-logo { width: 32px; height: 32px; flex-shrink: 0; }
@@ -3264,7 +3271,7 @@
             </div>
             <div class="cf-sync-row" id="prl-cf-row" style="display:none;margin-top:12px">
               <svg width="20" height="20" viewBox="0 0 100 60" fill="none" style="flex-shrink:0"><path d="M81.5 40.5C85.6 38.2 88 34.2 88 29.8c0-7.5-6.1-13.6-13.6-13.6-.5 0-1 0-1.5.1C70.6 10.3 64.7 6 57.8 6c-4.5 0-8.6 1.8-11.6 4.7C44 8.6 41.1 7.5 38 7.5c-7.5 0-13.5 6-13.5 13.5 0 1.2.2 2.4.4 3.5C20.5 26.2 17 30.5 17 35.6c0 6.4 5.2 11.6 11.6 11.6h49.8c4.6 0 8.4-3.2 8.4-7.6 0-.5-.1-1-.1-1.1z" fill="#F6821F"/></svg>
-              <div class="cf-sync-label"><div>Cloudflare DNS sync</div><div class="cf-sync-sub">Auto-create A record when saving</div></div>
+              <div class="cf-sync-label"><div>Cloudflare DNS sync</div><div class="cf-sync-sub" id="prl-cf-zone">Auto-create A record when saving</div></div>
               <input type="checkbox" id="prl-cf-sync" style="width:auto" />
             </div>
 
@@ -3378,19 +3385,42 @@
           <div class="s-sub" style="margin-bottom:22px" data-i18n="proxy.settingsLogRetentionNote">Einträge enthalten IP-Adresse und Browser-Kennung. Ältere werden stündlich automatisch gelöscht (1–365 Tage).</div>
 
           <div class="s-cat-title" data-i18n="proxy.settingsCfTitle">Cloudflare-Verbindung</div>
+          <div class="cf-field" style="margin-bottom:10px">
+            <label class="cf-field-label" data-i18n="cf.zonesTitle">Zonen</label>
+            <div class="cf-field-sub" data-i18n="cf.zonesSub">Für jede Domain wählt Hearth automatisch die passende Zone (längste Übereinstimmung).</div>
+          </div>
+          <div id="cf-zones-list" class="cf-zones-list"></div>
+          <div id="cf-zone-form" class="cf-zone-form" style="display:none">
+            <div class="field">
+              <label data-i18n="cf.zoneId">Zone-ID</label>
+              <input class="input" id="cf-zone-id" placeholder="023e105f4ecef8ad9ca31a8372d0c353" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label data-i18n="cf.zoneToken">API-Token dieser Zone</label>
+              <input class="input" id="cf-zone-token" type="password" autocomplete="off" />
+              <div class="s-sub" id="cf-zone-token-hint" data-i18n="cf.zoneTokenHint">Recht „Zone → DNS → Bearbeiten“. Leer lassen, um das Standard-Token zu verwenden.</div>
+            </div>
+            <div class="field">
+              <label data-i18n="cf.zoneName">Domain der Zone</label>
+              <input class="input" id="cf-zone-name" placeholder="example.com" autocomplete="off" spellcheck="false" />
+              <div class="s-sub" data-i18n="cf.zoneNameHint">Wird beim Speichern bei Cloudflare nachgeschlagen.</div>
+            </div>
+            <div style="display:flex;gap:6px;justify-content:flex-end">
+              <button class="btn sm ghost" type="button" onclick="cfZoneFormClose()" data-i18n="modal.cancel">Abbrechen</button>
+              <button class="btn sm ghost" type="button" id="cf-zone-test" onclick="cfZoneFormTest()" data-i18n="cf.verify">Prüfen</button>
+              <button class="btn sm primary" type="button" id="cf-zone-save" onclick="cfZoneFormSave()" data-i18n="cf.zoneSave">Zone speichern</button>
+            </div>
+          </div>
+          <button class="btn sm ghost" type="button" id="cf-zone-add" onclick="cfZoneFormOpen()" style="margin:6px 0 18px" data-i18n="cf.zoneAdd">+ Zone hinzufügen</button>
+
           <div class="cf-settings-grid">
             <div class="cf-field">
-              <label class="cf-field-label">API Token</label>
-              <div class="cf-field-sub">DNS edit permission required</div>
+              <label class="cf-field-label" data-i18n="cf.globalToken">Standard-Token</label>
+              <div class="cf-field-sub" data-i18n="cf.globalTokenSub">Für Zonen ohne eigenes Token (optional)</div>
               <div style="display:flex;gap:6px">
-                <input class="input" id="s-cf-token" type="password" placeholder="••••••••" autocomplete="off" style="flex:1" />
-                <button class="btn sm ghost" onclick="cfVerifyCredentials(this)">Verify</button>
+                <input class="input" id="s-cf-token" type="password" autocomplete="off" style="flex:1" />
+                <button class="btn sm ghost" type="button" id="s-cf-token-clear" onclick="cfClearSecret('cfApiToken')" data-i18n="cf.remove">Entfernen</button>
               </div>
-            </div>
-            <div class="cf-field">
-              <label class="cf-field-label">Zone ID</label>
-              <div class="cf-field-sub">From your domain's CF dashboard</div>
-              <input class="input" id="s-cf-zone" placeholder="abc123…" autocomplete="off" />
             </div>
             <div class="cf-field">
               <label class="cf-field-label">Public IP</label>
@@ -3402,8 +3432,11 @@
             </div>
             <div class="cf-field">
               <label class="cf-field-label">Tunnel Token</label>
-              <div class="cf-field-sub">From Cloudflare Tunnel dashboard</div>
-              <input class="input" id="s-cf-tunnel" type="password" placeholder="••••••••" autocomplete="off" />
+              <div class="cf-field-sub" data-i18n="cf.tunnelSub">Ein Tunnel bedient Hostnamen aller Zonen</div>
+              <div style="display:flex;gap:6px">
+                <input class="input" id="s-cf-tunnel" type="password" autocomplete="off" style="flex:1" />
+                <button class="btn sm ghost" type="button" id="s-cf-tunnel-clear" onclick="cfClearSecret('cfTunnelToken')" data-i18n="cf.remove">Entfernen</button>
+              </div>
             </div>
           </div>
         </div>
