@@ -270,6 +270,12 @@ if (!runtimeConfig.setupDone) {
 }
 
 // Nginx starten (läuft parallel zum Express-Server)
+// IP patterns for allow/deny lists and self-signed SANs. Declared before
+// startNginx() runs below: it creates the _default certificate while this
+// file is still loading, and a const further down is not initialised yet.
+const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/;
+const IPV6_RE = /^[0-9a-fA-F:]+(\/\d{1,3})?$/;
+
 startNginx();
 renewCertsIfNeeded().catch(() => {});
 // LE certs are 90 days — check daily so long-uptime deployments still renew
@@ -788,8 +794,7 @@ function getCertInfo(domain) {
   } catch (_) { return { domain }; }
 }
 
-// IPV4_RE is declared once, further down, and reused here — see its
-// definition for why (IP allowlist validation elsewhere in the file).
+// IPV4_RE is declared near the top, before startNginx() runs.
 function generateSelfSignedCert(domain, allDomains = [domain], force = false) {
   return new Promise((resolve, reject) => {
     const { dir, cert, key } = certPaths(domain);
@@ -1279,7 +1284,7 @@ function renderNginxBaseConfig() {
 }
 
 async function startNginx() {
-  const nginxBin = ['/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx'].find(fs.existsSync);
+  const nginxBin = [process.env.HEARTH_NGINX_BIN, '/usr/sbin/nginx', '/usr/bin/nginx', '/sbin/nginx'].filter(Boolean).find(fs.existsSync);
   if (!nginxBin) {
     console.log('[PROXY] Nginx nicht gefunden – Reverse Proxy deaktiviert');
     return;
@@ -1459,8 +1464,6 @@ function fwError(msg, statusCode = 400) {
 }
 
 // ---- Aliases: named, reusable IP/network or port lists (referenced as "@Name") ----
-const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/;
-const IPV6_RE = /^[0-9a-fA-F:]+(\/\d{1,3})?$/;
 const ALIAS_NAME_RE = /^[A-Za-z0-9_-]+$/;
 
 function isValidNetworkLiteral(v) {
