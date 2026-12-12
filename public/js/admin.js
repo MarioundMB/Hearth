@@ -916,7 +916,11 @@ document.getElementById('pull-image').addEventListener('click', async () => {
 
 // ---------- Dateimanager ----------
 let currentPath = '/';
-let fileClipboard = null; // { action: 'copy'|'cut', path, name }
+let fileClipboard = null; // { action: 'copy'|'cut', items: [{ path, name }] }
+// Auswahl im aktuellen Ordner (Pfade); fileItems in Anzeigereihenfolge
+const fileSel = new Set();
+let fileItems = [];
+let fileSelAnchor = null;
 const fileNav = { history: ['/'], idx: 0 };
 
 function navigate(p) {
@@ -962,7 +966,7 @@ document.getElementById('fm-up').addEventListener('click', navigateUp);
 function renderCrumbs() {
   const parts = currentPath.split('/').filter(Boolean);
   let acc = '';
-  let html = `<a href="#" data-path="/">&#x2302;</a>`;
+  let html = `<a href="#" class="crumb-home" data-path="/" title="${esc(t('files.home'))}" aria-label="${esc(t('files.home'))}">${ico('home')}</a>`;
   parts.forEach((p) => {
     acc += '/' + p;
     html += ` <span class="crumb-sep">/</span> <a href="#" data-path="${esc(acc)}">${esc(p)}</a>`;
@@ -1031,19 +1035,14 @@ function getFileIconClass(name, isDir) {
   return '';
 }
 
-const FILE_ICONS = {
-  dir:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2z"/></svg>`,
-  img:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>`,
-  vid:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>`,
-  aud:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>`,
-  arc:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 6h-2.18c.07-.44.18-.88.18-1.36C18 2.98 16.76 2 15.36 2c-.86 0-1.6.36-2.1.93l-.26.29-.26-.29C12.24 2.36 11.5 2 10.64 2 9.24 2 8 2.98 8 4.64c0 .48.11.92.18 1.36H6c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 10h-4v-2h4v2zm1-4H9v-2h6v2z"/></svg>`,
-  code: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
-  doc:  `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM8 13h8v2H8zm0-4h3v2H8z"/></svg>`,
-  '':   `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>`,
-};
+const FILE_ICONS = { dir: 'folder-solid', img: 'file-image', vid: 'file-video', aud: 'file-audio', arc: 'file-archive', code: 'file-code', doc: 'file-text', '': 'file-blank' };
 
 async function loadFiles(p) {
-  currentPath = p || '/';
+  const next = p || '/';
+  if (next !== currentPath) { fileSel.clear(); fileSelAnchor = null; }
+  currentPath = next;
+  fileItems = [];
+  updateFileNavBtns();
   renderCrumbs();
   updateSidebarActive();
   const box = document.getElementById('files');
@@ -1054,11 +1053,130 @@ async function loadFiles(p) {
       box.innerHTML = `<div class="empty">${t('files.empty')}</div>`;
       return;
     }
-    box.innerHTML = data.items.map(fileRow).join('');
+    fileItems = data.items.map((f) => ({ ...f, path: (currentPath === '/' ? '' : currentPath) + '/' + f.name }));
+    const present = new Set(fileItems.map((f) => f.path));
+    [...fileSel].forEach((x) => { if (!present.has(x)) fileSel.delete(x); });
+    box.innerHTML = fileListHead() + data.items.map(fileRow).join('');
+    updateFileSel();
   } catch (e) {
     box.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
+
+function fileListHead() {
+  const b = (act, icon, key, cls = 'ib') => `<button class="${cls}" type="button" data-bulk="${act}" title="${esc(t(key))}" aria-label="${esc(t(key))}">${ico(icon)}</button>`;
+  return `<div class="fm-list-head" id="fm-list-head">
+    <label class="fm-check"><input type="checkbox" id="fm-sel-all" aria-label="${esc(t('files.selectAll'))}"></label>
+    <div class="fm-sel-info" id="fm-sel-info" aria-live="polite"></div>
+    <div class="fm-sel-actions" id="fm-sel-actions" hidden>
+      ${b('edit', 'file-pen', 'files.edit')}${b('rn', 'pencil', 'files.rename')}${b('dl', 'download', 'files.downloadSelection')}${b('cp', 'copy', 'files.copy')}${b('cut', 'scissors', 'files.cut')}${b('del', 'trash', 'files.delete', 'ib danger')}
+      <span class="fm-sel-sep" aria-hidden="true"></span>${b('clear', 'x', 'files.clearSelection')}
+    </div>
+  </div>`;
+}
+
+function updateFileSel() {
+  const n = fileSel.size;
+  document.querySelectorAll('#files .fm-file-row').forEach((row) => {
+    const on = fileSel.has(row.dataset.path);
+    row.classList.toggle('selected', on);
+    row.setAttribute('aria-selected', on ? 'true' : 'false');
+    const cb = row.querySelector('.fm-check input');
+    if (cb) cb.checked = on;
+  });
+  const all = document.getElementById('fm-sel-all');
+  if (all) { all.checked = n > 0 && n === fileItems.length; all.indeterminate = n > 0 && n < fileItems.length; }
+  const head = document.getElementById('fm-list-head');
+  if (head) head.classList.toggle('has-sel', n > 0);
+  const info = document.getElementById('fm-sel-info');
+  if (info) info.textContent = n ? t('files.selected', { n }) : t('files.itemCount', { n: fileItems.length });
+  const acts = document.getElementById('fm-sel-actions');
+  if (acts) {
+    acts.hidden = !n;
+    const one = n === 1 ? fileItems.find((f) => fileSel.has(f.path)) : null;
+    acts.querySelector('[data-bulk="rn"]').hidden = !one;
+    acts.querySelector('[data-bulk="edit"]').hidden = !(one && isEditable(one.name, one.isDir));
+  }
+}
+
+function updateFileNavBtns() {
+  document.getElementById('fm-back').disabled = fileNav.idx <= 0;
+  document.getElementById('fm-forward').disabled = fileNav.idx >= fileNav.history.length - 1;
+  document.getElementById('fm-up').disabled = currentPath === '/';
+}
+
+function setFileSel(paths, on) {
+  paths.forEach((p) => (on ? fileSel.add(p) : fileSel.delete(p)));
+  updateFileSel();
+}
+
+// Umschalt+Klick: alles zwischen dem letzten Klick und diesem
+function selectFileRange(toPath) {
+  const order = fileItems.map((f) => f.path);
+  const a = order.indexOf(fileSelAnchor), b = order.indexOf(toPath);
+  if (a < 0 || b < 0) return setFileSel([toPath], !fileSel.has(toPath));
+  setFileSel(order.slice(Math.min(a, b), Math.max(a, b) + 1), true);
+}
+
+function selectedFileItems() {
+  return fileItems.filter((f) => fileSel.has(f.path)).map((f) => ({ path: f.path, name: f.name }));
+}
+
+function setFileClipboard(action, items) {
+  if (!items.length) return;
+  fileClipboard = { action, items };
+  const btn = document.getElementById('fm-paste-btn');
+  btn.style.display = '';
+  btn.textContent = items.length > 1 ? t('files.pasteN', { n: items.length }) : t('files.paste');
+  const what = items.length > 1 ? t('files.nItems', { n: items.length }) : items[0].name;
+  toast(t(action === 'copy' ? 'toast.copied' : 'toast.cut') + ': ' + what);
+}
+
+async function deleteFileItems(items) {
+  if (!items.length) return;
+  const one = items.length === 1;
+  const names = items.slice(0, 5).map((i) => i.name).join(', ') + (items.length > 5 ? ', …' : '');
+  if (!await hearthConfirm({
+    title: one ? t('files.confirmRemove', { name: items[0].name }) : t('files.confirmRemoveN', { n: items.length }),
+    text: one ? undefined : names,
+    confirm: t('confirm.delete'),
+  })) return;
+  let failed = 0;
+  for (const it of items) {
+    try { await api('DELETE', '/api/files?path=' + encodeURIComponent(it.path)); } catch (_) { failed++; }
+  }
+  if (failed) toast(t('files.bulkFailed', { n: failed }), 'error');
+  else toast(one ? t('toast.fileDeleted') : t('files.deletedN', { n: items.length }));
+  loadFiles(currentPath);
+}
+
+function downloadFileItems(items) {
+  if (!items.length) return;
+  window.location = '/api/files/download?' + items.map((i) => 'path=' + encodeURIComponent(i.path)).join('&');
+}
+
+document.getElementById('files').addEventListener('change', (e) => {
+  if (e.target.id === 'fm-sel-all') {
+    setFileSel(fileItems.map((f) => f.path), e.target.checked);
+    fileSelAnchor = null;
+  }
+});
+
+// Strg/⌘ A, Esc und Entf im Dateimanager
+document.addEventListener('keydown', (e) => {
+  if (!document.getElementById('view-files')?.classList.contains('active')) return;
+  if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable], dialog, .modal, .overlay')) return;
+  if (document.querySelector('.hc-dialog')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && fileItems.length) {
+    e.preventDefault();
+    setFileSel(fileItems.map((f) => f.path), true);
+  } else if (e.key === 'Escape' && fileSel.size) {
+    setFileSel([...fileSel], false);
+  } else if (e.key === 'Delete' && fileSel.size) {
+    e.preventDefault();
+    deleteFileItems(selectedFileItems());
+  }
+});
 
 const _EDITABLE_EXT = new Set([
   'txt','md','json','yaml','yml','env','conf','cfg','ini','sh','bash','py','js','ts',
@@ -1076,30 +1194,61 @@ function fileRow(f) {
   const ic = getFileIconClass(f.name, f.isDir);
   const meta = f.isDir ? t('files.folder') : fmtBytes(f.size);
   const editBtn = isEditable(f.name, f.isDir)
-    ? `<button class="iconbtn" title="Bearbeiten" data-edit="${esc(full)}" data-name="${esc(f.name)}">&#9997;</button>`
+    ? `<button class="ib" type="button" title="${esc(t('files.edit'))}" aria-label="${esc(t('files.edit'))}" data-edit="${esc(full)}" data-name="${esc(f.name)}">${ico('file-pen')}</button>`
     : '';
   return `
     <div class="fm-file-row" data-path="${esc(full)}" data-isdir="${f.isDir}" data-name="${esc(f.name)}">
-      <div class="fm-file-icon ${ic}">${FILE_ICONS[ic] || FILE_ICONS['']}</div>
+      <label class="fm-check"><input type="checkbox" aria-label="${esc(t('files.select', { name: f.name }))}"></label>
+      <div class="fm-file-icon ${ic}">${ico(FILE_ICONS[ic] || FILE_ICONS[''], 'icon icon-lg')}</div>
       <div class="fm-file-name">${esc(f.name)}</div>
       <div class="fm-file-meta">${esc(meta)}&nbsp;·&nbsp;${fmtTime(f.mtime)}</div>
       <div class="fm-file-actions">
-        <button class="iconbtn" title="${f.isDir ? 'Als .tar.gz herunterladen' : 'Download'}" data-dl="${esc(full)}">&#8595;</button>
+        <button class="ib" type="button" title="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" aria-label="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" data-dl="${esc(full)}">${ico('download')}</button>
         ${editBtn}
-        <button class="iconbtn" title="${t('files.copy')}" data-cp="${esc(full)}" data-name="${esc(f.name)}">&#9138;</button>
-        <button class="iconbtn" title="${t('files.cut')}" data-cut="${esc(full)}" data-name="${esc(f.name)}">&#9988;</button>
-        <button class="iconbtn" title="${t('files.rename')}" data-rn="${esc(full)}" data-name="${esc(f.name)}">&#9998;</button>
-        <button class="iconbtn danger" title="${t('files.delete')}" data-del="${esc(full)}" data-name="${esc(f.name)}">&#128465;</button>
+        <button class="ib" type="button" title="${esc(t('files.copy'))}" aria-label="${esc(t('files.copy'))}" data-cp="${esc(full)}" data-name="${esc(f.name)}">${ico('copy')}</button>
+        <button class="ib" type="button" title="${esc(t('files.cut'))}" aria-label="${esc(t('files.cut'))}" data-cut="${esc(full)}" data-name="${esc(f.name)}">${ico('scissors')}</button>
+        <button class="ib" type="button" title="${esc(t('files.rename'))}" aria-label="${esc(t('files.rename'))}" data-rn="${esc(full)}" data-name="${esc(f.name)}">${ico('pencil')}</button>
+        <button class="ib danger" type="button" title="${esc(t('files.delete'))}" aria-label="${esc(t('files.delete'))}" data-del="${esc(full)}" data-name="${esc(f.name)}">${ico('trash')}</button>
       </div>
     </div>`;
 }
 
 document.getElementById('files').addEventListener('click', async (e) => {
+  const bulk = e.target.closest('[data-bulk]');
+  if (bulk) {
+    const items = selectedFileItems();
+    const act = bulk.dataset.bulk;
+    if (act === 'dl') downloadFileItems(items);
+    else if (act === 'cp') setFileClipboard('copy', items);
+    else if (act === 'cut') setFileClipboard('cut', items);
+    else if (act === 'del') deleteFileItems(items);
+    else if (act === 'clear') setFileSel([...fileSel], false);
+    else if ((act === 'rn' || act === 'edit') && items.length === 1) {
+      const btn = [...document.querySelectorAll('#files .fm-file-row')].find((r) => r.dataset.path === items[0].path)?.querySelector(act === 'rn' ? '[data-rn]' : '[data-edit]');
+      if (btn) btn.click();
+    }
+    return;
+  }
   const row = e.target.closest('.fm-file-row');
   if (!row) return;
+  const rp = row.dataset.path;
+
+  // Checkbox: an/aus, mit Umschalt ein Bereich
+  if (e.target.closest('.fm-check')) {
+    if (e.target.tagName !== 'INPUT') return; // Klick aufs Label löst den Input-Klick aus
+    if (e.shiftKey && fileSelAnchor) selectFileRange(rp);
+    else setFileSel([rp], e.target.checked);
+    fileSelAnchor = rp;
+    return;
+  }
 
   if (!e.target.closest('button')) {
-    if (row.dataset.isdir === 'true') return navigate(row.dataset.path);
+    if (e.shiftKey && fileSelAnchor) { e.preventDefault(); selectFileRange(rp); fileSelAnchor = rp; return; }
+    if (e.ctrlKey || e.metaKey) { setFileSel([rp], !fileSel.has(rp)); fileSelAnchor = rp; return; }
+    if (row.dataset.isdir === 'true') return navigate(rp);
+    // Klick auf eine Datei wählt sie aus
+    setFileSel([rp], !fileSel.has(rp));
+    fileSelAnchor = rp;
     return;
   }
 
@@ -1117,17 +1266,13 @@ document.getElementById('files').addEventListener('click', async (e) => {
 
   const cp = e.target.closest('[data-cp]');
   if (cp) {
-    fileClipboard = { action: 'copy', path: cp.dataset.cp, name: cp.dataset.name };
-    document.getElementById('fm-paste-btn').style.display = '';
-    toast(t('toast.copied') + ': ' + cp.dataset.name);
+    setFileClipboard('copy', [{ path: cp.dataset.cp, name: cp.dataset.name }]);
     return;
   }
 
   const cut = e.target.closest('[data-cut]');
   if (cut) {
-    fileClipboard = { action: 'cut', path: cut.dataset.cut, name: cut.dataset.name };
-    document.getElementById('fm-paste-btn').style.display = '';
-    toast(t('toast.cut') + ': ' + cut.dataset.name);
+    setFileClipboard('cut', [{ path: cut.dataset.cut, name: cut.dataset.name }]);
     return;
   }
 
@@ -1147,35 +1292,29 @@ document.getElementById('files').addEventListener('click', async (e) => {
   }
 
   const del = e.target.closest('[data-del]');
-  if (del) {
-    if (!await hearthConfirm({ title: t('files.confirmRemove', { name: del.dataset.name }), confirm: t('confirm.delete') })) return;
-    try {
-      await api('DELETE', '/api/files?path=' + encodeURIComponent(del.dataset.del));
-      toast(t('toast.fileDeleted'));
-      loadFiles(currentPath);
-    } catch (err) {
-      toast(err.message, 'error');
-    }
-  }
+  if (del) deleteFileItems([{ path: del.dataset.del, name: del.dataset.name }]);
 });
 
 document.getElementById('fm-paste-btn').addEventListener('click', async () => {
   if (!fileClipboard) return;
-  try {
-    if (fileClipboard.action === 'copy') {
-      await api('POST', '/api/files/copy', { from: fileClipboard.path, toDir: currentPath, name: fileClipboard.name });
-      toast(t('toast.pasted'));
-    } else {
-      const to = (currentPath === '/' ? '' : currentPath) + '/' + fileClipboard.name;
-      await api('POST', '/api/files/rename', { from: fileClipboard.path, to });
-      toast(t('toast.moved'));
-      fileClipboard = null;
-      document.getElementById('fm-paste-btn').style.display = 'none';
-    }
-    loadFiles(currentPath);
-  } catch (err) {
-    toast(err.message, 'error');
+  const { action, items } = fileClipboard;
+  let failed = 0, lastErr = '';
+  for (const it of items) {
+    try {
+      if (action === 'copy') {
+        await api('POST', '/api/files/copy', { from: it.path, toDir: currentPath, name: it.name });
+      } else {
+        await api('POST', '/api/files/rename', { from: it.path, to: (currentPath === '/' ? '' : currentPath) + '/' + it.name });
+      }
+    } catch (err) { failed++; lastErr = err.message; }
   }
+  if (failed) toast(items.length > 1 ? t('files.bulkFailed', { n: failed }) : lastErr, 'error');
+  else toast(t(action === 'copy' ? 'toast.pasted' : 'toast.moved'));
+  if (action === 'cut') {
+    fileClipboard = null;
+    document.getElementById('fm-paste-btn').style.display = 'none';
+  }
+  loadFiles(currentPath);
 });
 
 document.getElementById('mkdir').addEventListener('click', async () => {
