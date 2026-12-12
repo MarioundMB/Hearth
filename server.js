@@ -36,6 +36,7 @@ const {
 } = require('@simplewebauthn/server');
 const { WebSocketServer } = require('ws');
 const updateSchedule = require('./lib/update-schedule');
+const linuxUpdate = require('./lib/linux-update');
 const { buildRecreateOptions } = require('./lib/container-recreate');
 const { createNotifStore } = require('./lib/notif-store');
 
@@ -181,6 +182,15 @@ if (!runtimeConfig.users?.length) {
       console.warn('[WARNUNG] Migration konnte nicht gespeichert werden:', e.message);
     }
   }
+}
+
+// Migrate autoUpdateLinux: { enabled } → { enabled, excludeDocker } (v1.5.66).
+// Docker packages are excluded from automatic Linux updates by default,
+// because their maintainer scripts restart Docker (Issue #1).
+if (runtimeConfig.autoUpdateLinux && typeof runtimeConfig.autoUpdateLinux === 'object'
+    && runtimeConfig.autoUpdateLinux.excludeDocker === undefined) {
+  runtimeConfig.autoUpdateLinux = { ...runtimeConfig.autoUpdateLinux, excludeDocker: true };
+  if (runtimeConfig.setupDone) saveConfig({ autoUpdateLinux: runtimeConfig.autoUpdateLinux });
 }
 
 if (!runtimeConfig.setupDone) {
@@ -3096,7 +3106,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
     cfZoneId:         isAdmin ? (runtimeConfig.cfZoneId || '') : '',
     cfTunnelToken:    isAdmin ? (runtimeConfig.cfTunnelToken || '') : '',
     serverPublicIp:   runtimeConfig.serverPublicIp || '',
-    autoUpdateLinux:        runtimeConfig.autoUpdateLinux ?? { enabled: false },
+    autoUpdateLinux:        { enabled: false, excludeDocker: true, ...(runtimeConfig.autoUpdateLinux || {}) },
     // Schedule times are wall-clock times in this zone (the host's).
     timezone:               scheduleTimezone(),
     nextAutoUpdate:         updateSchedule.nextRun(runtimeConfig.autoUpdate ?? { hour: 0, minute: 0 }, new Date(), scheduleTimezone()).toISOString(),
@@ -3173,7 +3183,13 @@ app.post(
     }
     const { autoUpdateLinux } = req.body || {};
     if (autoUpdateLinux && typeof autoUpdateLinux === 'object') {
-      updates.autoUpdateLinux = { enabled: !!autoUpdateLinux.enabled };
+      updates.autoUpdateLinux = {
+        enabled: !!autoUpdateLinux.enabled,
+        // Default on: docker-ce/containerd updates restart Docker (Issue #1).
+        excludeDocker: autoUpdateLinux.excludeDocker !== undefined
+          ? autoUpdateLinux.excludeDocker !== false
+          : runtimeConfig.autoUpdateLinux?.excludeDocker !== false,
+      };
     }
     const { containerAutoUpdates } = req.body || {};
     if (containerAutoUpdates && typeof containerAutoUpdates === 'object') {
@@ -4273,33 +4289,42 @@ function _checkRebootRequired() {
   return fs.existsSync('/host/var/run/reboot-required');
 }
 
-function _linuxCheckCmd(pm) {
-  switch (pm) {
-    case 'apt':    return "apt-get -qq update 2>/dev/null; C=$(apt-get -s upgrade 2>/dev/null | grep -c '^Inst' || echo 0); echo PENDING:$C";
-    case 'dnf':    return "dnf check-update -q 2>/dev/null; C=$(dnf list updates 2>/dev/null | grep -vc '^$' || echo 0); echo PENDING:$C";
-    case 'yum':    return "yum check-update -q 2>/dev/null; R=$?; [ $R -eq 100 ] && echo PENDING:many || echo PENDING:0";
-    case 'pacman': return "pacman -Qu 2>/dev/null | wc -l | awk '{print \"PENDING:\"$1}'";
-    case 'zypper': return "zypper lu 2>/dev/null | grep -c '|' | awk '{print \"PENDING:\"$1}' || echo PENDING:0";
-    default:       return 'echo PENDING:?';
-  }
-}
-
-function _linuxUpdateCmd(pm) {
-  switch (pm) {
-    case 'apt':    return 'DEBIAN_FRONTEND=noninteractive apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y';
-    case 'dnf':    return 'dnf upgrade -y';
-    case 'yum':    return 'yum upgrade -y';
-    case 'pacman': return 'pacman -Syu --noconfirm';
-    case 'zypper': return 'zypper update -y';
-    default:       return null;
-  }
-}
-
 const _sysUpdateJobs = new Map();
 let _sysUpdateJobSeq = 1;
 
+// Linux updates run on the host as their own systemd unit (lib/linux-update.js,
+// Issue #1). job.kind: 'upgrade' (all packages; Docker excluded unless the
+// setting is off), 'docker' (only the Docker packages) or 'repair'
+// (finish an interrupted dpkg run).
+function _linuxExcludeDocker() {
+  return runtimeConfig.autoUpdateLinux?.excludeDocker !== false;
+}
+
+function _linuxJobScript(kind, pm) {
+  if (kind === 'docker') return linuxUpdate.dockerUpgradeScript(pm);
+  if (kind === 'repair') return pm === 'apt' ? linuxUpdate.repairScript() : null;
+  return linuxUpdate.upgradeScript(pm, { excludeDocker: _linuxExcludeDocker() });
+}
+
+function _readAptStatus(kind) {
+  const unit = linuxUpdate.UNITS[kind];
+  try {
+    return linuxUpdate.parseStatus(fs.readFileSync(path.join('/host', linuxUpdate.STATUS_DIR, `${unit}.status`), 'utf8'));
+  } catch (_) {
+    return linuxUpdate.parseStatus('');
+  }
+}
+
+function _markLinuxReported(kind) {
+  const st = _schedState();
+  st.linuxReported = st.linuxReported || {};
+  const fin = _readAptStatus(kind).finished;
+  if (fin) { st.linuxReported[kind] = fin; saveConfig({ schedulerState: st }); }
+}
+
 // Returns a promise that resolves with the job once it has finished.
 function _runLinuxUpdateJob(job) {
+  job.kind = job.kind || 'upgrade';
   let finish;
   const finished = new Promise((r) => { finish = r; });
   const fail = (msg) => {
@@ -4310,10 +4335,12 @@ function _runLinuxUpdateJob(job) {
   };
   const pm = _detectPackageManager();
   if (!pm) return fail('No supported package manager found.\n');
-  const cmd = _linuxUpdateCmd(pm);
-  if (!cmd) return fail(`Package manager '${pm}' not supported.\n`);
-  const fullCmd = `nsenter -t 1 -m -u -n -i -- sh -c '${cmd.replace(/'/g, "'\\''")}'`;
-  const proc = spawn('docker', ['run', '--rm', '--privileged', '--pid=host', _hearthImage, 'sh', '-c', fullCmd]);
+  const script = _linuxJobScript(job.kind, pm);
+  if (!script) return fail(`Package manager '${pm}' not supported.\n`);
+  const fullCmd = linuxUpdate.helperCommand(script, { unit: linuxUpdate.UNITS[job.kind] });
+  const proc = spawn('docker', ['run', '--rm', '--privileged', '--pid=host',
+    '--label', 'hearth.hide=true', '--label', 'hearth.ephemeral=true',
+    _hearthImage, 'sh', '-c', fullCmd]);
   proc.stdout.on('data', d => job.output.push(d.toString()));
   proc.stderr.on('data', d => job.output.push(d.toString()));
   proc.on('error', (e) => { job.output.push(`${e.message}\n`); });
@@ -4322,7 +4349,9 @@ function _runLinuxUpdateJob(job) {
     job.status   = code === 0 ? 'done' : 'error';
     job.exitCode = code;
     job.done     = true;
-    console.log(`[LINUX-UPDATE] ${job.isAuto ? 'Scheduled' : 'Manual'} run done (exit ${code}).`);
+    console.log(`[LINUX-UPDATE] ${job.isAuto ? 'Scheduled' : 'Manual'} ${job.kind} run done (exit ${code}).`);
+    // Reported by this process — don't report it again after a restart.
+    _markLinuxReported(job.kind);
     finish(job);
   });
   return finished;
@@ -4331,34 +4360,63 @@ function _runLinuxUpdateJob(job) {
 app.get('/api/system-updates/check', requireAuth, asyncHandler(async (req, res) => {
   const pm = _detectPackageManager();
   const rebootRequired = _checkRebootRequired();
-  if (!pm) return res.json({ pkgMgr: null, pending: null, rebootRequired, error: 'Kein unterstützter Paketmanager' });
-  const nsCmd = `nsenter -t 1 -m -u -n -i -- sh -c '${_linuxCheckCmd(pm)}'`;
+  const lastRun = _readAptStatus('upgrade');
+  if (!pm) return res.json({ pkgMgr: null, pending: null, rebootRequired, lastRun, error: 'Kein unterstützter Paketmanager' });
+  const r = await linuxUpdate.runCheck(_exec, pm, _hearthImage);
+  res.json({ ...r, rebootRequired, lastRun, excludeDocker: _linuxExcludeDocker() });
+}));
+
+function _startLinuxJob(kind, extra = {}) {
+  const running = [..._sysUpdateJobs.values()].find(j => !j.done);
+  if (running) return { job: running, started: false };
+  const jobId = String(_sysUpdateJobSeq++);
+  const job = { id: jobId, kind, status: 'running', output: [], done: false, rebootRequired: false, startedAt: Date.now(), ...extra };
+  _sysUpdateJobs.set(jobId, job);
+  if (_sysUpdateJobs.size > 20) _sysUpdateJobs.delete([..._sysUpdateJobs.keys()][0]);
+  job.finished = _runLinuxUpdateJob(job);
+  return { job, started: true };
+}
+
+function _linuxJobRunning() {
+  return [..._sysUpdateJobs.values()].some(j => !j.done);
+}
+
+// Repair an interrupted dpkg (Issue #1). apt only.
+app.post('/api/system-updates/repair', requireAdmin, (req, res) => {
+  if (_detectPackageManager() !== 'apt') return res.status(400).json({ error: 'Reparatur gibt es nur für apt/dpkg.' });
+  const { job, started } = _startLinuxJob('repair');
+  if (!started) return res.status(409).json({ error: 'Es läuft bereits ein Linux-Update.', jobId: job.id });
+  res.json({ jobId: job.id, status: 'started' });
+});
+
+// journalctl of the last runs (survives Hearth restarts).
+app.get('/api/system-updates/log', requireAdmin, asyncHandler(async (req, res) => {
+  const kind = ['upgrade', 'repair', 'docker'].includes(req.query.kind) ? req.query.kind : 'upgrade';
+  const unit = linuxUpdate.UNITS[kind];
   try {
-    const { stdout } = await _exec('docker', ['run', '--rm', '--privileged', '--pid=host', _hearthImage, 'sh', '-c', nsCmd]);
-    const m = stdout.match(/PENDING:(\w+)/);
-    const raw = m ? m[1] : '?';
-    const pending = /^\d+$/.test(raw) ? Number(raw) : raw;
-    res.json({ pkgMgr: pm, pending, rebootRequired });
+    const out = await _exec('docker', ['run', '--rm', '--privileged', '--pid=host',
+      '--label', 'hearth.hide=true', '--label', 'hearth.ephemeral=true',
+      _hearthImage, 'sh', '-c', linuxUpdate.helperCommand(linuxUpdate.journalScript(unit, parseInt(req.query.lines, 10) || 400))]);
+    res.json({ unit, log: out, lastRun: _readAptStatus(kind) });
   } catch (e) {
-    res.json({ pkgMgr: pm, pending: '?', rebootRequired, error: e.message });
+    res.status(500).json({ unit, error: e.message, lastRun: _readAptStatus(kind) });
   }
 }));
 
+// kind 'upgrade' (default): all packages, Docker excluded per setting.
+// kind 'docker': only the Docker packages — Docker and every container,
+// Hearth included, restart while it runs.
 app.post('/api/system-updates/install', requireAdmin, asyncHandler(async (req, res) => {
-  const running = [..._sysUpdateJobs.values()].find(j => !j.done);
-  if (running) return res.json({ jobId: running.id, status: 'running' });
-  const jobId = String(_sysUpdateJobSeq++);
-  const job = { id: jobId, status: 'running', output: [], done: false, rebootRequired: false };
-  _sysUpdateJobs.set(jobId, job);
-  if (_sysUpdateJobs.size > 20) _sysUpdateJobs.delete([..._sysUpdateJobs.keys()][0]);
-  _runLinuxUpdateJob(job);
-  res.json({ jobId, status: 'started' });
+  const kind = req.body?.kind === 'docker' ? 'docker' : 'upgrade';
+  if (_nightlyRunning) return res.status(409).json({ error: 'Das nächtliche Update läuft gerade.' });
+  const { job, started } = _startLinuxJob(kind);
+  res.json({ jobId: job.id, status: started ? 'started' : 'running' });
 }));
 
 app.get('/api/system-updates/job/:id', requireAuth, (req, res) => {
   const job = _sysUpdateJobs.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job nicht gefunden' });
-  res.json({ status: job.status, output: job.output, done: job.done, rebootRequired: job.rebootRequired });
+  res.json({ kind: job.kind, status: job.status, exitCode: job.exitCode ?? null, output: job.output, done: job.done, rebootRequired: job.rebootRequired });
 });
 
 // ---------------------------------------------------------------------------
@@ -5406,20 +5464,31 @@ function _markScheduleRun(key, name, at = new Date()) {
 let _nightlyRunning = false;
 const _containerRunning = new Set();
 
+// If the Linux run restarts Docker (Docker exclusion switched off), Hearth
+// is restarted mid-night and the Hearth part would be lost. Remember it and
+// finish it after the restart (resumeNightlyAfterRestart).
+function _setNightlyHearthPending(on) {
+  const st = _schedState();
+  if (!!st.nightlyHearthPending === on) return;
+  st.nightlyHearthPending = on;
+  saveConfig({ schedulerState: st });
+}
+
 async function runScheduledNightly() {
   if (_nightlyRunning) return;
   _nightlyRunning = true;
+  _setNightlyHearthPending((runtimeConfig.autoUpdate ?? { enabled: true }).enabled !== false);
   try {
     await updateSchedule.runNightly(runtimeConfig, {
-      runLinux: () => {
+      runLinux: async () => {
         console.log('[LINUX-UPDATE] Running scheduled auto-update…');
-        const jobId = String(_sysUpdateJobSeq++);
-        const job = { id: jobId, status: 'running', output: [], done: false, rebootRequired: false, isAuto: true };
-        _sysUpdateJobs.set(jobId, job);
-        if (_sysUpdateJobs.size > 20) _sysUpdateJobs.delete([..._sysUpdateJobs.keys()][0]);
-        return _runLinuxUpdateJob(job);
+        // A manual run still going? Wait for it instead of starting a second apt.
+        for (const j of _sysUpdateJobs.values()) if (!j.done && j.finished) await j.finished;
+        const { job } = _startLinuxJob('upgrade', { isAuto: true });
+        return job.finished;
       },
       runHearth: async () => {
+        _setNightlyHearthPending(false);
         console.log('[UPDATE] Running scheduled auto-update…');
         const r = await runHearthSelfUpdate();
         console.log(r.upToDate ? '[UPDATE] Already up to date.' : `[UPDATE] Updating to v${r.version}…`);
@@ -5510,11 +5579,62 @@ function checkPendingSelfUpdate() {
   saveConfig({ pendingSelfUpdate: null });
 }
 
+// Linux runs live in their own host unit and outlast a Hearth restart (a
+// Docker update restarts Hearth too). Report results that this process
+// hasn't seen, and keep watching a run that is still going.
+const _LINUX_DONE_TEXT = {
+  docker:  { title: 'Docker aktualisiert', body: 'Die Docker-Pakete wurden aktualisiert.' },
+  repair:  { title: 'dpkg repariert', body: 'Die Paketverwaltung ist wieder in Ordnung.' },
+};
+function reportLinuxRunsAfterRestart() {
+  const st = _schedState();
+  const reported = st.linuxReported || {};
+  for (const kind of Object.keys(linuxUpdate.UNITS)) {
+    const s = _readAptStatus(kind);
+    if (!s.started) continue;
+    const running = !s.finished || s.finished < s.started;
+    if (running) {
+      if (Date.now() - s.started > 3 * 60 * 60 * 1000) continue; // stale, gave up long ago
+      const iv = setInterval(() => {
+        const n = _readAptStatus(kind);
+        if (n.finished && n.finished >= n.started) { clearInterval(iv); reportLinuxRunsAfterRestart(); }
+      }, 15_000);
+      continue;
+    }
+    if (s.finished <= (reported[kind] || 0) || Date.now() - s.finished > 24 * 60 * 60 * 1000) continue;
+    const n = updateSchedule.linuxJobNotification({ exitCode: s.exit, rebootRequired: _checkRebootRequired(), output: [] });
+    if (s.exit === 0 && _LINUX_DONE_TEXT[kind]) addNotif('linux-update-done', _LINUX_DONE_TEXT[kind].title, _LINUX_DONE_TEXT[kind].body);
+    else addNotif(n.type, n.title, n.body, n.action || null);
+    _markLinuxReported(kind);
+  }
+}
+
+async function resumeNightlyAfterRestart() {
+  const st = _schedState();
+  if (!st.nightlyHearthPending) return;
+  _setNightlyHearthPending(false);
+  if (!st.nightly || Date.now() - Date.parse(st.nightly) > 3 * 60 * 60 * 1000) return;
+  // Let a still-running apt unit finish first: Linux before Hearth.
+  for (let i = 0; i < 360; i++) {
+    const s = _readAptStatus('upgrade');
+    if (!s.started || (s.finished && s.finished >= s.started)) break;
+    await new Promise(r => setTimeout(r, 10_000));
+  }
+  console.log('[UPDATE] Finishing the nightly run after a restart (Hearth part)…');
+  await updateSchedule.runNightly({ ...runtimeConfig, autoUpdateLinux: { enabled: false } }, {
+    runLinux: async () => null,
+    runHearth: () => runHearthSelfUpdate(),
+    notify: (n) => addNotif(n.type, n.title, n.body, n.action || null),
+  });
+}
+
 let _schedulerInterval = null;
 function startUpdateScheduler() {
   if (_schedulerInterval) return;
   seedSchedulerState();
   checkPendingSelfUpdate();
+  reportLinuxRunsAfterRestart();
+  resumeNightlyAfterRestart().catch((e) => console.error('[UPDATE] resume failed:', e.message));
   _schedulerInterval = setInterval(() => {
     try { schedulerTick(); } catch (e) { console.error('[UPDATE] scheduler tick failed:', e.message); }
   }, 30_000);
@@ -5528,6 +5648,7 @@ app.post(
   '/api/updates/hearth',
   requireAdmin,
   asyncHandler(async (req, res) => {
+    if (_linuxJobRunning()) return res.status(409).json({ error: 'Es läuft gerade ein Linux-Update. Hearth wird danach aktualisiert.' });
     try {
       const result = await runHearthSelfUpdate();
       res.json({ ok: true, ...result });
@@ -5548,6 +5669,10 @@ app.get('/api/updates/hearth/stream', requireAuth, (req, res) => {
     if (!res.writableEnded) res.write(`data: ${JSON.stringify({ type, msg })}\n\n`);
   };
 
+  if (_linuxJobRunning()) {
+    emit('error', 'Es läuft gerade ein Linux-Update. Starte das Hearth-Update, wenn es fertig ist.');
+    return res.end();
+  }
   runHearthSelfUpdate(emit)
     .catch(e => emit('error', e.message))
     .finally(() => { if (!res.writableEnded) res.end(); });

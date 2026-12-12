@@ -161,6 +161,8 @@ Additional settings (server name, language, auto-refresh, Cloudflare, nightly au
 
 Scheduled updates (Hearth, Linux packages, containers) run at the configured time in the **server's time zone** (read from the host's `/etc/timezone` or `/etc/localtime`). The Linux update always runs first, then Hearth, never both at once. A run missed because the server was off is caught up if it comes back within 2 hours. Failed runs show up as a notification.
 
+**Linux updates** run on the host as their own systemd unit (`hearth-apt-upgrade`), so a Docker restart during the update can't interrupt them. Docker's own packages (`docker-ce`, `docker-ce-cli`, `containerd.io`) are skipped by default, because updating them restarts Docker and every container; when an update for them is available, **⚙ Settings → Updates** offers a separate **Update Docker** button. Before each run Hearth checks `dpkg --audit`; if an earlier run was interrupted, you get a notification and a **Repair** button (`dpkg --configure -a` without restarting services). The full log of every run is under **Log** in the same place, or on the host with `journalctl -u hearth-apt-upgrade`.
+
 ---
 
 ## 🔀 Reverse Proxy

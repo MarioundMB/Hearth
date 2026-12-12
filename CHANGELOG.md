@@ -3,6 +3,35 @@
 Alle nennenswerten Änderungen an Hearth werden hier festgehalten (menschenlesbar, pro Version).
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.5.66] - 2026-12-12
+
+### Fixed
+- **dpkg nach docker-ce-Update kaputt** (Issue #1) — apt lief per `nsenter` in der cgroup des
+  Hilfscontainers. Startete das docker-ce-Paket Docker neu, wurde apt mitten im Konfigurieren
+  beendet. apt läuft jetzt über `systemd-run --unit=hearth-apt-upgrade --collect --wait --pipe` als
+  eigenes Unit auf dem Host und übersteht einen Docker- und Hearth-Neustart. Die Ausgabe geht live
+  ans Panel und ins Journal des Units. Exit-Code und Zeitpunkte stehen in
+  `/var/lib/hearth/hearth-apt-upgrade.status`, damit Hearth das Ergebnis auch nach einem eigenen
+  Neustart meldet. Hosts ohne systemd führen das Skript wie bisher direkt aus.
+- **„Linux-Pakete prüfen“ zeigte nie die Anzahl** — die Route las `{ stdout }` aus einem String und
+  meldete deshalb immer „?“.
+- **Conffile-Rückfragen konnten apt blockieren** — apt läuft jetzt mit `--force-confdef --force-confold`.
+- Ein manuelles Hearth-Update wird abgelehnt, solange ein Linux-Update läuft. Startet ein
+  Linux-Update Docker neu, holt Hearth den Hearth-Teil des Nachtlaufs nach dem Neustart nach.
+
+### Added
+- **Docker-Pakete ausnehmen** (Standard: an) — `docker-ce`, `docker-ce-cli`, `containerd.io` (sowie
+  `docker.io`/`containerd` aus den Distributionspaketen) werden nur für den automatischen Lauf auf
+  `hold` gesetzt und danach wieder freigegeben. Eigene Holds des Admins bleiben unberührt. Ein
+  verfügbares Docker-Update erscheint mit eigenem Knopf **Docker aktualisieren**.
+- **dpkg-Prüfung vor jedem Lauf** — ist `dpkg --audit` nicht leer, bricht der Lauf ab. Es kommt eine
+  Benachrichtigung mit dem Knopf **Reparieren**: `dpkg --configure -a` mit `policy-rc.d` (exit 101),
+  danach `apt-get -f install`. Eine vorhandene `policy-rc.d` wird gesichert und zurückgelegt.
+- **Protokoll** in Einstellungen → Updates: zeigt `journalctl -u hearth-apt-upgrade`.
+
+### Migration
+- `autoUpdateLinux` bekommt `excludeDocker: true`, wenn das Feld fehlt.
+
 ## [1.5.65] - 2026-12-12
 
 ### Fixed

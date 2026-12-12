@@ -2656,7 +2656,30 @@
                     <div class="s-sub" id="linux-upd-hint">Noch nicht geprüft</div>
                   </div>
                 </div>
-                <button class="btn sm ghost" id="btn-linux-check" onclick="checkLinuxUpdates()" data-i18n="settings.linuxCheckBtn">Prüfen</button>
+                <div style="display:flex;gap:6px">
+                  <button class="btn sm ghost" id="btn-linux-log" onclick="showLinuxLog('upgrade')" data-i18n="settings.linuxLogBtn">Protokoll</button>
+                  <button class="btn sm ghost" id="btn-linux-check" onclick="checkLinuxUpdates()" data-i18n="settings.linuxCheckBtn">Prüfen</button>
+                </div>
+              </div>
+              <div class="s-row" id="linux-dpkg-row" style="display:none">
+                <div class="s-row-l">
+                  <span class="s-icon" style="color:var(--danger, #e5534b)"><svg class="icon icon-md"><use href="#icon-alert"/></svg></span>
+                  <div>
+                    <div class="s-label" data-i18n="settings.dpkgBroken">Paketverwaltung blockiert</div>
+                    <div class="s-sub" id="linux-dpkg-hint" data-i18n="settings.dpkgBrokenSub">dpkg wurde unterbrochen. Bis zur Reparatur kommen keine Updates, auch keine Sicherheitsupdates.</div>
+                  </div>
+                </div>
+                <button class="btn sm danger" id="btn-dpkg-repair" onclick="repairDpkg()" data-i18n="settings.dpkgRepairBtn">Reparieren</button>
+              </div>
+              <div class="s-row" id="linux-docker-row" style="display:none">
+                <div class="s-row-l">
+                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-package"/></svg></span>
+                  <div>
+                    <div class="s-label" data-i18n="settings.linuxDockerAvail">Docker-Update verfügbar</div>
+                    <div class="s-sub" id="linux-docker-hint"></div>
+                  </div>
+                </div>
+                <button class="btn sm ghost" id="btn-linux-docker" onclick="installLinuxUpdates('docker')" data-i18n="settings.linuxDockerBtn">Docker aktualisieren</button>
               </div>
               <div class="s-row" id="linux-install-row" style="display:none">
                 <div class="s-row-l">
@@ -2666,7 +2689,7 @@
                     <div class="s-sub" id="linux-install-hint">Pakete aktualisieren</div>
                   </div>
                 </div>
-                <button class="btn sm ghost" id="btn-linux-install" onclick="installLinuxUpdates()" data-i18n="settings.linuxInstallBtn">Installieren</button>
+                <button class="btn sm ghost" id="btn-linux-install" onclick="installLinuxUpdates('upgrade')" data-i18n="settings.linuxInstallBtn">Installieren</button>
               </div>
               <div class="s-row">
                 <div class="s-row-l">
@@ -2677,6 +2700,16 @@
                   </div>
                 </div>
                 <label class="toggle"><input type="checkbox" id="s-autoupdate-linux"><span class="toggle-track"></span></label>
+              </div>
+              <div class="s-row">
+                <div class="s-row-l">
+                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-package"/></svg></span>
+                  <div>
+                    <div class="s-label" data-i18n="settings.linuxExcludeDocker">Docker-Pakete ausnehmen</div>
+                    <div class="s-sub" data-i18n="settings.linuxExcludeDockerSub">docker-ce, docker-ce-cli und containerd.io nicht automatisch aktualisieren. Ihr Update startet Docker und alle Container neu.</div>
+                  </div>
+                </div>
+                <label class="toggle"><input type="checkbox" id="s-autoupdate-linux-exclude-docker" checked><span class="toggle-track"></span></label>
               </div>
               <div id="linux-log-wrap" style="display:none">
                 <pre id="linux-log" style="font-size:11px;font-family:var(--font-mono);background:#0a0a0a;color:#ccc;padding:10px 14px;margin:0 16px 10px;border-radius:6px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all"></pre>

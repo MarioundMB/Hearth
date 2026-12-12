@@ -124,3 +124,10 @@ test('the Hearth update notification names the new version', () => {
   assert.ok(!/undefined/.test(n.body), n.body);
   assert.match(n.body, /1\.6\.0/);
 });
+
+// ── Issue #1: a broken dpkg state gets its own notification with a fix ──
+test('a run stopped by dpkg --audit raises a "repair" notification', () => {
+  const n = sched.linuxJobNotification({ exitCode: 90, rebootRequired: false, output: [] });
+  assert.equal(n.type, 'dpkg-broken');
+  assert.equal(n.action?.fix, 'dpkg-repair');
+});

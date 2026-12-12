@@ -161,6 +161,8 @@ Weitere Einstellungen (Server-Name, Sprache, Auto-Refresh, Cloudflare, nächtlic
 
 Geplante Updates (Hearth, Linux-Pakete, Container) laufen zur eingestellten Uhrzeit in der **Zeitzone des Servers** (aus `/etc/timezone` bzw. `/etc/localtime` des Hosts). Das Linux-Update läuft immer zuerst, danach Hearth, nie beide gleichzeitig. War der Server zur geplanten Zeit aus, wird der Lauf nachgeholt, wenn er innerhalb von 2 Stunden wieder läuft. Fehlgeschlagene Läufe erscheinen als Benachrichtigung.
 
+**Linux-Updates** laufen auf dem Host als eigenes systemd-Unit (`hearth-apt-upgrade`). Ein Docker-Neustart während des Updates kann sie deshalb nicht mehr abbrechen. Die Docker-Pakete selbst (`docker-ce`, `docker-ce-cli`, `containerd.io`) werden standardmäßig übersprungen, weil ihr Update Docker und alle Container neu startet. Ist dafür ein Update da, bietet **⚙ Einstellungen → Updates** einen eigenen Knopf **Docker aktualisieren**. Vor jedem Lauf prüft Hearth `dpkg --audit`. Wurde ein früherer Lauf unterbrochen, kommt eine Benachrichtigung mit dem Knopf **Reparieren** (`dpkg --configure -a`, ohne Dienste neu zu starten). Das vollständige Protokoll jedes Laufs steht dort unter **Protokoll**, auf dem Host mit `journalctl -u hearth-apt-upgrade`.
+
 ---
 
 ## 🔀 Reverse Proxy
