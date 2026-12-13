@@ -250,6 +250,16 @@ if (!Array.isArray(runtimeConfig.hiddenStackSuggestions) || typeof runtimeConfig
   }
 }
 
+// Own themes (theme editor, 1.7.0): every theme saved from the editor is kept
+// in ownThemes, so switching to another theme does not lose it. An active
+// theme that was made by hand before (pasted CSS, id "custom") is taken over.
+if (!Array.isArray(runtimeConfig.ownThemes)) {
+  const cur = runtimeConfig.customTheme;
+  const mine = cur?.modes && (cur.id === 'custom' || String(cur.id).startsWith('own-'));
+  const m = { ownThemes: mine ? [{ ...themeLib.cleanTheme(cur), savedAt: new Date().toISOString() }] : [] };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+
 // Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
 // as failed; a few kinds are settled further down once we know more (a
 // Hearth update that restarted us, a Linux run in its own host unit).
@@ -4757,9 +4767,35 @@ app.post('/api/theme', requireAdmin, asyncHandler(async (req, res) => {
   const candidate = { id: id || 'custom', name: name || 'Eigenes Theme', modes };
   const errors = themeLib.validateTheme(candidate);
   if (errors.length) return res.status(400).json({ error: errors[0], errors });
-  saveConfig({ customTheme: { ...themeLib.cleanTheme(candidate), sourceUrl } });
-  res.json({ ok: true });
+  const clean = themeLib.cleanTheme(candidate);
+  const patch = { customTheme: { ...clean, sourceUrl } };
+  // From the theme editor: also keep it in the list of own themes.
+  if (req.body?.own === true) {
+    const list = (runtimeConfig.ownThemes || []).filter((x) => x.id !== clean.id);
+    patch.ownThemes = [{ ...clean, savedAt: new Date().toISOString() }, ...list].slice(0, OWN_THEMES_MAX);
+  }
+  saveConfig(patch);
+  res.json({ ok: true, id: clean.id });
 }));
+
+const OWN_THEMES_MAX = 30;
+
+app.get('/api/themes/own', requireAuth, (req, res) => {
+  res.json((runtimeConfig.ownThemes || []).map((x) => ({ id: x.id, name: x.name, modes: x.modes, savedAt: x.savedAt || null })));
+});
+
+app.delete('/api/themes/own/:id', requireAdmin, (req, res) => {
+  const list = runtimeConfig.ownThemes || [];
+  if (!list.some((x) => x.id === req.params.id)) return res.status(404).json({ error: 'Theme nicht gefunden.' });
+  saveConfig({ ownThemes: list.filter((x) => x.id !== req.params.id) });
+  res.json({ ok: true });
+});
+
+// Colours and contrast, the same code the server checks with (lib/theme-core.js)
+app.get('/js/theme-core.js', (req, res) => {
+  res.type('application/javascript');
+  res.sendFile(path.join(__dirname, 'lib', 'theme-core.js'));
+});
 
 app.delete('/api/theme', requireAdmin, (req, res) => {
   saveConfig({ customTheme: null });
