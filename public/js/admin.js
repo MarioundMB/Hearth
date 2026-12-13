@@ -1626,7 +1626,7 @@ async function loadSettings() {
     document.getElementById('s-docker-socket').textContent = s.dockerSocket;
     document.getElementById('s-filesroot').textContent  = s.filesRoot;
     document.getElementById('s-filesroot-full').checked = !!s.filesRootFull;
-    document.getElementById('s-version').textContent    = `v${s.version}`;
+    document.getElementById('s-version').textContent    = `v${s.version}` + (s.sha ? ` · ${s.sha}` : '');
 
     const au = s.autoUpdate ?? { enabled: true, hour: 0, minute: 0 };
     document.getElementById('s-autoupdate-enabled').checked = !!au.enabled;
@@ -3123,7 +3123,11 @@ function setUpdateRowState(hi) {
     icon.innerHTML = '<svg class="icon icon-md" style="color:var(--accent)"><use href="#icon-arrow-up"/></svg>';
     label.textContent = t('settings.updateAvailable') || 'Update verfügbar';
     label.style.color = 'var(--accent)';
-    hint.innerHTML = `v${esc(hi.localVersion)} → <span class="mono">v${esc(hi.remoteVersion)}</span> · ${esc(hi.message)}`;
+    // Gleiche Versionsnummer, anderer Code (z. B. Branch gewechselt): die Commits zeigen.
+    const sameVer = hi.localVersion === hi.remoteVersion && hi.remoteSha;
+    hint.innerHTML = sameVer
+      ? `v${esc(hi.localVersion)} · <span class="mono">${esc(hi.localSha || '?')} → ${esc(hi.remoteSha)}</span> · ${esc(hi.message)}`
+      : `v${esc(hi.localVersion)} → <span class="mono">v${esc(hi.remoteVersion)}</span> · ${esc(hi.message)}`;
     hint.style.display = '';
     btn.className = 'btn sm primary';
     btn.textContent = t('settings.updateBtn') || 'Update';

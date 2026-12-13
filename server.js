@@ -68,6 +68,15 @@ const { version: VERSION } = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')
 );
 const HEARTH_SHA = (process.env.HEARTH_SHA || 'unknown').slice(0, 7);
+const selfUpdateLib = require('./lib/self-update');
+// Der Commit, der gerade läuft: beim Bauen eingebacken (HEARTH_SHA) oder der
+// Stand des Repos beim Start dieses Prozesses. Nicht der Stand des Repos von
+// jetzt – den kann der Updater schon umgesetzt haben, ohne dass neu gestartet
+// wurde.
+const RUNNING_SHA = selfUpdateLib.runningSha({
+  envSha: process.env.HEARTH_SHA,
+  repoShaAtBoot: selfUpdateLib.readRepoSha('/app/repo'),
+});
 
 // ---------------------------------------------------------------------------
 // Konfiguration (über Umgebungsvariablen steuerbar – siehe .env.example)
@@ -3814,6 +3823,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
     filesRootFull: FILES_ROOT === '/host',
     dataDir:     DATA_DIR,
     version:     VERSION,
+    sha:         selfUpdateLib.short(RUNNING_SHA),
     // Secrets never leave the server (Issue #2): only whether they are set,
     // and a masked hint for admins.
     cfApiTokenSet:     !!runtimeConfig.cfApiToken,
@@ -6507,9 +6517,10 @@ app.get(
           }
         } catch (_) {}
 
-        // Lokale SHA: git rev-parse HEAD (falls Volume gemountet), sonst HEARTH_SHA-Env
-        let localSha = null;
-        if (fs.existsSync(path.join(_REPO, '.git'))) {
+        // Lokale SHA: der laufende Commit; nur wenn der unbekannt ist, der
+        // Stand des Repos (git rev-parse HEAD, falls Volume gemountet).
+        let localSha = RUNNING_SHA;
+        if (!localSha && fs.existsSync(path.join(_REPO, '.git'))) {
           try { localSha = (await _exec('git', ['-C', _REPO, 'rev-parse', 'HEAD'])).stdout.trim(); } catch (_) {}
         }
         if (!localSha && HEARTH_SHA !== 'unknown') localSha = HEARTH_SHA;
@@ -6518,6 +6529,8 @@ app.get(
         hearthUpdate = {
           remoteVersion,
           localVersion: VERSION,
+          localSha: selfUpdateLib.short(localSha),
+          remoteSha: selfUpdateLib.short(remoteSha),
           hasUpdate: remoteVersion !== VERSION || !!shasDiffer,
           message,
         };
@@ -6525,10 +6538,12 @@ app.get(
     } catch (_) {}
 
     if (hearthUpdate?.hasUpdate) {
+      // Bei gleicher Versionsnummer unterscheidet der Commit die Updates –
+      // sonst gälte ein einmal weggeklicktes Update für alle folgenden.
       addNotif('update', 'Hearth update available',
-        `v${hearthUpdate.localVersion} → v${hearthUpdate.remoteVersion}: ${hearthUpdate.message}`,
+        `${selfUpdateLib.changeLabel({ runningVersion: hearthUpdate.localVersion, runningSha: hearthUpdate.localSha, targetVersion: hearthUpdate.remoteVersion, targetSha: hearthUpdate.remoteSha })}: ${hearthUpdate.message}`,
         { section: 'updates', label: 'Aktualisieren' },
-        hearthUpdate.remoteVersion);
+        hearthUpdate.remoteSha ? `${hearthUpdate.remoteVersion}@${hearthUpdate.remoteSha}` : hearthUpdate.remoteVersion);
     }
 
     const result = { containers: containerUpdates, hearth: hearthUpdate, ts: Date.now() };
@@ -6794,7 +6809,7 @@ async function _runHearthSelfUpdate(emit = () => {}) {
   const hasVolume = !!repoHostPath && fs.existsSync(path.join(_REPO, '.git'));
 
   // ── Helper: spawn the updater container ──────────────────────────────────
-  function spawnUpdater(repoMount) {
+  function spawnUpdater(repoMount, sha) {
     // Kill any leftover updater first
     _spawn('docker', ['rm', '-f', 'hearth-updater'], { stdio: 'ignore' });
     // `docker compose` runs here inside a container that shares the HOST's
@@ -6850,6 +6865,9 @@ async function _runHearthSelfUpdate(emit = () => {}) {
       '-v', '/var/run/docker.sock:/var/run/docker.sock',
       '-v', `${repoMount}:/app/repo`,
       ...(usingRealHostPath ? ['-e', 'HEARTH_BUILD_CONTEXT=/app/repo'] : []),
+      // Der Commit wandert über den Build-Arg GIT_SHA als HEARTH_SHA ins
+      // neue Image, damit der nächste Prozess weiß, was er ist.
+      ...(selfUpdateLib.short(sha) ? ['-e', `GIT_SHA=${selfUpdateLib.short(sha)}`] : []),
       selfImage,
       'sh', '-c',
       `(sleep 3 && git config --global --add safe.directory /app/repo 2>/dev/null; cd /app/repo && docker compose -p ${projectName} ${projectDirFlag}up -d --build hearth; docker image prune -f 2>/dev/null; docker builder prune -af 2>/dev/null; docker volume rm hearth-update-src 2>/dev/null; true) > /app/repo/.hearth-update.log 2>&1`,
@@ -6861,24 +6879,28 @@ async function _runHearthSelfUpdate(emit = () => {}) {
     console.log('[UPDATE] Volume mounted — updating in-place');
     emit('log', 'Änderungen von GitHub laden…');
     await gitExec(repoHostPath, ['fetch', '--quiet']).catch(() => {});
-    const remote = await gitExec(repoHostPath, ['rev-parse', '--short', `origin/${branch}`]);
-    const local  = await gitExec(repoHostPath, ['rev-parse', '--short', 'HEAD']);
-    emit('log', `Lokal: ${local} → Remote: ${remote}`);
-    if (local !== remote) {
+    const remote = await gitExec(repoHostPath, ['rev-parse', `origin/${branch}`]);
+    const local  = await gitExec(repoHostPath, ['rev-parse', 'HEAD']);
+    emit('log', `Lokal: ${selfUpdateLib.short(local)} → Remote: ${selfUpdateLib.short(remote)}`);
+    const codeChanged = !selfUpdateLib.sameSha(local, remote);
+    if (codeChanged) {
       emit('log', 'Code wird aktualisiert…');
       await gitExec(repoHostPath, ['reset', '--hard', `origin/${branch}`]);
       await gitExec(repoHostPath, ['clean', '-fd']).catch(() => {});
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(_REPO, 'package.json'), 'utf8'));
-    if (pkg.version === VERSION) {
+    // Nicht nur die Versionsnummer: gleicher Name, anderer Code (main → beta)
+    // braucht genauso einen Neubau.
+    const change = { runningSha: RUNNING_SHA, runningVersion: VERSION, targetSha: remote, targetVersion: pkg.version, codeChanged };
+    if (!selfUpdateLib.needsRebuild(change)) {
       emit('upToDate', VERSION);
       return { upToDate: true, version: VERSION };
     }
-    emit('log', `v${VERSION} → v${pkg.version}`);
+    emit('log', selfUpdateLib.changeLabel(change));
     _updateCache = { ts: 0, data: null };
     emit('restarting', pkg.version);
-    saveConfig({ pendingSelfUpdate: { version: pkg.version, startedAt: Date.now() } });
-    spawnUpdater(repoHostPath);
+    saveConfig({ pendingSelfUpdate: { version: pkg.version, sha: selfUpdateLib.short(remote), startedAt: Date.now() } });
+    spawnUpdater(repoHostPath, remote);
     return { upToDate: false, version: pkg.version };
   }
 
@@ -6911,7 +6933,7 @@ async function _runHearthSelfUpdate(emit = () => {}) {
       '--entrypoint', 'sh',
       'alpine/git:latest',
       '-c',
-      `git config --global --add safe.directory /dst 2>/dev/null; rm -rf /dst/* /dst/.[^.]* 2>/dev/null; git clone --depth=1 --branch ${branch} ${GITHUB_REPO} /dst 2>&1`,
+      `git config --global --add safe.directory /dst 2>/dev/null; rm -rf /dst/* /dst/.[^.]* 2>/dev/null; git clone --depth=1 --branch ${branch} ${GITHUB_REPO} /dst 2>&1 && echo "HEARTH_CLONED_SHA=$(git -C /dst rev-parse HEAD)"`,
     ], { stdio: 'pipe' });
     p.stdout?.on('data', d => { out += d; });
     p.stderr?.on('data', d => { out += d; });
@@ -6936,15 +6958,20 @@ async function _runHearthSelfUpdate(emit = () => {}) {
 
   let newVersion = null;
   try { newVersion = JSON.parse(pkgJson).version; } catch (_) {}
-  if (newVersion && newVersion === VERSION) {
+  const clonedSha = (cloneLog.match(/HEARTH_CLONED_SHA=([0-9a-f]{7,40})/i) || [])[1] || null;
+  // Ein frischer Klon sagt nichts darüber, ob sich der Code geändert hat:
+  // ohne bekannten laufenden Commit bleibt nur die Versionsnummer (wie
+  // bisher). Ab diesem Update bringt das Image seinen Commit mit.
+  const change = { runningSha: RUNNING_SHA, runningVersion: VERSION, targetSha: clonedSha, targetVersion: newVersion, codeChanged: false };
+  if (newVersion && !selfUpdateLib.needsRebuild(change)) {
     emit('upToDate', newVersion);
     return { upToDate: true, version: newVersion };
   }
-  emit('log', `v${VERSION} → v${newVersion}`);
+  emit('log', selfUpdateLib.changeLabel(change));
   _updateCache = { ts: 0, data: null };
   emit('restarting', newVersion);
-  if (newVersion) saveConfig({ pendingSelfUpdate: { version: newVersion, startedAt: Date.now() } });
-  spawnUpdater(UPDATE_VOL);
+  if (newVersion) saveConfig({ pendingSelfUpdate: { version: newVersion, sha: selfUpdateLib.short(clonedSha), startedAt: Date.now() } });
+  spawnUpdater(UPDATE_VOL, clonedSha);
   return { upToDate: false, version: newVersion };
 }
 
@@ -7174,17 +7201,23 @@ function seedSchedulerState(now = new Date()) {
 // is reported instead of going unnoticed.
 function checkPendingSelfUpdate() {
   const pending = runtimeConfig.pendingSelfUpdate;
+  // Zählt der Commit (gleiche Versionsnummer, anderer Code), nennt der Text
+  // ihn mit.
+  const shaNote = (sha) => (pending?.version === VERSION && sha ? ` (${sha})` : '');
+  const want = pending ? `v${pending.version || VERSION}${shaNote(pending.sha)}` : '';
+  const now = `v${VERSION}${shaNote(selfUpdateLib.short(RUNNING_SHA))}`;
+  const outcome = selfUpdateLib.pendingOutcome(pending, { version: VERSION, sha: RUNNING_SHA });
   // The update task was "interrupted" by the restart it asked for.
   for (const t of _interruptedTasks.filter((x) => x.kind === 'hearth-update')) {
-    if (pending?.version && pending.version === VERSION) _tasks.settle(t.id, 'done', `v${VERSION}`);
-    else if (pending?.version) _tasks.settle(t.id, 'failed', `Das Update auf v${pending.version} wurde gestartet, Hearth läuft aber noch mit v${VERSION}.`);
+    if (outcome === 'done') _tasks.settle(t.id, 'done', now);
+    else if (outcome === 'failed') _tasks.settle(t.id, 'failed', `Das Update auf ${want} wurde gestartet, Hearth läuft aber noch mit ${now}.`);
   }
-  if (!pending?.version) return;
-  if (pending.version === VERSION) {
-    addNotif('update-done', 'Hearth aktualisiert', `Hearth läuft jetzt mit v${VERSION}.`, { section: 'updates' });
+  if (!outcome) return;
+  if (outcome === 'done') {
+    addNotif('update-done', 'Hearth aktualisiert', `Hearth läuft jetzt mit ${now}.`, { section: 'updates' });
   } else if (Date.now() - (pending.startedAt || 0) < 6 * 60 * 60 * 1000) {
     addNotif('error', 'Hearth-Update nicht abgeschlossen',
-      `Das Update auf v${pending.version} wurde gestartet, Hearth läuft aber noch mit v${VERSION}. Protokoll: .hearth-update.log im Hearth-Verzeichnis.`,
+      `Das Update auf ${want} wurde gestartet, Hearth läuft aber noch mit ${now}. Protokoll: .hearth-update.log im Hearth-Verzeichnis.`,
       { section: 'updates' });
   }
   saveConfig({ pendingSelfUpdate: null });
