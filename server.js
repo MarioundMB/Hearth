@@ -55,6 +55,7 @@ const notifyLib = require('./lib/notify');
 const { createContainerWatch } = require('./lib/container-watch');
 const portsLib = require('./lib/ports');
 const disksLib = require('./lib/disks');
+const raidLib = require('./lib/raid');
 const mountsLib = require('./lib/mounts');
 const stacksLib = require('./lib/stacks');
 const networksLib = require('./lib/networks');
@@ -303,6 +304,13 @@ if (!runtimeConfig.vpnClients || typeof runtimeConfig.vpnClients !== 'object' ||
 // Container behalten ihre Werte; erst neue Installationen nutzen sie.
 if (!runtimeConfig.stackSecrets || typeof runtimeConfig.stackSecrets !== 'object' || Array.isArray(runtimeConfig.stackSecrets)) {
   const m = { stackSecrets: {} };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+// RAID (1.7.0): Die doppelten ARRAY-Zeilen in mdadm.conf, die frühere
+// Versionen per „--detail --scan | tee -a“ hinterlassen haben, räumt Hearth
+// einmal nach dem Start auf (mit Sicherung). false = noch nicht geschehen.
+if (typeof runtimeConfig.raidConfCleaned !== 'boolean') {
+  const m = { raidConfCleaned: false };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
 // Notifications outside the panel (1.7.0): which events, quiet hours,
@@ -5540,83 +5548,21 @@ function _validMd(name) {
   return /^md\d{1,3}$/.test(n) ? `/dev/${n}` : null;
 }
 
-function _parseMdstat(text) {
-  const arrays = [];
-  if (!text) return arrays;
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^(md\d+)\s*:\s*(\S+(?:\s+\(auto-read-only\))?)\s+(raid\d+|linear|multipath|faulty)\s+(.*)/);
-    if (!m) continue;
-    const name     = m[1];
-    const activity = m[2].includes('active') ? 'active' : 'inactive';
-    const levelRaw = m[3];
-    const devStr   = m[4];
-    const devices  = (devStr.match(/[a-z]+\d*(?:p\d+)?\[\d+\](\(F\)|\(S\))?/g) || [])
-                       .map(s => s.replace(/\[\d+\](\(.\))?$/, ''));
-
-    let blocks = 0, statusStr = '', syncProgress = null;
-    const infoLine = lines[i + 1] || '';
-    const blkM = infoLine.match(/(\d+) blocks/);
-    if (blkM) blocks = parseInt(blkM[1]);
-    const stM = infoLine.match(/\[([U_]+)\]/);
-    if (stM) statusStr = stM[1];
-
-    const syncLine = lines[i + 2] || '';
-    const syncM = syncLine.match(/[=>]+.*?(\d+\.\d+)%.*?finish=([0-9.]+)min/);
-    if (syncM) syncProgress = { percent: parseFloat(syncM[1]), finish: syncM[2] };
-
-    const activeCount = (statusStr.match(/U/g) || []).length;
-    arrays.push({
-      name, activity, levelRaw,
-      level: 'RAID ' + levelRaw.replace('raid', ''),
-      devices,
-      blocks,
-      statusStr,
-      degraded: !!statusStr && activeCount < devices.length,
-      rebuilding: !!syncProgress,
-      syncProgress
-    });
-  }
-  return arrays;
-}
-
-function _parseMdDetail(text) {
-  if (!text) return null;
-  const get = key => {
-    const m = text.match(new RegExp(`^\\s*${key}\\s*:\\s*(.+)`, 'm'));
-    return m ? m[1].trim() : null;
-  };
-  const diskLines = text.split('\n').filter(l => /\/dev\//.test(l) && /active|faulty|spare|sync/.test(l));
-  return {
-    state:          get('State'),
-    activeDevices:  get('Active Devices'),
-    workingDevices: get('Working Devices'),
-    failedDevices:  get('Failed Devices'),
-    spareDevices:   get('Spare Devices'),
-    arraySize:      get('Array Size'),
-    raidDevices:    get('Raid Devices'),
-    uuid:           get('UUID'),
-    disks: diskLines.map(l => {
-      const parts = l.trim().split(/\s+/);
-      const devPath = (l.match(/\/dev\/\S+/) || [])[0];
-      return devPath ? { number: parts[0], raidDevice: parts[3], state: parts.slice(4, -1).join(' '), path: devPath } : null;
-    }).filter(Boolean)
-  };
-}
-
 app.get('/api/raid/available', requireAuth, asyncHandler(async (req, res) => {
   const { stdout } = await raidExec('ls /usr/sbin/mdadm /sbin/mdadm 2>/dev/null | head -1 || echo missing');
   res.json({ available: stdout.includes('/') });
 }));
 
 app.get('/api/raid/status', requireAuth, asyncHandler(async (req, res) => {
-  const { stdout: mdstat } = await raidExec('cat /proc/mdstat 2>/dev/null || echo ""');
-  const arrays = _parseMdstat(mdstat);
-  for (const arr of arrays) {
-    const { stdout } = await raidExec(`mdadm --detail /dev/${arr.name} 2>/dev/null || echo ""`);
-    arr.detail = _parseMdDetail(stdout);
-  }
-  res.json({ arrays });
+  let st;
+  try { st = await _raidStatus(); } catch (e) { return res.json({ arrays: [], error: e.message }); }
+  // mdadm.conf und fstab bleiben auf dem Server
+  res.json({
+    arrays: st.arrays.map(({ brief, ...a }) => a),
+    mkfs: st.mkfs,
+    initramfs: st.initramfs ? st.initramfs.tool : null,
+    busy: _diskBusy,
+  });
 }));
 
 app.get('/api/raid/disks', requireAuth, asyncHandler(async (req, res) => {
@@ -5629,32 +5575,138 @@ app.get('/api/raid/disks', requireAuth, asyncHandler(async (req, res) => {
   res.json({ disks });
 }));
 
+// Anlegen: Prüfen und mdadm --create in der Anfrage (Fehler kommen direkt
+// zurück), danach als Aufgabe: mdadm.conf, initramfs, formatieren,
+// einhängen, Erstsynchronisation. Die Laufwerkssperre hält bis zum Einhängen.
 app.post('/api/raid/create', requireAdmin, asyncHandler(async (req, res) => {
-  const { level, devices, mddev } = req.body;
-  const validLevels = ['0', '1', '4', '5', '6', '10'];
-  if (!validLevels.includes(String(level))) return res.status(400).json({ error: 'Ungültiger RAID-Level' });
-  if (!Array.isArray(devices) || devices.length < 2) return res.status(400).json({ error: 'Mindestens 2 Geräte erforderlich' });
-
-  const mdPath = _validMd(mddev || 'md0');
-  if (!mdPath) return res.status(400).json({ error: 'Ungültiger Array-Name' });
-
-  const cleanDevs = devices.map(_validDev).filter(Boolean);
-  if (cleanDevs.length !== devices.length) return res.status(400).json({ error: 'Ungültige Gerätenamen' });
-
-  const minDisks = { '0': 2, '1': 2, '4': 3, '5': 3, '6': 4, '10': 4 };
-  if (cleanDevs.length < (minDisks[level] || 2))
-    return res.status(400).json({ error: `RAID ${level} benötigt mindestens ${minDisks[level]} Geräte` });
-
-  const cmd = `mdadm --create ${mdPath} --level=${level} --raid-devices=${cleanDevs.length} --force ${cleanDevs.join(' ')} --run 2>&1`;
-  const result = await raidExec(cmd);
-
-  if (result.ok || /started|created/.test(result.stdout)) {
-    await raidExec('mdadm --detail --scan 2>/dev/null | tee -a /etc/mdadm/mdadm.conf >/dev/null 2>&1 || true');
-    res.json({ ok: true, output: result.stdout });
-  } else {
-    res.status(500).json({ error: result.stderr || result.stdout || 'Unbekannter Fehler' });
+  if (_diskBusy) { const e = new Error(`Gerade läuft schon: ${_diskBusy}. Warte, bis das fertig ist.`); e.statusCode = 409; throw e; }
+  _diskBusy = 'RAID anlegen';
+  let plan;
+  try {
+    const [model, status] = await Promise.all([_diskModel(), _raidStatus()]);
+    plan = raidLib.planCreate(req.body, { model, status });
+    for (const st of plan.steps) await _diskRun(st);
+    _diskAudit(req, `RAID ${plan.mdPath} (RAID ${plan.level}) aus ${plan.devices.join(', ')} angelegt`);
+  } catch (e) {
+    _diskBusy = null;
+    throw e;
   }
+  _diskBusy = `RAID ${plan.md} einrichten`;
+  let taskId = null;
+  runTask({ kind: 'raid-create', subject: plan.md, steps: ['mdadmConf', 'initramfs', ...(plan.format ? ['format', 'mount'] : []), 'sync'], meta: { level: plan.level } },
+    (h) => { taskId = h.id; return _raidSetup(plan, h, req); }).catch(() => { /* steht in der Aufgabe */ });
+  res.json({ ok: true, md: plan.md, taskId, target: plan.format ? plan.format.target : null });
 }));
+
+async function _raidStatus() {
+  const r = await _diskExec(raidLib.STATUS_ARGV, { timeout: 60_000 });
+  if (!r.stdout) {
+    const e = new Error('RAID-Status konnte nicht gelesen werden' + (r.stderr ? ': ' + r.stderr.trim().slice(0, 200) : ''));
+    e.statusCode = 502;
+    throw e;
+  }
+  return raidLib.parseStatus(r.stdout);
+}
+
+async function _writeMdadmConf(status, change) {
+  const next = change(status.conf || '');
+  if (!next.changed) return false;
+  await _diskRun({ argv: raidLib.confWriteArgv(status.confPath), input: next.text });
+  return true;
+}
+
+// initramfs erneuern; Fehler als Text zurück (der Aufrufer zeigt ihn an)
+async function _raidInitramfs(status, h) {
+  if (!status.initramfs) return 'Kein Werkzeug für das initramfs gefunden (update-initramfs, dracut oder mkinitcpio). Nach einem Neustart kann das Array anders heißen (z. B. md127).';
+  try {
+    await _diskRun({ argv: status.initramfs.argv, timeout: 15 * 60_000 });
+    h?.log(`${status.initramfs.argv.join(' ')}: ok`);
+    return null;
+  } catch (e) {
+    return `initramfs (${status.initramfs.tool}) ist fehlgeschlagen: ${e.message}`;
+  }
+}
+
+async function _raidSetup(plan, h, req) {
+  const warnings = [];
+  try {
+    h.step('mdadmConf');
+    const brief = await _diskRun({ argv: ['mdadm', '--detail', '--brief', plan.mdPath] });
+    let status = await _raidStatus();
+    if (await _writeMdadmConf(status, (t) => raidLib.confAdd(t, brief.stdout))) h.log(`ARRAY-Zeile in ${status.confPath} ergänzt (Sicherung: ${status.confPath}.bak)`);
+
+    h.step('initramfs');
+    const w = await _raidInitramfs(status, h);
+    if (w) { warnings.push(w); h.log(w); }
+
+    if (plan.format) {
+      const { fs: fsType, target } = plan.format;
+      h.step('format');
+      await _diskRun({ argv: disksLib.FS[fsType].mkfs(plan.mdPath, ''), timeout: 60 * 60_000 });
+      _diskAudit(req, `${plan.mdPath} formatiert (${fsType})`);
+      h.step('mount');
+      const uuid = (await _diskRun({ argv: ['blkid', '-c', '/dev/null', '-s', 'UUID', '-o', 'value', plan.mdPath] })).stdout.trim();
+      if (!/^[0-9A-Fa-f-]{4,64}$/.test(uuid)) throw new Error(`${plan.mdPath} hat nach dem Formatieren keine UUID.`);
+      await _diskRun({ argv: ['mkdir', '-p', target] });
+      status = await _raidStatus();
+      if (disksLib.fstabAdd(status.fstab, uuid, target, fsType) !== status.fstab) {
+        await _diskRun({ argv: disksLib.FSTAB_WRITE_ARGV, input: disksLib.fstabAdd(status.fstab, uuid, target, fsType) });
+        h.log(`/etc/fstab: UUID=${uuid} ${target} ${fsType} defaults,nofail (Sicherung: /etc/fstab.hearth-bak)`);
+      }
+      const ma = await _diskExec(['mount', '-a']);
+      if (!ma.ok) h.log(`mount -a: ${(ma.stderr || ma.stdout).trim().slice(0, 300)}`);
+      let mounted = (await _diskExec(['findmnt', '-rn', '-o', 'TARGET', '-S', plan.mdPath])).stdout.split('\n').map((x) => x.trim());
+      if (!mounted.includes(target)) {
+        await _diskRun({ argv: ['mount', plan.mdPath, target] });
+        mounted = (await _diskExec(['findmnt', '-rn', '-o', 'TARGET', '-S', plan.mdPath])).stdout.split('\n').map((x) => x.trim());
+      }
+      if (!mounted.includes(target)) throw new Error(`${plan.mdPath} ist nach dem Einhängen nicht unter ${target} zu sehen.`);
+      _diskAudit(req, `${plan.mdPath} eingehängt unter ${target}`);
+    }
+  } finally {
+    _diskBusy = null;
+  }
+  // Fehler beim initramfs sofort zeigen, nicht erst nach Stunden Sync
+  if (warnings.length) throw new Error(`${warnings.join(' ')} Das Array läuft${plan.format ? ` und ist unter ${plan.format.target} eingehängt` : ''}; die Synchronisation läuft im Hintergrund weiter.`);
+
+  h.step('sync', 'Das Array ist währenddessen schon nutzbar.');
+  const every = Number(process.env.HEARTH_RAID_POLL_MS) || 15_000;
+  for (;;) {
+    const r = await _diskExec(['cat', '/proc/mdstat']);
+    const arr = raidLib.parseMdstat(r.stdout).find((a) => a.name === plan.md);
+    if (!arr) throw new Error(`${plan.mdPath} ist nicht mehr da.`);
+    if (!arr.sync) break;
+    const eta = arr.sync.finishMin != null ? (arr.sync.finishMin >= 90 ? `noch ${Math.round(arr.sync.finishMin / 60)} h` : `noch ${Math.round(arr.sync.finishMin)} min`) : (arr.sync.pending ? 'wartet' : '');
+    h.progress(arr.sync.percent, eta);
+    await new Promise((resolve) => setTimeout(resolve, every));
+  }
+  return { taskDetail: plan.format ? plan.format.target : plan.mdPath };
+}
+
+// Einmal nach dem Start: doppelte ARRAY-Zeilen aus früheren Versionen
+// entfernen (Sicherung mdadm.conf.bak), dann initramfs erneuern.
+async function _raidCleanConfOnce() {
+  if (runtimeConfig.raidConfCleaned !== false) return;
+  let status;
+  try { status = await _raidStatus(); } catch (_) { return; } // ohne Host-Zugriff: beim nächsten Start
+  if (!status.mdadm) { saveConfig({ raidConfCleaned: true }); return; }
+  const d = raidLib.confDedupe(status.conf);
+  if (d.removed) {
+    try {
+      await _diskRun({ argv: raidLib.confWriteArgv(status.confPath), input: d.text });
+      console.log(`[raid] ${d.removed} doppelte ARRAY-Zeile(n) aus ${status.confPath} entfernt (Sicherung: ${status.confPath}.bak)`);
+      const w = await _raidInitramfs(status);
+      if (w) console.warn('[raid] ' + w);
+    } catch (e) {
+      console.warn('[raid] mdadm.conf aufräumen fehlgeschlagen:', e.message);
+      return;
+    }
+  }
+  saveConfig({ raidConfCleaned: true });
+}
+if (!process.env.HEARTH_DISK_FAKE || process.env.HEARTH_RAID_CLEAN_NOW) {
+  setTimeout(() => _raidCleanConfOnce().catch(() => {}), Number(process.env.HEARTH_RAID_CLEAN_DELAY_MS) || 30_000).unref?.();
+}
 
 app.post('/api/raid/array/:dev/stop', requireAdmin, asyncHandler(async (req, res) => {
   const path = _validMd(req.params.dev);
@@ -5687,16 +5739,39 @@ app.post('/api/raid/array/:dev/remove-disk', requireAdmin, asyncHandler(async (r
   res.json({ ok, output: stdout || stderr });
 }));
 
+// Löschen: aushängen, eigene fstab-Zeile und ARRAY-Zeile entfernen, stoppen,
+// Superblöcke löschen, initramfs erneuern. Bestätigung: Name des Arrays.
 app.delete('/api/raid/array/:dev', requireAdmin, asyncHandler(async (req, res) => {
   const path = _validMd(req.params.dev);
   if (!path) return res.status(400).json({ error: 'Ungültiger Array-Name' });
-  const { stdout: detail } = await raidExec(`mdadm --detail ${path} 2>/dev/null || echo ""`);
-  const diskPaths = (detail.match(/\/dev\/[a-z][a-z0-9]+/g) || []).filter(d => !d.startsWith('/dev/md'));
-  await raidExec(`mdadm --stop ${path} 2>&1`);
-  for (const d of [...new Set(diskPaths)]) {
-    await raidExec(`mdadm --zero-superblock ${d} 2>/dev/null || true`);
-  }
-  res.json({ ok: true });
+  const name = path.slice(5);
+  const warnings = await _diskLocked(`RAID ${name} löschen`, async () => {
+    const [model, status] = await Promise.all([_diskModel(), _raidStatus()]);
+    const arr = status.arrays.find((a) => a.name === name);
+    const plan = raidLib.planDelete(arr, { model, confirm: (req.body && req.body.confirm) || req.query.confirm });
+    const warn = [];
+    for (const st of plan.unmount) {
+      try { await _diskRun(st); } catch (e) {
+        if (/busy/i.test(e.message)) e.message = `${st.argv[1]} wird gerade benutzt (Container oder offene Dateien). Stoppe die Nutzer zuerst.`;
+        e.statusCode = 409;
+        throw e;
+      }
+    }
+    if (arr.fstab === 'hearth' && arr.fsUuid) {
+      const next = disksLib.fstabRemove(status.fstab, { uuid: arr.fsUuid });
+      if (next !== status.fstab) await _diskRun({ argv: disksLib.FSTAB_WRITE_ARGV, input: next });
+    }
+    await _diskRun(plan.stop);
+    for (const st of plan.zero) {
+      try { await _diskRun(st); } catch (e) { warn.push(e.message); }
+    }
+    if (arr.uuid) await _writeMdadmConf(status, (t) => raidLib.confRemove(t, arr.uuid));
+    const w = await _raidInitramfs(status);
+    if (w) warn.push(w);
+    _diskAudit(req, `RAID ${path} gelöscht (${plan.zero.map((z) => z.argv[2]).join(', ')})`);
+    return warn;
+  });
+  res.json({ ok: true, warnings });
 }));
 
 // ---------------------------------------------------------------------------
@@ -5724,6 +5799,14 @@ function _diskExecFake(file) {
     const state = JSON.parse(fs.readFileSync(file, 'utf8'));
     fs.appendFileSync(file + '.calls', JSON.stringify({ argv, input: input ?? null }) + '\n');
     const isStatus = argv[0] === 'sh' && argv[2] === disksLib.STATUS_ARGV[2];
+    const isRaid = argv[0] === 'sh' && argv[2] === raidLib.STATUS_ARGV[2];
+    if (isRaid) {
+      if (Array.isArray(state.raidQueue) && state.raidQueue.length) {
+        state.raid = state.raidQueue.shift();
+        fs.writeFileSync(file, JSON.stringify(state));
+      }
+      return state.raid != null ? { ok: true, stdout: state.raid, stderr: '' } : { ok: false, stdout: '', stderr: 'kein RAID-Status' };
+    }
     const key = isStatus ? 'status' : argv.join(' ');
     if (isStatus && Array.isArray(state.statusQueue) && state.statusQueue.length) {
       const next = state.statusQueue.shift();
@@ -5731,6 +5814,12 @@ function _diskExecFake(file) {
       fs.writeFileSync(file, JSON.stringify(state));
     }
     if (state.fail && state.fail[key]) return { ok: false, stdout: '', stderr: state.fail[key] };
+    // wechselnde Ausgaben (z. B. /proc/mdstat während der Synchronisation)
+    if (state.outQueue && Array.isArray(state.outQueue[key]) && state.outQueue[key].length) {
+      const next = state.outQueue[key].shift();
+      fs.writeFileSync(file, JSON.stringify(state));
+      return { ok: true, stdout: next, stderr: '' };
+    }
     return { ok: true, stdout: isStatus ? state.status : (state.out && state.out[key]) || '', stderr: '' };
   };
 }
