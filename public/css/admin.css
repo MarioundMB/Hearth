@@ -1534,3 +1534,55 @@ body.te-open { overflow: hidden; }
   .portfind input { width: 100%; }
   .portfind-pop { left: 0; right: 0; width: auto; }
 }
+
+/* ===== Partitionsmanager (Einstellungen › Speicher) ===== */
+.pm-h { display: flex; align-items: baseline; gap: 10px; }
+.pm-h .iconbtn { margin-left: auto; align-self: center; }
+.pm-disk { padding: 0; margin-bottom: 14px; overflow: hidden; }
+.pm-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 10px; flex-wrap: wrap; }
+.pm-title { flex: 1 1 220px; min-width: 0; }
+.pm-title .caption { overflow-wrap: anywhere; }
+.pm-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pm-badges .badge .icon { width: 12px; height: 12px; margin-right: 3px; }
+.pm-bar { display: flex; gap: 2px; height: 14px; margin: 0 16px 10px; border-radius: var(--radius-sm); overflow: hidden; background: var(--line); }
+.pm-seg { flex-basis: 0; min-width: 4px; cursor: pointer; }
+.pm-seg.mounted, .pm-swatch.mounted { background: var(--accent); }
+.pm-seg.fs, .pm-swatch.fs { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); }
+.pm-seg.raw, .pm-swatch.raw { background: var(--border-strong); }
+.pm-seg.sys, .pm-swatch.sys { background: var(--faint); }
+.pm-seg.free, .pm-swatch.free { background: repeating-linear-gradient(135deg, var(--line) 0 4px, var(--surface-hover) 4px 8px); box-shadow: inset 0 0 0 1px var(--border); }
+.pm-seg:hover { filter: brightness(1.1); }
+.pm-sysnote { margin: 0 16px 8px; }
+.pm-empty { margin: 0; padding: 4px 16px 14px; }
+.pm-dialog .modal-body > .caption:first-child { margin: 0 0 12px; }
+.pm-rows { border-top: 1px solid var(--line); }
+.pm-rows:empty { display: none; }
+.pm-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; align-items: center; gap: 6px 12px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.pm-rows .pm-row:first-child { border-top: 0; }
+.pm-swatch { width: 12px; height: 12px; border-radius: 3px; }
+.pm-main { min-width: 0; }
+.pm-name { font-size: 14px; font-weight: 500; color: var(--ink); }
+.pm-state { display: flex; align-items: center; gap: 6px; justify-content: flex-end; min-width: 0; }
+.pm-state .mono { overflow: hidden; text-overflow: ellipsis; }
+.pm-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pm-acts .btn.ghost.danger { color: var(--danger); }
+.pm-auto { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; cursor: pointer; }
+.pm-use { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.pm-use-bar { width: 120px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.pm-use-bar > span { display: block; height: 100%; background: var(--ok); }
+.pm-use-bar > span.hi { background: var(--warn); }
+.pm-flash { animation: pm-flash 1.2s ease-out; }
+@keyframes pm-flash { from { background: color-mix(in srgb, var(--accent) 18%, transparent); } to { background: transparent; } }
+.pm-dialog { max-width: 460px; }
+.pm-dialog .note { margin-bottom: 14px; }
+.pm-check { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 0 12px; cursor: pointer; }
+.pm-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.pm-err { margin: 4px 0 0; color: var(--danger); font-size: 13px; }
+.pm-spin { display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: pm-spin .8s linear infinite; }
+@keyframes pm-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .pm-flash, .pm-spin { animation: none; } }
+@media (max-width: 760px) {
+  .pm-row { grid-template-columns: 12px minmax(0, 1fr); }
+  .pm-state, .pm-acts { grid-column: 2; justify-content: flex-start; }
+  .pm-use-bar { width: 96px; }
+}
