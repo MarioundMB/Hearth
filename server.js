@@ -57,6 +57,7 @@ const portsLib = require('./lib/ports');
 const disksLib = require('./lib/disks');
 const mountsLib = require('./lib/mounts');
 const stacksLib = require('./lib/stacks');
+const networksLib = require('./lib/networks');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -7854,6 +7855,87 @@ app.delete(
 app.post('/api/images/prune', requireAdmin, asyncHandler(async (req, res) => {
   const result = await docker.pruneImages({ filters: JSON.stringify({ dangling: ['true'] }) });
   res.json({ ok: true, deleted: result.ImagesDeleted?.length || 0, freed: result.SpaceReclaimed || 0 });
+}));
+
+// ---------------------------------------------------------------------------
+// Docker-Netze – lesen für alle, ändern nur Admins
+// ---------------------------------------------------------------------------
+
+// Docker-Fehler mit lesbarer Meldung und passendem Status weiterreichen.
+function _dockerErr(e) {
+  const msg = e?.json?.message || e?.reason || e?.message || 'Docker-Fehler';
+  const err = new Error(msg.replace(/^\(HTTP code \d+\)\s*[^-]*-\s*/, ''));
+  err.statusCode = e?.statusCode && e.statusCode < 500 ? e.statusCode : (e?.statusCode === 500 ? 400 : 500);
+  return err;
+}
+
+async function _networkModels() {
+  const [list, containers] = await Promise.all([
+    docker.listNetworks(),
+    docker.listContainers({ all: true }).catch(() => []),
+  ]);
+  // listNetworks liefert die Container nicht mit; inspect je Netz schon.
+  const full = await Promise.all(list.map((n) => docker.getNetwork(n.Id).inspect().catch(() => n)));
+  return full.map((n) => networksLib.toModel(n, containers))
+    .sort((a, b) => (a.origin.kind === 'system') - (b.origin.kind === 'system') || a.name.localeCompare(b.name));
+}
+
+async function _findNetwork(idOrName) {
+  const all = await _networkModels();
+  return { all, net: all.find((n) => n.id === idOrName || n.name === idOrName) || null };
+}
+
+app.get('/api/networks', requireAuth, asyncHandler(async (req, res) => {
+  const networks = await _networkModels();
+  const out = { networks };
+  // Netzwerkkarten (für Macvlan und die Überschneidungsprüfung) nur für Admins.
+  if (req.session.role === 'admin') out.interfaces = networksLib.hostInterfaces(os.networkInterfaces());
+  res.json(out);
+}));
+
+app.post('/api/networks', requireAdmin, asyncHandler(async (req, res) => {
+  const existing = await _networkModels();
+  const opts = networksLib.planCreate(req.body, { existing, ifaces: networksLib.hostInterfaces(os.networkInterfaces()) });
+  const created = await docker.createNetwork(opts).catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true, id: created.id, name: opts.Name });
+}));
+
+app.delete('/api/networks/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const { net } = await _findNetwork(req.params.id);
+  networksLib.assertDeletable(net);
+  await docker.getNetwork(net.id).remove().catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true });
+}));
+
+// Aufräumen: ?dry=1 liefert nur die Liste. Gelöscht wird nur, was Hearth
+// selbst als unbenutzt sieht (keine System-Netze), nicht docker network prune.
+app.post('/api/networks/prune', requireAdmin, asyncHandler(async (req, res) => {
+  const list = networksLib.unused(await _networkModels());
+  if (req.query.dry === '1') return res.json({ networks: list.map((n) => ({ id: n.id, name: n.name, origin: n.origin })) });
+  const removed = [];
+  const failed = [];
+  for (const n of list) {
+    try { await docker.getNetwork(n.id).remove(); removed.push(n.name); }
+    catch (e) { failed.push({ name: n.name, error: _dockerErr(e).message }); }
+  }
+  res.json({ ok: true, removed, failed });
+}));
+
+app.post('/api/networks/:id/connect', requireAdmin, asyncHandler(async (req, res) => {
+  const { net } = await _findNetwork(req.params.id);
+  const ref = String(req.body?.container || '');
+  const ins = ref ? await docker.getContainer(ref).inspect().catch(() => null) : null;
+  if (ins) ins.name = (ins.Name || '').replace(/^\//, '');
+  const ep = networksLib.planConnect(net, ins, req.body);
+  await docker.getNetwork(net.id).connect({ Container: ins.Id, EndpointConfig: ep }).catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true });
+}));
+
+app.post('/api/networks/:id/disconnect', requireAdmin, asyncHandler(async (req, res) => {
+  const { net } = await _findNetwork(req.params.id);
+  const m = networksLib.assertDisconnectable(net, String(req.body?.container || ''));
+  await docker.getNetwork(net.id).disconnect({ Container: m.id, Force: false }).catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true });
 }));
 
 // ---------------------------------------------------------------------------
