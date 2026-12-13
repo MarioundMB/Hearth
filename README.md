@@ -71,7 +71,7 @@ Hearth is a lightweight, self-hosted Docker management panel — a clean, modern
 
 | | |
 |---|---|
-| 🐳 **Container Management** | Start, stop, restart, delete, view logs, edit ports/volumes/env |
+| 🐳 **Container Management** | Start, stop, restart, delete, view logs, edit ports/volumes/env; find the next free host port (checks stopped containers and the host too) |
 | 🔀 **Reverse Proxy** | Built-in Nginx — route domains to containers, SSL/Let's Encrypt, WebSocket |
 | 🛡 **Firewall** | UFW-based — rate limiting, rule ordering, live logs, outbound rules |
 | 🔒 **VPN** | WireGuard integration — one dialog per client: rename it without dropping the connection, reveal the QR code on click, download or copy the config, renew its keys. Flags clients not seen for 14 days. Warns when the VPN address sits behind the Cloudflare proxy (no UDP), when the connection has no public IPv4 of its own (DS-Lite/CGNAT), and when your home subnet collides with common Wi-Fi networks |

@@ -105,8 +105,16 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   - Wächter von außen: Hearth ruft jede Minute eine Ping-Adresse auf (z. B. healthchecks.io), die
     Seite zeigt den letzten erfolgreichen Ping.
   - Alle Meldungen stehen weiterhin im Archiv.
+- **Nächster freier Port:** Suchfeld im Kopf der Container-Seite. Startport eingeben (leer = 8080),
+  Enter drücken: Hearth nennt den nächsten freien Port und was die übersprungenen belegt (Container,
+  auch gestoppte, Hearth selbst oder ein anderes Programm auf dem Server). Dazu „Kopieren“,
+  „Nächster“ und „Neuer Container damit“ (trägt den Port im Dialog ein).
 
 ### Changed
+- Die automatische Port-Wahl beim Anlegen (App-Store, neuer Container) zählt jetzt auch Ports
+  gestoppter Container und Ports, auf denen auf dem Server schon etwas hört. Mehrere Ports in einem
+  Container bekommen nicht mehr denselben Ersatzport. Beim Bearbeiten behält ein Container seine
+  eigenen Ports.
 - Die Theme-Prüfung (`validateTheme`) liegt jetzt in `lib/theme-core.js`. Server und Browser prüfen
   damit mit demselben Code, auch geteilte Links.
 - Community-Stacks stehen jetzt im App-Store unter „Stacks aus der Community“. Der Hub verweist dorthin.
