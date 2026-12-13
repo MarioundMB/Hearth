@@ -64,7 +64,10 @@ test('toModel: Herkunft, Mitglieder, Löschbarkeit', () => {
   const empty = net.toModel(raw({ name: 'leer' }));
   assert.strictEqual(empty.origin.kind, 'other');
   assert.strictEqual(empty.canDelete, true);
-  assert.deepStrictEqual(net.unused([bridge, media, empty]).map((n) => n.name), ['leer']);
+  const emptyStack = net.toModel(raw({ name: 'hearth-alt', labels: { 'hearth.stack': 'alt' } }));
+  const emptyCompose = net.toModel(raw({ name: 'p_default', labels: { 'com.docker.compose.project': 'p' } }));
+  assert.strictEqual(emptyStack.canDelete, true);
+  assert.deepStrictEqual(net.unused([bridge, media, empty, emptyStack, emptyCompose]).map((n) => n.name), ['leer']);
 });
 
 test('planCreate: Bridge mit und ohne Subnetz', () => {
@@ -143,4 +146,48 @@ test('planConnect und Trennen', () => {
   assert.strictEqual(code(() => net.assertDeletable(n)), 409);
   assert.strictEqual(code(() => net.assertDeletable(bridge)), 403);
   assert.strictEqual(code(() => net.assertDeletable(null)), 404);
+});
+
+test('candidates: ohne Hearth, ohne host/none/container:', () => {
+  const r = net.candidates([
+    { Id: '1', Names: ['/b'], State: 'running', HostConfig: { NetworkMode: 'bridge' }, Labels: {} },
+    { Id: '2', Names: ['/a'], State: 'exited', HostConfig: { NetworkMode: 'hearth-media' }, Labels: {} },
+    { Id: '3', Names: ['/h'], HostConfig: { NetworkMode: 'host' }, Labels: {} },
+    { Id: '4', Names: ['/v'], HostConfig: { NetworkMode: 'container:x' }, Labels: {} },
+    { Id: '5', Names: ['/hearth'], HostConfig: { NetworkMode: 'bridge' }, Labels: { 'hearth.self': 'true' } },
+  ]);
+  assert.deepStrictEqual(r, [{ id: '2', name: 'a', state: 'exited' }, { id: '1', name: 'b', state: 'running' }]);
+});
+
+test('toModel: gestoppte Container zählen mit', () => {
+  const n = net.toModel(raw({ id: 'N1', name: 'apps', subnet: '10.40.0.0/24', containers: { c1: { Name: 'a', IPv4Address: '10.40.0.2/24' } } }), [
+    { Id: 'c1', Names: ['/a'], State: 'running', Labels: {}, NetworkSettings: { Networks: { apps: { NetworkID: 'N1', IPAddress: '10.40.0.2' } } } },
+    { Id: 'c2', Names: ['/b'], State: 'exited', Labels: {}, NetworkSettings: { Networks: { apps: { NetworkID: 'N1', IPAddress: '', IPAMConfig: { IPv4Address: '10.40.0.9' } } } } },
+    { Id: 'c3', Names: ['/c'], State: 'exited', Labels: {}, NetworkSettings: { Networks: { other: { NetworkID: 'N2' } } } },
+  ]);
+  assert.deepStrictEqual(n.containers.map((c) => [c.name, c.state, c.ipv4]), [['a', 'running', '10.40.0.2'], ['b', 'exited', '10.40.0.9']]);
+  assert.strictEqual(n.canDelete, false);
+  assert.throws(() => net.planConnect(n, { Id: 'c2', name: 'b', HostConfig: { NetworkMode: 'bridge' } }, {}), /schon/);
+  assert.throws(() => net.planConnect(n, { Id: 'c9', name: 'z', HostConfig: { NetworkMode: 'bridge' } }, { ip: '10.40.0.9' }), /hat schon/);
+});
+
+test('extraEndpoints: weitere Netze mit Alias und IP nach dem Neu-Erstellen', () => {
+  const nets = {
+    bridge: { Aliases: null },
+    apps: { Aliases: ['web', 'abcdef123456'], IPAMConfig: { IPv4Address: '10.77.0.50' } },
+    'hearth-media': { Aliases: ['jellyfin'] },
+    db: { Aliases: null, IPAMConfig: null },
+  };
+  const id = 'abcdef1234567890';
+  // Update: Haupt-Netz bleibt bridge
+  assert.deepStrictEqual(net.extraEndpoints(nets, { oldPrimary: 'bridge', newPrimary: 'bridge', oldId: id }), [
+    { name: 'apps', EndpointConfig: { Aliases: ['web'], IPAMConfig: { IPv4Address: '10.77.0.50' } } },
+    { name: 'hearth-media', EndpointConfig: { Aliases: ['jellyfin'] } },
+    { name: 'db', EndpointConfig: {} },
+  ]);
+  // Editor: von bridge nach apps gewechselt → bridge und apps nicht nochmal
+  assert.deepStrictEqual(net.extraEndpoints(nets, { oldPrimary: 'bridge', newPrimary: 'apps', oldId: id }).map((e) => e.name), ['hearth-media', 'db']);
+  assert.deepStrictEqual(net.extraEndpoints(nets, { oldPrimary: 'bridge', newPrimary: 'host' }), []);
+  assert.deepStrictEqual(net.extraEndpoints(nets, { newPrimary: 'container:vpn' }), []);
+  assert.deepStrictEqual(net.extraEndpoints(null, { newPrimary: 'bridge' }), []);
 });

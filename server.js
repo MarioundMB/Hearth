@@ -7159,7 +7159,7 @@ async function _recreateOnNewImage(c, info, h) {
   const wasRunning = info.State.Running;
   if (wasRunning) await c.stop().catch(() => {});
   const newC = await safeRecreateContainer(c, opts.name, opts, wasRunning);
-  await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, opts.HostConfig.NetworkMode);
+  await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, opts.HostConfig.NetworkMode, { oldId: info.Id });
   _updateCache = { ts: 0, data: null };
   return newC;
 }
@@ -7197,11 +7197,12 @@ async function safeRecreateContainer(oldC, originalName, createOpts, wasRunning)
 // .NetworkMode). Recreating a container for an update previously silently
 // dropped every network beyond that primary one — reconnect the rest here so
 // they survive image updates instead of reverting on every recreate.
-async function reconnectExtraNetworks(containerId, originalNetworks, primaryNetworkMode) {
-  const extra = Object.keys(originalNetworks || {}).filter((n) => n !== primaryNetworkMode);
-  for (const netName of extra) {
+// Alias und feste IP bleiben erhalten (lib/networks.js extraEndpoints).
+async function reconnectExtraNetworks(containerId, originalNetworks, primaryNetworkMode, { oldPrimary, oldId } = {}) {
+  const extra = networksLib.extraEndpoints(originalNetworks, { oldPrimary: oldPrimary ?? primaryNetworkMode, newPrimary: primaryNetworkMode, oldId });
+  for (const { name: netName, EndpointConfig } of extra) {
     try {
-      await docker.getNetwork(netName).connect({ Container: containerId });
+      await docker.getNetwork(netName).connect({ Container: containerId, EndpointConfig });
     } catch (e) {
       console.warn(`[UPDATE] Konnte Netzwerk '${netName}' nicht wieder verbinden:`, e.message);
     }
@@ -7661,6 +7662,9 @@ app.put(
     };
 
     const newC = await safeRecreateContainer(oldC, originalName, createOpts, wasRunning);
+    // Weitere Netze (über „Docker-Netze“ verbunden) gingen sonst verloren.
+    await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, createOpts.HostConfig.NetworkMode,
+      { oldPrimary: info.HostConfig?.NetworkMode, oldId: info.Id });
     const autoAssigned = resolvedPorts.filter(p => p._autoAssigned).map(p => ({ container: p.container, host: p.host }));
     res.json({ ok: true, id: newC.id, ...(autoAssigned.length ? { autoAssigned } : {}) });
   })
@@ -7869,15 +7873,16 @@ function _dockerErr(e) {
   return err;
 }
 
-async function _networkModels() {
+async function _networkModels(withContainers) {
   const [list, containers] = await Promise.all([
     docker.listNetworks(),
     docker.listContainers({ all: true }).catch(() => []),
   ]);
   // listNetworks liefert die Container nicht mit; inspect je Netz schon.
   const full = await Promise.all(list.map((n) => docker.getNetwork(n.Id).inspect().catch(() => n)));
-  return full.map((n) => networksLib.toModel(n, containers))
+  const models = full.map((n) => networksLib.toModel(n, containers))
     .sort((a, b) => (a.origin.kind === 'system') - (b.origin.kind === 'system') || a.name.localeCompare(b.name));
+  return withContainers ? { models, containers } : models;
 }
 
 async function _findNetwork(idOrName) {
@@ -7886,10 +7891,14 @@ async function _findNetwork(idOrName) {
 }
 
 app.get('/api/networks', requireAuth, asyncHandler(async (req, res) => {
-  const networks = await _networkModels();
-  const out = { networks };
-  // Netzwerkkarten (für Macvlan und die Überschneidungsprüfung) nur für Admins.
-  if (req.session.role === 'admin') out.interfaces = networksLib.hostInterfaces(os.networkInterfaces());
+  const { models, containers } = await _networkModels(true);
+  const out = { networks: models };
+  // Nur für Admins: Netzwerkkarten (Macvlan) und Container, die sich
+  // verbinden lassen (nicht Hearth selbst, nicht host/none/container:).
+  if (req.session.role === 'admin') {
+    out.interfaces = networksLib.hostInterfaces(os.networkInterfaces());
+    out.candidates = networksLib.candidates(containers);
+  }
   res.json(out);
 }));
 
