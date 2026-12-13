@@ -1303,3 +1303,35 @@ body.te-open { overflow: hidden; }
   .te-foot { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .te-row .te-hex { width: 76px; }
 }
+
+/* Theme veröffentlichen (public/js/theme-publish.js) */
+.tp-dialog { max-width: 600px; }
+.tp-body { display: flex; flex-direction: column; gap: 16px; }
+.tp-body .field { margin: 0; }
+.tp-previews { display: flex; gap: 12px; }
+.tp-mini-wrap { flex: 1; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.tp-mini-wrap figcaption { font-size: 12px; color: var(--faint); text-align: center; }
+.tp-mini { height: 96px; display: flex; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.tp-mini-side { width: 34px; display: flex; flex-direction: column; gap: 5px; }
+.tp-mini-side span { height: 5px; border-radius: 2px; background: var(--ink); opacity: .5; }
+.tp-mini-side .a { height: 8px; background: var(--accent); opacity: 1; }
+.tp-mini-card { flex: 1; display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); }
+.tp-mini-card span { height: 4px; border-radius: 2px; background: var(--ink); opacity: .45; }
+.tp-mini-card .l1 { width: 60%; height: 6px; opacity: 1; }
+.tp-mini-card .l2 { width: 80%; }
+.tp-mini-card .l3 { width: 70%; }
+.tp-mini-card .btn-a { align-self: flex-end; width: 36px; height: 10px; margin-top: auto; border-radius: 3px; background: var(--accent); opacity: 1; }
+.tp-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.tp-check { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; }
+.tp-check .icon { flex: none; width: 18px; height: 18px; }
+.tp-check.good .icon { color: var(--ok-text); }
+.tp-check.warn .icon { color: var(--warn); }
+.tp-check.bad .icon { color: var(--danger); }
+.tp-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.tp-err { color: var(--danger); }
+.tp-css { font-size: 12px; }
+.btn.tp-export { color: var(--accent-text); padding-left: 4px; padding-right: 4px; }
+@media (max-width: 600px) {
+  .tp-grid2 { grid-template-columns: minmax(0, 1fr); }
+  .tp-mini { height: 80px; }
+}

@@ -285,7 +285,7 @@
       root.setAttribute('data-pane', st.pane); update();
     });
     document.getElementById('te-save').addEventListener('click', save);
-    document.getElementById('te-export').addEventListener('click', exportJson);
+    document.getElementById('te-export').addEventListener('click', function () { exportJson(); });
     document.getElementById('te-publish').addEventListener('click', function () {
       if (!allOk()) return;
       if (typeof window.openThemePublish === 'function') window.openThemePublish(currentTheme());
@@ -372,9 +372,11 @@
     update();
   }
 
-  function exportJson() {
-    var theme = currentTheme();
-    var out = { id: theme.id, name: theme.name, author: '', description: '', modes: theme.modes };
+  // .json wie im Community-Katalog (id, name, author, description, modes)
+  function exportJson(theme, info) {
+    if (!theme || theme instanceof Event) theme = currentTheme();
+    info = info || {};
+    var out = { id: theme.id, name: theme.name, author: info.author || '', description: info.description || '', modes: theme.modes };
     var blob = new Blob([JSON.stringify(out, null, 2) + '\n'], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -383,19 +385,6 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
 
-  // Veröffentlichen: öffnet die Einreichung auf GitHub mit vorausgefüllten
-  // Feldern (der ausführliche Dialog kann diese Funktion ersetzen).
-  if (typeof window.openThemePublish !== 'function') {
-    window.openThemePublish = function (theme) {
-      var core = window.HearthThemeCore;
-      var css = core.MODE_NAMES.map(function (mode) {
-        return ':root[data-mode="' + mode + '"] { ' + core.TOKENS.map(function (n) { return '--' + n + ': ' + theme.modes[mode][n] + ';'; }).join(' ') + ' }';
-      }).join('\n');
-      var q = new URLSearchParams({ template: 'community-theme.yml', title: '[Community Theme] ' + theme.name, 'theme-name': theme.name, 'theme-css': css });
-      window.open('https://github.com/MarioundMB/Hearth/issues/new?' + q.toString(), '_blank', 'noopener');
-    };
-  }
-
   // Für Veröffentlichen und Tests
-  window.hearthThemeEditor = { state: function () { return st; }, theme: currentTheme, allOk: function () { return !!st && allOk(); } };
+  window.hearthThemeEditor = { state: function () { return st; }, theme: currentTheme, allOk: function () { return !!st && allOk(); }, exportJson: exportJson };
 })();
