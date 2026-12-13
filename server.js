@@ -54,6 +54,7 @@ const webpush = require('./lib/webpush');
 const notifyLib = require('./lib/notify');
 const { createContainerWatch } = require('./lib/container-watch');
 const portsLib = require('./lib/ports');
+const disksLib = require('./lib/disks');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -5518,6 +5519,263 @@ app.delete('/api/raid/array/:dev', requireAdmin, asyncHandler(async (req, res) =
   for (const d of [...new Set(diskPaths)]) {
     await raidExec(`mdadm --zero-superblock ${d} 2>/dev/null || true`);
   }
+  res.json({ ok: true });
+}));
+
+// ---------------------------------------------------------------------------
+// Partitionsmanager (Einstellungen › Speicher)
+// ---------------------------------------------------------------------------
+// Befehle laufen als argv ohne Shell in einem privilegierten Einweg-Container
+// per nsenter im Host (wie beim RAID). Vor jeder Änderung liest der Server den
+// Zustand neu und prüft die Regeln aus lib/disks.js: Systemplatte, eingehängt,
+// RAID/LVM/Swap, fremde fstab-Zeilen. Es läuft immer nur eine Aktion.
+// Für Tests: HEARTH_DISK_FAKE=<state.json> ersetzt die Ausführung.
+
+function _diskExecReal(argv, { input, timeout = 60_000 } = {}) {
+  return new Promise((resolve) => {
+    const args = ['run', '--rm', ...(input != null ? ['-i'] : []), '--privileged', '--pid=host', _hearthImage,
+      'nsenter', '-t', '1', '-m', '-u', '-n', '-i', '--', ...argv];
+    const child = require('child_process').execFile('docker', args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
+      resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || '') });
+    });
+    if (input != null) child.stdin.end(input);
+  });
+}
+
+function _diskExecFake(file) {
+  return async (argv, { input } = {}) => {
+    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.appendFileSync(file + '.calls', JSON.stringify({ argv, input: input ?? null }) + '\n');
+    const isStatus = argv[0] === 'sh' && argv[2] === disksLib.STATUS_ARGV[2];
+    const key = isStatus ? 'status' : argv.join(' ');
+    if (isStatus && Array.isArray(state.statusQueue) && state.statusQueue.length) {
+      const next = state.statusQueue.shift();
+      state.status = next;
+      fs.writeFileSync(file, JSON.stringify(state));
+    }
+    if (state.fail && state.fail[key]) return { ok: false, stdout: '', stderr: state.fail[key] };
+    return { ok: true, stdout: isStatus ? state.status : (state.out && state.out[key]) || '', stderr: '' };
+  };
+}
+
+const _diskExec = process.env.HEARTH_DISK_FAKE ? _diskExecFake(process.env.HEARTH_DISK_FAKE) : _diskExecReal;
+
+async function _diskRun(step) {
+  const r = await _diskExec(step.argv, { input: step.input, timeout: step.timeout });
+  if (!r.ok) {
+    const msg = (r.stderr || r.stdout || 'unbekannter Fehler').trim().split('\n').filter(Boolean).slice(-3).join(' · ').slice(0, 400);
+    const e = new Error(`${step.argv[0]}: ${msg}`);
+    e.statusCode = 500;
+    throw e;
+  }
+  return r;
+}
+
+async function _diskModel() {
+  const r = await _diskExec(disksLib.STATUS_ARGV, { timeout: 60_000 });
+  if (!r.stdout) {
+    const e = new Error('Laufwerke konnten nicht gelesen werden' + (r.stderr ? ': ' + r.stderr.trim().slice(0, 200) : ''));
+    e.statusCode = 502;
+    throw e;
+  }
+  const st = disksLib.parseStatus(r.stdout);
+  let dockerRoot = null;
+  try { dockerRoot = (await docker.info()).DockerRootDir || null; } catch (_) { /* ohne Docker */ }
+  const model = disksLib.buildModel(st, {
+    showLoop: process.env.HEARTH_DISKS_LOOP === '1',
+    protectPaths: [process.env.DATA_DIR || null, dockerRoot],
+  });
+  model.fstab = st.fstab;
+  return model;
+}
+
+let _diskBusy = null;
+async function _diskLocked(what, fn) {
+  if (_diskBusy) { const e = new Error(`Gerade läuft schon: ${_diskBusy}. Warte, bis das fertig ist.`); e.statusCode = 409; throw e; }
+  _diskBusy = what;
+  try { return await fn(); } finally { _diskBusy = null; }
+}
+
+function _diskAudit(req, text) {
+  const who = (req.session && req.session.user) || '?';
+  console.log(`[disks] ${who}: ${text}`);
+}
+
+async function _fstabWrite(model, change) {
+  const next = change(model.fstab || '');
+  if (next === (model.fstab || '')) return;
+  await _diskRun({ argv: disksLib.FSTAB_WRITE_ARGV, input: next });
+}
+
+// Neu einlesen, bis die Partition am erwarteten Startsektor da ist
+async function _diskWaitPart(diskName, startSector) {
+  for (let i = 0; i < 10; i++) {
+    const m = await _diskModel();
+    const d = m.disks.find((x) => x.name === diskName);
+    const p = d && d.parts.find((x) => x.startSector === startSector);
+    if (p) return { model: m, disk: d, part: p };
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  const e = new Error('Die neue Partition ist angelegt, aber noch nicht erschienen. Lade die Seite neu.');
+  e.statusCode = 500;
+  throw e;
+}
+
+async function _diskMountPart(model, part, autoMount) {
+  const target = disksLib.mountTarget(part, model);
+  for (const st of disksLib.planMount(part, target)) await _diskRun(st);
+  if (autoMount && part.uuid) await _fstabWrite(model, (txt) => disksLib.fstabAdd(txt, part.uuid, target, part.fstype));
+  return target;
+}
+
+app.get('/api/disks', requireAdmin, asyncHandler(async (req, res) => {
+  try {
+    const m = await _diskModel();
+    res.json({ available: true, busy: _diskBusy, disks: m.disks, mkfs: m.mkfs });
+  } catch (e) {
+    res.json({ available: false, busy: _diskBusy, error: e.message, disks: [], mkfs: [] });
+  }
+}));
+
+// Neue, leere GPT-Partitionstabelle (löscht alles auf dem Laufwerk)
+app.post('/api/disks/:name/table', requireAdmin, asyncHandler(async (req, res) => {
+  await _diskLocked('Partitionstabelle', async () => {
+    const model = await _diskModel();
+    const disk = disksLib.findDisk(model, req.params.name);
+    disksLib.assertWritable(disk);
+    for (const p of disk.parts) disksLib.assertPartFree(p);
+    if (disk.inUse) { const e = new Error(`${disk.path} wird gerade benutzt.`); e.statusCode = 409; throw e; }
+    disksLib.assertConfirm(req.body && req.body.confirm, disk.name);
+    for (const p of disk.parts) if (p.fstab === 'hearth') await _fstabWrite(model, (t) => disksLib.fstabRemove(t, { uuid: p.uuid }));
+    for (const st of disksLib.planNewTable(disk)) await _diskRun(st);
+    _diskAudit(req, `neue GPT-Tabelle auf ${disk.path}`);
+  });
+  res.json({ ok: true });
+}));
+
+// Partition im freien Bereich anlegen, optional formatieren und einhängen
+app.post('/api/disks/:name/partitions', requireAdmin, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const out = await _diskLocked('Neue Partition', async () => {
+    const model = await _diskModel();
+    const disk = disksLib.findDisk(model, req.params.name);
+    disksLib.assertWritable(disk);
+    if (!disk.table) { const e = new Error('Das Laufwerk hat noch keine Partitionstabelle.'); e.statusCode = 409; throw e; }
+    const fsType = disksLib.validFs(b.fs, model.mkfs);
+    const label = disksLib.validLabel(b.label, fsType);
+    const plan = disksLib.planCreate(disk, { startSector: b.startSector, size: b.size, fs: fsType });
+    for (const st of plan.steps) await _diskRun(st);
+    _diskAudit(req, `Partition auf ${disk.path} ab Sektor ${plan.startSector}, ${plan.sectors} Sektoren`);
+    // Ab hier existiert die Partition. Scheitert ein späterer Schritt, melden
+    // wir das als Hinweis statt als Fehler, damit niemand „Anlegen“ erneut
+    // drückt und eine zweite Partition entsteht.
+    let partName = null;
+    let mounted = null;
+    try {
+      let { model: m2, part } = await _diskWaitPart(disk.name, plan.startSector);
+      partName = part.name;
+      if (fsType) {
+        for (const st of disksLib.planFormat(part, fsType, label)) await _diskRun(st);
+        _diskAudit(req, `${part.path} formatiert (${fsType})`);
+        if (b.mount) {
+          ({ model: m2, part } = await _diskWaitPart(disk.name, plan.startSector));
+          mounted = await _diskMountPart(m2, part, !!b.autoMount);
+          _diskAudit(req, `${part.path} eingehängt unter ${mounted}`);
+        }
+      }
+    } catch (e) {
+      return { part: partName, mounted, warning: `Die Partition ist angelegt, aber: ${e.message}` };
+    }
+    return { part: partName, mounted };
+  });
+  res.json({ ok: true, ...out });
+}));
+
+app.post('/api/disks/partitions/:part/delete', requireAdmin, asyncHandler(async (req, res) => {
+  await _diskLocked('Partition löschen', async () => {
+    const model = await _diskModel();
+    const { disk, part } = disksLib.findPart(model, req.params.part);
+    disksLib.assertWritable(disk);
+    disksLib.assertPartFree(part);
+    disksLib.assertConfirm(req.body && req.body.confirm, part.name);
+    const steps = disksLib.planDelete(disk, part);
+    if (part.fstab === 'hearth') await _fstabWrite(model, (t) => disksLib.fstabRemove(t, { uuid: part.uuid }));
+    for (const st of steps) await _diskRun(st);
+    _diskAudit(req, `${part.path} gelöscht`);
+  });
+  res.json({ ok: true });
+}));
+
+app.post('/api/disks/partitions/:part/format', requireAdmin, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  await _diskLocked('Formatieren', async () => {
+    const model = await _diskModel();
+    const { disk, part } = disksLib.findPart(model, req.params.part);
+    disksLib.assertWritable(disk);
+    disksLib.assertPartFree(part);
+    const fsType = disksLib.validFs(b.fs, model.mkfs);
+    if (!fsType) { const e = new Error('Dateisystem wählen'); e.statusCode = 400; throw e; }
+    const label = disksLib.validLabel(b.label, fsType);
+    disksLib.assertConfirm(b.confirm, part.name);
+    if (part.fstab === 'hearth') await _fstabWrite(model, (t) => disksLib.fstabRemove(t, { uuid: part.uuid }));
+    for (const st of disksLib.planFormat(part, fsType, label)) await _diskRun(st);
+    _diskAudit(req, `${part.path} formatiert (${fsType})`);
+  });
+  res.json({ ok: true });
+}));
+
+app.post('/api/disks/partitions/:part/mount', requireAdmin, asyncHandler(async (req, res) => {
+  const target = await _diskLocked('Einhängen', async () => {
+    const model = await _diskModel();
+    const { disk, part } = disksLib.findPart(model, req.params.part);
+    disksLib.assertWritable(disk);
+    if (part.use) { const e = new Error(`${part.path} ist schon eingehängt oder in Benutzung.`); e.statusCode = 409; throw e; }
+    if (!part.mountable) { const e = new Error('Kein einhängbares Dateisystem. Formatiere die Partition zuerst.'); e.statusCode = 409; throw e; }
+    const t = await _diskMountPart(model, part, !!(req.body && req.body.autoMount));
+    _diskAudit(req, `${part.path} eingehängt unter ${t}`);
+    return t;
+  });
+  res.json({ ok: true, mounted: target });
+}));
+
+// Aushängen; die eigene fstab-Zeile fällt mit weg, sonst käme der Mount beim
+// nächsten Start zurück
+app.post('/api/disks/partitions/:part/unmount', requireAdmin, asyncHandler(async (req, res) => {
+  await _diskLocked('Aushängen', async () => {
+    const model = await _diskModel();
+    const { disk, part } = disksLib.findPart(model, req.params.part);
+    disksLib.assertWritable(disk);
+    if (part.system) { const e = new Error(`${part.path} gehört zum System.`); e.statusCode = 403; throw e; }
+    if (!part.mountpoints.length) { const e = new Error(`${part.path} ist nicht eingehängt.`); e.statusCode = 409; throw e; }
+    for (const st of disksLib.planUnmount(part)) {
+      try { await _diskRun(st); } catch (e) {
+        if (/busy/i.test(e.message)) e.message = `${part.mountpoints[0]} wird gerade benutzt (Container oder offene Dateien). Stoppe die Nutzer zuerst.`;
+        e.statusCode = 409;
+        throw e;
+      }
+    }
+    if (part.fstab === 'hearth') await _fstabWrite(model, (t) => disksLib.fstabRemove(t, { uuid: part.uuid }));
+    _diskAudit(req, `${part.path} ausgehängt`);
+  });
+  res.json({ ok: true });
+}));
+
+// Beim Start einhängen an/aus (nur eigene fstab-Zeile)
+app.post('/api/disks/partitions/:part/automount', requireAdmin, asyncHandler(async (req, res) => {
+  const on = !!(req.body && req.body.on);
+  await _diskLocked('fstab', async () => {
+    const model = await _diskModel();
+    const { disk, part } = disksLib.findPart(model, req.params.part);
+    disksLib.assertWritable(disk);
+    if (part.fstab === 'other') { const e = new Error(`${part.path} steht schon in /etc/fstab (nicht von Hearth).`); e.statusCode = 409; throw e; }
+    if (on) {
+      if (!part.mountpoints.length || !part.uuid) { const e = new Error('Erst einhängen, dann „Beim Start einhängen“.'); e.statusCode = 409; throw e; }
+      await _fstabWrite(model, (t) => disksLib.fstabAdd(t, part.uuid, part.mountpoints[0], part.fstype));
+    } else {
+      await _fstabWrite(model, (t) => disksLib.fstabRemove(t, { uuid: part.uuid }));
+    }
+    _diskAudit(req, `${part.path} beim Start einhängen: ${on ? 'an' : 'aus'}`);
+  });
   res.json({ ok: true });
 }));
 
