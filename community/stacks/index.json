@@ -25,7 +25,7 @@
             { "key": "MYSQL_HOST", "value": "nextcloud-db" },
             { "key": "MYSQL_DATABASE", "value": "nextcloud" },
             { "key": "MYSQL_USER", "value": "nextcloud" },
-            { "key": "MYSQL_PASSWORD", "value": "changeme" },
+            { "key": "MYSQL_PASSWORD", "value": "{secret:db}" },
             { "key": "REDIS_HOST", "value": "nextcloud-redis" }
           ]
         },
@@ -34,15 +34,16 @@
           "name": "MariaDB",
           "description": "Database for Nextcloud",
           "image": "mariadb:10.11",
-          "matchImages": ["mariadb"],
+          "matchImages": [],
           "matchNames": ["nextcloud-db", "nextcloud_db"],
           "ports": [],
           "volumes": [{ "host": "{config}/nextcloud-db", "container": "/var/lib/mysql" }],
+          "cmd": ["--transaction-isolation=READ-COMMITTED", "--log-bin=binlog", "--binlog-format=ROW"],
           "env": [
-            { "key": "MYSQL_ROOT_PASSWORD", "value": "changeme_root" },
+            { "key": "MYSQL_ROOT_PASSWORD", "value": "{secret:db-root}" },
             { "key": "MYSQL_DATABASE", "value": "nextcloud" },
             { "key": "MYSQL_USER", "value": "nextcloud" },
-            { "key": "MYSQL_PASSWORD", "value": "changeme" }
+            { "key": "MYSQL_PASSWORD", "value": "{secret:db}" }
           ]
         },
         {
@@ -50,12 +51,11 @@
           "name": "Redis",
           "description": "Cache for Nextcloud",
           "image": "redis:alpine",
-          "matchImages": ["redis"],
+          "matchImages": [],
           "matchNames": ["nextcloud-redis", "nextcloud_redis"],
           "ports": [],
           "volumes": [],
-          "env": [],
-          "optional": true
+          "env": []
         }
       ],
       "paths": {
@@ -111,16 +111,17 @@
           "image": "ghcr.io/immich-app/immich-server:release",
           "matchImages": ["immich-app/immich-server"],
           "matchNames": ["immich-server", "immich_server"],
-          "ports": [{ "host": "2283", "container": "3001" }],
+          "ports": [{ "host": "2283", "container": "2283" }],
           "volumes": [
-            { "host": "{photos}", "container": "/usr/src/app/upload" }
+            { "host": "{photos}", "container": "/data" }
           ],
           "env": [
             { "key": "DB_HOSTNAME", "value": "immich-postgres" },
             { "key": "DB_USERNAME", "value": "postgres" },
-            { "key": "DB_PASSWORD", "value": "postgres" },
+            { "key": "DB_PASSWORD", "value": "{secret:db}" },
             { "key": "DB_DATABASE_NAME", "value": "immich" },
-            { "key": "REDIS_HOSTNAME", "value": "immich-redis" }
+            { "key": "REDIS_HOSTNAME", "value": "immich-redis" },
+            { "key": "IMMICH_MACHINE_LEARNING_URL", "value": "http://immich-machine-learning:3003" }
           ]
         },
         {
@@ -132,35 +133,36 @@
           "matchNames": ["immich-machine-learning", "immich_machine_learning"],
           "ports": [],
           "volumes": [{ "host": "{config}/immich-ml-cache", "container": "/cache" }],
-          "env": [],
+          "env": [{ "key": "MACHINE_LEARNING_MODEL_REVISION", "value": "v2" }],
           "optional": true
         },
         {
           "key": "immich-postgres",
           "name": "PostgreSQL",
           "description": "Database for Immich",
-          "image": "tensorchord/pgvecto-rs:pg14-v0.2.0",
-          "matchImages": ["pgvecto-rs", "postgres"],
+          "image": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0",
+          "matchImages": ["immich-app/postgres", "tensorchord/pgvecto-rs"],
           "matchNames": ["immich-postgres", "immich_postgres"],
           "ports": [],
           "volumes": [{ "host": "{config}/immich-db", "container": "/var/lib/postgresql/data" }],
           "env": [
-            { "key": "POSTGRES_PASSWORD", "value": "postgres" },
+            { "key": "POSTGRES_PASSWORD", "value": "{secret:db}" },
             { "key": "POSTGRES_USER", "value": "postgres" },
-            { "key": "POSTGRES_DB", "value": "immich" }
-          ]
+            { "key": "POSTGRES_DB", "value": "immich" },
+            { "key": "POSTGRES_INITDB_ARGS", "value": "--data-checksums" }
+          ],
+          "extra": { "shmSize": 134217728 }
         },
         {
           "key": "immich-redis",
           "name": "Redis",
           "description": "Cache for Immich",
-          "image": "redis:6.2-alpine",
-          "matchImages": ["redis"],
+          "image": "valkey/valkey:9",
+          "matchImages": [],
           "matchNames": ["immich-redis", "immich_redis"],
           "ports": [],
           "volumes": [],
-          "env": [],
-          "optional": true
+          "env": []
         }
       ],
       "paths": {
@@ -192,6 +194,10 @@
           "env": [
             { "key": "PAPERLESS_REDIS", "value": "redis://paperless-redis:6379" },
             { "key": "PAPERLESS_DBHOST", "value": "paperless-db" },
+            { "key": "PAPERLESS_DBPASS", "value": "{secret:db}" },
+            { "key": "PAPERLESS_SECRET_KEY", "value": "{secret:key}" },
+            { "key": "PAPERLESS_ADMIN_USER", "value": "admin" },
+            { "key": "PAPERLESS_ADMIN_PASSWORD", "value": "{secret:admin}" },
             { "key": "PAPERLESS_OCR_LANGUAGE", "value": "deu+eng" },
             { "key": "PAPERLESS_TIME_ZONE", "value": "Europe/Berlin" }
           ]
@@ -201,14 +207,14 @@
           "name": "PostgreSQL",
           "description": "Database for Paperless",
           "image": "postgres:15",
-          "matchImages": ["postgres"],
+          "matchImages": [],
           "matchNames": ["paperless-db", "paperless_db"],
           "ports": [],
           "volumes": [{ "host": "{config}/paperless-db", "container": "/var/lib/postgresql/data" }],
           "env": [
             { "key": "POSTGRES_DB", "value": "paperless" },
             { "key": "POSTGRES_USER", "value": "paperless" },
-            { "key": "POSTGRES_PASSWORD", "value": "paperless" }
+            { "key": "POSTGRES_PASSWORD", "value": "{secret:db}" }
           ]
         },
         {
@@ -216,7 +222,7 @@
           "name": "Redis",
           "description": "Broker for Paperless",
           "image": "redis:7",
-          "matchImages": ["redis"],
+          "matchImages": [],
           "matchNames": ["paperless-redis"],
           "ports": [],
           "volumes": [],
