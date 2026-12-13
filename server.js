@@ -45,6 +45,7 @@ const { createTaskStore } = require('./lib/tasks');
 const restartLoop = require('./lib/restart-loop');
 const themeLib = require('./lib/theme');
 const themeCore = require('./lib/theme-core');
+const ghSubmissions = require('./lib/gh-submissions');
 const vpnLib = require('./lib/vpn');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
@@ -4804,7 +4805,42 @@ const THEME_SUBMISSIONS_MAX = 50;
 const _submissionOut = (x) => ({
   id: x.id, name: x.name, themeId: x.themeId, author: x.author || '', description: x.description || '',
   submittedAt: x.submittedAt, issue: x.issue || null, modes: x.modes,
+  state: x.state || 'prepared', reason: x.reason || '', actionFailed: !!x.actionFailed,
+  prNumber: x.prNumber || null, checkedAt: x.checkedAt || null,
 });
+
+// State from the public GitHub API, no token. Asked at most every 10 minutes
+// (a manual refresh at most once a minute); answers are cached with their
+// ETag inside the client, and the rate limit is respected.
+const _ghSubs = ghSubmissions.createClient({ fetch: (...a) => fetch(...a), api: process.env.HEARTH_GITHUB_API || undefined });
+let _ghSubsAt = 0, _ghSubsLimitedUntil = 0, _ghSubsError = '';
+const GH_SUBS_TTL = 10 * 60 * 1000, GH_SUBS_MIN = 60 * 1000;
+
+app.get('/api/themes/submissions/status', requireAuth, asyncHandler(async (req, res) => {
+  const list = runtimeConfig.themeSubmissions || [];
+  const age = Date.now() - _ghSubsAt;
+  const due = list.length && (age > GH_SUBS_TTL || (req.query.refresh && age > GH_SUBS_MIN));
+  if (due) {
+    _ghSubsAt = Date.now();
+    try {
+      const publishedNames = (_commThemesCache || []).map((x) => x.name);
+      const r = await _ghSubs.check(list, { publishedNames });
+      _ghSubsLimitedUntil = r.rateLimitedUntil || 0;
+      _ghSubsError = '';
+      if (Object.keys(r.updates).length) {
+        saveConfig({ themeSubmissions: (runtimeConfig.themeSubmissions || []).map((x) => (r.updates[x.id] ? { ...x, ...r.updates[x.id] } : x)) });
+      }
+    } catch (e) {
+      _ghSubsError = e.message;
+    }
+  }
+  res.json({
+    submissions: (runtimeConfig.themeSubmissions || []).map(_submissionOut),
+    checkedAt: _ghSubsAt ? new Date(_ghSubsAt).toISOString() : null,
+    rateLimitedUntil: _ghSubsLimitedUntil > Date.now() ? new Date(_ghSubsLimitedUntil).toISOString() : null,
+    error: _ghSubsError || null,
+  });
+}));
 
 app.get('/api/themes/submissions', requireAuth, (req, res) => {
   res.json((runtimeConfig.themeSubmissions || []).map(_submissionOut));

@@ -150,3 +150,40 @@ test('theme submissions are remembered', async (t) => {
   assert.equal(r.status, 200);
   assert.equal((await srv.request('GET', '/api/themes/submissions')).body.length, 0);
 });
+
+// „Meine Einreichungen“: Stand über die GitHub-API (hier ein kleiner Ersatz)
+test('submission status comes from GitHub and is stored', async (t) => {
+  const http = require('node:http');
+  let hits = 0;
+  const fake = http.createServer((req, res) => {
+    hits++;
+    const path = req.url.split('?')[0];
+    const send = (body) => { res.writeHead(200, { 'content-type': 'application/json', 'x-ratelimit-remaining': '50', etag: '"' + path + '"' }); res.end(JSON.stringify(body)); };
+    if (path === '/repos/MarioundMB/Hearth/issues') return send([{ number: 77, title: '[Community Theme] Wald', created_at: new Date().toISOString() }]);
+    if (path === '/repos/MarioundMB/Hearth/issues/77') return send({ number: 77, state: 'closed' });
+    if (path === '/repos/MarioundMB/Hearth/issues/77/comments') return send([{ user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString(), body: '❌ **Automated validation failed.** Please edit:\n\n- Theme name is missing.' }]);
+    res.writeHead(404); res.end('{}');
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  t.after(() => fake.close());
+  const core = require('../lib/theme-core');
+  const srv = await startServer({ env: { HEARTH_GITHUB_API: `http://127.0.0.1:${fake.address().port}` } });
+  t.after(() => srv.stop());
+  // ohne Einreichungen: keine Anfrage an GitHub
+  let r = await srv.request('GET', '/api/themes/submissions/status');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.submissions, []);
+  assert.equal(hits, 0);
+  await srv.request('POST', '/api/themes/submissions', { name: 'Wald', description: 'x', modes: core.buildTheme('Wald', {}).modes });
+  r = await srv.request('GET', '/api/themes/submissions/status?refresh=1');
+  assert.equal(r.status, 200, r.text);
+  const s = r.body.submissions[0];
+  assert.equal(s.issue, 77);
+  assert.equal(s.state, 'rejected');
+  assert.equal(s.reason, 'Theme name is missing.');
+  assert.equal(srv.readConfig().themeSubmissions[0].state, 'rejected', 'stored');
+  // zwischengespeichert: gleich danach keine neue Anfrage
+  const n = hits;
+  await srv.request('GET', '/api/themes/submissions/status?refresh=1');
+  assert.equal(hits, n);
+});
