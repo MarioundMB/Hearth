@@ -7,8 +7,8 @@ if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang
 // Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
 // Adresse (#containers …), damit Zurück und Neu laden funktionieren.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
-const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn'];
+const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'networks', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
+const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn', 'networks'];
 const VIEW_LOADERS = {
   overview:   () => { renderOverview(); loadVpnStale(); },
   containers: () => { loadContainers(); loadStackGroups(); },
@@ -18,6 +18,7 @@ const VIEW_LOADERS = {
   proxy:      () => loadProxyAllViews(),
   firewall:   () => loadFirewall(),
   vpn:        () => loadVpn(),
+  networks:   () => loadNetworks(),
   settings:   () => openSettings(),
   'theme-editor': () => loadThemeEditor(),
   community:  () => loadHub(),
@@ -93,7 +94,7 @@ document.getElementById('mtabs').addEventListener('click', (e) => {
 
 function openMoreSheet() {
   const items = [
-    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'],
+    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['networks', t('net.tab')],
     ['files', t('tab.files')], ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
   ];
   const list = document.getElementById('more-list');
@@ -106,7 +107,7 @@ function openMoreSheet() {
 }
 
 // "+" unten rechts (Handy): löst den Primärknopf der Seite aus
-const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn' };
+const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn', networks: 'net-add-btn' };
 function updateFab(name) {
   const fab = document.getElementById('fab');
   const id = FAB_TARGET[name];
@@ -577,6 +578,16 @@ function populateEditForm(ins) {
     }
   }
   netSel.value = nm;
+  // Alle Docker-Netze zur Auswahl (nicht nur das aktuelle), ohne die Wahl zu ändern
+  api('GET', '/api/networks').then(({ networks }) => {
+    const have = new Set([...netSel.options].map((o) => o.value));
+    for (const n of networks || []) {
+      if (have.has(n.name) || !n.canConnect || n.origin?.kind === 'system') continue;
+      const opt = document.createElement('option');
+      opt.value = n.name; opt.textContent = n.name;
+      netSel.appendChild(opt);
+    }
+  }).catch(() => {});
 
   // Hearth-Labels
   const l = ins.Config?.Labels || {};
