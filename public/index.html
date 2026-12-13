@@ -4,7 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hearth · Dienste</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icons/favicon.ico" sizes="48x48" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6f5f3" media="(prefers-color-scheme: light)" />
     <script>(function(){var d=document.documentElement;try{var p=d.getAttribute('data-mode-pref')||localStorage.getItem('hearth-mode');if(p!=='light'&&p!=='dark')p=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.setAttribute('data-mode',p)}catch(e){d.setAttribute('data-mode','dark')}})();</script>
     <script src="/js/mode.js"></script>
     <link rel="stylesheet" href="/css/style.css" />
@@ -14,7 +18,6 @@
       .guest { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
       .guest-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--line); }
       .guest-brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 16px; }
-      .guest-brand .brand-mark { width: 26px; height: 26px; }
       .guest-tools { display: flex; align-items: center; gap: 8px; }
       .guest-tools .input { height: 36px; width: auto; font-size: 13px; padding: 0 8px; }
       .guest-main { padding: 48px 0 64px; display: flex; flex-direction: column; gap: 28px; }
@@ -42,7 +45,7 @@
     <div class="guest">
       <header class="guest-head">
         <div class="guest-brand">
-          <svg class="brand-mark" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="var(--accent)"/><path d="M7 19V11.5L13 7l6 4.5V19h-4v-4.5h-4V19z" fill="var(--on-accent)"/></svg>
+          <svg class="logo-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path class="lm-ink" d="M10 41V23a14 14 0 0 1 28 0v18M6 41h36"/><path class="lm-acc" d="M17 24.5l6.5 5.5-6.5 5.5"/><rect class="lm-glow" x="25.5" y="33.4" width="8" height="3.6" rx="1.5"/><path class="lm-flame" transform="translate(29.5 32.4) scale(.46) translate(-24 -37)" d="M24 37c-4.6 0-7-3-7-6.2 0-3.6 2.8-5.3 3.8-8.8 1.3 1.6 2.3 2.4 3.2 2.6.2-2.2 1.2-4.2 3-5.6.4 4.2 4 6.6 4 11.8 0 3.2-2.4 6.2-7 6.2z"/></svg>
           <span id="guest-server-name">Hearth</span>
         </div>
         <div class="guest-tools">

@@ -29,3 +29,43 @@ test('no fonts or styles from outside', () => {
     assert.doesNotMatch(f, /fonts\.googleapis|fonts\.gstatic/);
   }
 });
+
+// Logo „Terminal im Kamin“ (public/icons/README.md): Kopfzeilen für Favicon,
+// Apple-Icon und Browserleiste, das Zeichen inline mit Token-Farben, und vom
+// alten Haus-Logo bleibt nichts übrig.
+const HEAD_ICONS = [
+  /<link rel="icon" href="\/icons\/favicon\.svg" type="image\/svg\+xml"/,
+  /<link rel="icon" href="\/icons\/favicon\.ico" sizes="48x48"/,
+  /<link rel="apple-touch-icon" href="\/icons\/apple-touch-icon\.png"/,
+  /<meta name="theme-color" content="#0f1012" media="\(prefers-color-scheme: dark\)"/,
+  /<meta name="theme-color" content="#f6f5f3" media="\(prefers-color-scheme: light\)"/,
+];
+
+test('every page links the new icons and both theme colors', () => {
+  for (const f of pages) {
+    const html = read(f);
+    for (const re of HEAD_ICONS) assert.match(html, re, `${f}: ${re} missing`);
+  }
+});
+
+test('the logo is inline with token colors, the old one is gone', () => {
+  const withMark = ['admin.html', 'index.html', 'login.html', 'setup.html', 'setup-access.html', 'access-restricted.html'];
+  for (const f of withMark) {
+    const html = read(f);
+    assert.match(html, /<svg class="logo-mark[^"]*" viewBox="0 0 48 48"/, `${f}: logo missing`);
+    // Farben kommen aus dem CSS, nicht fest im Zeichen
+    for (const m of html.match(/<svg class="logo-mark[\s\S]*?<\/svg>/g)) {
+      assert.doesNotMatch(m, /(fill|stroke)="#/, `${f}: fixed colour in logo`);
+    }
+  }
+  assert.equal((read('admin.html').match(/class="logo-mark/g) || []).length, 2, 'sidebar + mobile head');
+  const css = fs.readFileSync(path.join(PUB, 'css', 'style.css'), 'utf8');
+  assert.match(css, /\.logo-mark \.lm-ink \{[^}]*stroke: var\(--ink\)/);
+  assert.match(css, /\.logo-mark \.lm-acc \{[^}]*stroke: var\(--accent\)/);
+  assert.match(css, /\.logo-mark \.lm-flame \{[^}]*fill: var\(--accent\)/);
+  for (const f of [...pages.map(read), css]) {
+    assert.doesNotMatch(f, /M7 19V11\.5L13 7l6 4\.5V19h-4v-4\.5h-4V19z/);
+    assert.doesNotMatch(f, /brand-mark|src="\/favicon\.svg"|href="\/favicon\.svg"/);
+  }
+  assert.ok(!fs.existsSync(path.join(PUB, 'favicon.svg')), 'old public/favicon.svg still there');
+});
