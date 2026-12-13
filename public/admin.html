@@ -444,6 +444,7 @@
                 <div data-i18n="vpn.hostMissingText">Trag deine öffentliche Adresse oder Domain ein, sonst können sich Clients nicht verbinden.</div></div>
                 <button class="btn sm" type="button" onclick="document.getElementById('vpn-settings-btn').click()" data-i18n="vpn.hostSetNow">Jetzt festlegen</button>
               </div>
+              <div class="vpn-checks" id="vpn-checks"></div>
 
               <section class="vpn-facts">
                 <div><div class="k" data-i18n="vpn.server">Server-Adresse</div><div class="v" id="vpn-server">–</div></div>
@@ -505,12 +506,14 @@
                     <label data-i18n="vpn.hostLabel">Server-Adresse (VPN_HOST)</label>
                     <input class="input" id="vpn-settings-host" placeholder="z.B. vpn.example.com oder 91.66.194.215" />
                     <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="vpn.hostHint">Wird in neu erstellte/aktualisierte Client-Configs als Endpoint eingetragen.</div>
+                    <div class="vpn-set-cf" id="vpn-set-cf" hidden></div>
                   </div>
                   <div class="field">
                     <label data-i18n="firewall.port">Port</label>
                     <input class="input" id="vpn-settings-port" type="number" min="1" max="65535" placeholder="51820" />
-                    <div class="muted" style="font-size:12px;margin-top:4px" data-i18n="vpn.portHint">Jede Änderung hier erfordert einen kurzen Neustart des VPN-Containers — bereits verbundene Clients werden kurz getrennt.</div>
                   </div>
+                  <div class="note vpn-set-lan" id="vpn-set-lan"></div>
+                  <div class="note warn vpn-set-restart"><div class="note-text" data-i18n="vpn.portHint">Jede Änderung hier erfordert einen kurzen Neustart des VPN-Containers — bereits verbundene Clients werden kurz getrennt.</div></div>
                 </div>
                 <div class="modal-foot" style="justify-content:space-between">
                   <button class="btn ghost" data-close data-i18n="modal.cancel">Abbrechen</button>
@@ -1921,11 +1924,11 @@
               </div>
             </div>
             <div class="cf-field">
-              <label class="cf-field-label">Public IP</label>
-              <div class="cf-field-sub">Used for DNS A records</div>
+              <label class="cf-field-label" for="s-cf-ip" data-i18n="cf.publicIp">Öffentliche IP</label>
+              <div class="cf-field-sub" data-i18n="cf.publicIpSub">Für DNS-A-Einträge. Leer lassen, dann erkennt Hearth sie selbst.</div>
               <div style="display:flex;gap:6px">
-                <input class="input" id="s-cf-ip" placeholder="auto-detect" autocomplete="off" style="flex:1" />
-                <button class="btn sm ghost" onclick="cfDetectPublicIp(this)">Detect</button>
+                <input class="input" id="s-cf-ip" data-i18n-ph="cf.publicIpAuto" placeholder="automatisch" autocomplete="off" style="flex:1" />
+                <button class="btn sm ghost" type="button" onclick="cfDetectPublicIp(this)" data-i18n="cf.detect">Erkennen</button>
               </div>
             </div>
             <div class="cf-field">
@@ -1937,6 +1940,7 @@
               </div>
             </div>
           </div>
+          <div class="dyndns-box" id="dyndns-box"></div>
         </div>
         <div class="modal-foot">
           <button class="btn ghost" data-close data-i18n="modal.cancel">Cancel</button>
@@ -2763,6 +2767,7 @@
     <script src="/js/theme-editor.js"></script>
     <script src="/js/theme-publish.js"></script>
     <script src="/js/community-hub.js"></script>
+    <script src="/js/vpn-checks.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
