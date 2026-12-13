@@ -53,6 +53,7 @@ const vpnLib = require('./lib/vpn');
 const webpush = require('./lib/webpush');
 const notifyLib = require('./lib/notify');
 const { createContainerWatch } = require('./lib/container-watch');
+const portsLib = require('./lib/ports');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -1816,23 +1817,60 @@ function getTemperatures() {
 // ---------------------------------------------------------------------------
 // Port-Konflikt Auflösung
 // ---------------------------------------------------------------------------
-async function findFreeHostPort(desired) {
-  let port = Math.max(1, parseInt(desired) || 8080);
-  if (!port || port > 65535) return port;
-  try {
-    const containers = await docker.listContainers({ all: true });
-    const used = new Set([PORT, PROXY_PORT, HTTP_PORT, GUEST_PORT]);
-    containers.forEach(c => (c.Ports || []).forEach(p => { if (p.PublicPort) used.add(p.PublicPort); }));
-    while (used.has(port)) port++;
-  } catch (_) {}
-  return port;
+// Host-Ports gestoppter Container kommen aus inspect (die Liste nennt sie nur
+// bei laufenden). Die Bindings einer Container-Id ändern sich nicht, daher
+// genügt ein Cache je Id.
+const _portBindCache = new Map();
+async function _usedHostPorts({ exclude } = {}) {
+  const own = [
+    { port: PORT, label: 'Hearth' },
+    { port: GUEST_PORT, label: 'Hearth (Gäste-Ansicht)' },
+    { port: HTTP_PORT, label: 'Hearth (Proxy HTTP)' },
+    { port: PROXY_PORT, label: 'Hearth (Proxy HTTPS)' },
+  ];
+  let list = [];
+  let dockerOk = true;
+  try { list = await docker.listContainers({ all: true }); } catch (_) { dockerOk = false; }
+  list = list.filter((c) => c.Id !== exclude);
+  const todo = list.filter((c) => c.State !== 'running' && !_portBindCache.has(c.Id));
+  for (let i = 0; i < todo.length; i += 8) {
+    await Promise.all(todo.slice(i, i + 8).map(async (c) => {
+      try { _portBindCache.set(c.Id, portsLib.containerPorts({}, await docker.getContainer(c.Id).inspect())); } catch (_) { /* weg oder kaputt */ }
+    }));
+  }
+  if (dockerOk) {
+    const live = new Set(list.map((c) => c.Id));
+    for (const id of _portBindCache.keys()) if (!live.has(id) && id !== exclude) _portBindCache.delete(id);
+  }
+  const containers = list.map((c) => {
+    const ports = portsLib.containerPorts(c, null);
+    if (c.State !== 'running') for (const n of _portBindCache.get(c.Id) || []) ports.add(n);
+    return { name: ((c.Names && c.Names[0]) || '').replace(/^\//, '') || c.Id.slice(0, 12), running: c.State === 'running', ports };
+  });
+  return { used: portsLib.usedMap(own, containers), dockerOk };
 }
 
-async function resolvePortConflicts(ports) {
+async function findFreeHostPort(desired, { exclude, taken } = {}) {
+  const want = portsLib.validPort(parseInt(desired, 10));
+  if (!want) return Math.max(1, parseInt(desired, 10) || 8080);
+  try {
+    const { used } = await _usedHostPorts({ exclude });
+    for (const n of taken || []) if (!used.has(n)) used.set(n, { by: 'request', name: '' });
+    const r = await portsLib.nextFree(want, used);
+    return r.port || want;
+  } catch (_) { return want; }
+}
+
+// `exclude`: Id des Containers, der gerade neu erstellt wird – seine eigenen
+// Ports gelten nicht als belegt. Ports derselben Anfrage blockieren sich
+// gegenseitig, damit nicht zwei Zeilen denselben freien Port bekommen.
+async function resolvePortConflicts(ports, { exclude } = {}) {
   const resolved = [];
+  const taken = new Set();
   for (const p of (ports || [])) {
     if (!p.host || !p.container) { resolved.push(p); continue; }
-    const free = await findFreeHostPort(p.host);
+    const free = await findFreeHostPort(p.host, { exclude, taken });
+    taken.add(Number(free));
     resolved.push({ ...p, host: String(free), _autoAssigned: free !== Number(p.host) });
   }
   return resolved;
@@ -7040,6 +7078,18 @@ async function _restartLoopInfo(containers) {
   return out;
 }
 
+// Nächster freier Host-Port ab `from` (Standard 8080). Belegt sind Ports von
+// Containern (auch gestoppten), von Hearth selbst und alles, worauf auf dem
+// Host schon etwas hört.
+app.get('/api/ports/next-free', requireAuth, asyncHandler(async (req, res) => {
+  const raw = req.query.from == null || req.query.from === '' ? 8080 : req.query.from;
+  const from = portsLib.validPort(String(raw).trim());
+  if (!from) return res.status(400).json({ error: 'Port muss zwischen 1 und 65535 liegen' });
+  const { used, dockerOk } = await _usedHostPorts();
+  const r = await portsLib.nextFree(from, used);
+  res.json({ from, port: r.port, skipped: r.skipped, skippedCount: r.skippedCount, docker: dockerOk });
+}));
+
 app.get(
   '/api/containers',
   requireAuth,
@@ -7110,7 +7160,7 @@ app.put(
     if (wasRunning) await oldC.stop().catch(() => {});
 
     // Port-Bindings aufbauen (mit automatischer Konflikt-Auflösung)
-    const resolvedPorts = await resolvePortConflicts(b.ports);
+    const resolvedPorts = await resolvePortConflicts(b.ports, { exclude: info.Id });
     const portBindings = {}, exposedPorts = {};
     resolvedPorts.forEach((p) => {
       if (!p.container) return;
