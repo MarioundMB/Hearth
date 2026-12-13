@@ -37,10 +37,27 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Die Kontrastberechnung ist ein gemeinsames Modul für Server und Browser (`lib/theme-core.js`).
   Was der Editor ohne Problem anzeigt, nimmt der Server an.
 
+- **VPN-Prüfungen:**
+  - Liegt die VPN-Adresse in einer Cloudflare-Zone und steht dort auf „Proxied“, warnt die VPN-Seite
+    (Cloudflare leitet kein UDP weiter) und bietet „Auf DNS only stellen“ an. Fehlt der Eintrag oder
+    zeigt er auf eine alte IP, legt Hearth ihn auf Knopfdruck als „DNS only“ an bzw. korrigiert ihn.
+  - Beim Setzen der Server-Adresse bietet der Dialog an, den A-Eintrag bei Cloudflare gleich als
+    „DNS only“ anzulegen.
+  - DS-Lite- und CGNAT-Erkennung: öffentliche IP (ipify) und WAN-Adresse des Routers (UPnP, nur
+    lesend) werden verglichen, dazu 100.64.0.0/10 und die DS-Lite-Adresse 192.0.0.2. Der Hinweis nennt
+    „Dual Stack beim Anbieter anfragen“ und „VPN über IPv6“ (mit Knopf für den AAAA-Eintrag).
+  - Doppeltes NAT (Router hinter Router) bekommt einen eigenen Hinweis.
+  - Die VPN-Einstellungen sagen, ob dein Heimnetz 192.168.0.0/24 oder 192.168.1.0/24 nutzt. Diese
+    Netze sind in fremden WLANs häufig und kollidieren dort.
+- **DynDNS** (Proxy-Einstellungen › Cloudflare): hält alle von Hearth angelegten Einträge auf der
+  aktuellen öffentlichen IP, Intervall 1–60 Minuten, „Jetzt prüfen“, Ergebnis in den Aufgaben.
+  Anfangs aus.
+
 ### Changed
 - Community-Stacks stehen jetzt im App-Store unter „Stacks aus der Community“. Der Hub verweist dorthin.
 - Der kleine Ladekreis (Dreieck mit Lauflicht) wurde gefüllt schwarz gezeichnet. Jetzt läuft das
   Licht an der Kante entlang; mit „Bewegung reduzieren“ steht es still.
+- Proxy-Einstellungen: „Public IP“ und „Detect“ sind übersetzt.
 - **Neues Logo „Terminal im Kamin“:** ein Kaminbogen auf der Herdplatte, darin ein Prompt `>_`, auf
   dem Unterstrich eine kleine Flamme. Steht in der Seitenleiste, in der Kopfzeile am Handy, auf
   Login, Einrichtung und Gäste-Ansicht. Es nimmt die Farben des Themes an (Linien Textfarbe,
