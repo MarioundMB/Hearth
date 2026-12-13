@@ -10,7 +10,7 @@ if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
 const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn'];
 const VIEW_LOADERS = {
-  overview:   () => renderOverview(),
+  overview:   () => { renderOverview(); loadVpnStale(); },
   containers: () => { loadContainers(); loadStackGroups(); },
   store:      () => { renderStore(); loadCommunityStacks(); },
   images:     () => loadImages(),
@@ -5191,48 +5191,35 @@ async function loadVpn() {
     list.innerHTML = `<div class="empty"><strong>${esc(t('vpn.emptyTitle'))}</strong><br><span class="muted">${esc(t('vpn.emptyText'))}</span></div>`;
     return;
   }
-  const label = (p) => p.name.replace(/^peer_/, '');
-  list.innerHTML = `<table class="t cards kv"><thead><tr>
+  list.innerHTML = `<table class="t cards kv vpn-peers"><thead><tr>
       <th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('vpn.colAddress'))}</th>
       <th scope="col">${esc(t('vpn.colLastSeen'))}</th><th scope="col">${esc(t('vpn.colTraffic'))}</th>
       <th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th>
     </tr></thead><tbody>${peers.map((p) => {
       const recent = p.handshake && (Date.now() / 1000 - p.handshake) < 180;
-      const seen = p.handshake ? relTime(p.handshake * 1000) : t('vpn.never');
+      const seen = recent ? t('vpn.connected') : p.handshake ? relTime(p.handshake * 1000) : t('vpn.never');
+      const cls = recent ? 'ok' : p.stale ? 'warn' : 'off';
       const traffic = p.rx || p.tx ? `↓ ${fmtBytes(p.rx)} · ↑ ${fmtBytes(p.tx)}` : '–';
       const own = !p.pubkey;
-      return `<tr>
-        <th scope="row"><div class="name"><span class="avatar">${ico('user', 'icon icon-sm')}</span><div class="name-main"><div class="title">${esc(label(p))}</div></div></div></th>
-        <td data-label="${esc(t('vpn.colAddress'))}"><span class="mono">${esc(p.address || '–')}</span></td>
-        <td data-label="${esc(t('vpn.colLastSeen'))}"><span class="status ${recent ? 'ok' : 'off'}"><span class="dot"></span>${esc(recent ? t('vpn.connected') : seen)}</span></td>
+      const label = p.label || p.name;
+      return `<tr${own ? ` class="vpn-row" data-vpn-open="${esc(p.name)}"` : ''}>
+        <th scope="row"><div class="name"><span class="avatar">${ico('user', 'icon icon-sm')}</span><div class="name-main">
+          ${own ? `<button class="vpn-name-btn title" type="button" data-vpn-open="${esc(p.name)}">${esc(label)}</button>` : `<div class="title">${esc(label)}</div>`}
+          ${p.stale ? `<div class="sub vpn-stale">${esc(t('vpn.c.stale'))}</div>` : ''}</div></div></th>
+        <td data-label="${esc(t('vpn.colAddress'))}"><span class="mono">${esc((p.address || '–').replace(/\/32$/, ''))}</span></td>
+        <td data-label="${esc(t('vpn.colLastSeen'))}"><span class="status ${cls}"><span class="dot"></span>${esc(seen)}</span></td>
         <td data-label="${esc(t('vpn.colTraffic'))}"><span class="mono muted">${esc(traffic)}</span></td>
-        <td>${own ? `<div class="actions">
-          <button class="ib" type="button" data-vpn-qr="${esc(p.name)}" title="${esc(t('vpn.showQr'))}" aria-label="${esc(t('vpn.showQr'))}">${ico('image')}</button>
-          <a class="ib" href="/api/vpn/peers/${encodeURIComponent(p.name)}/conf" download="${esc(p.name)}.conf" title="${esc(t('vpn.downloadConf'))}" aria-label="${esc(t('vpn.downloadConf'))}">${ico('download')}</a>
-          <button class="ib danger" type="button" data-vpn-del="${esc(p.name)}" title="${esc(t('vpn.deleteClient'))}" aria-label="${esc(t('vpn.deleteClient'))}">${ico('trash')}</button>
-        </div>` : ''}</td>
+        <td>${own ? `<div class="actions"><button class="btn sm" type="button" data-vpn-open="${esc(p.name)}" aria-label="${esc(t('vpn.c.openAria', { name: label }))}">${esc(t('vpn.c.open'))}</button></div>` : ''}</td>
       </tr>`;
     }).join('')}</tbody></table>`;
 }
 
+// A click anywhere on a client's row opens its dialog; the name and
+// "Öffnen" are real buttons for keyboard and screen reader users.
 document.getElementById('vpn-peers-list').addEventListener('click', (e) => {
-  const qr = e.target.closest('[data-vpn-qr]');
-  if (qr) return openVpnQr(qr.dataset.vpnQr);
-  const del = e.target.closest('[data-vpn-del]');
-  if (del) return vpnDeletePeer(del.dataset.vpnDel, del);
+  const el = e.target.closest('[data-vpn-open]');
+  if (el && !e.target.closest('a')) openVpnQr(el.dataset.vpnOpen);
 });
-
-let _vpnCurrentPeer = null;
-
-async function openVpnQr(name) {
-  _vpnCurrentPeer = name;
-  document.getElementById('vpn-qr-title').textContent = `${t('vpn.clientTitle')}: ${name}`;
-  document.getElementById('vpn-edit-name').value = name.replace(/^peer_/, '');
-  document.getElementById('vpn-qr-png').src = `/api/vpn/peers/${encodeURIComponent(name)}/qr?t=${Date.now()}`;
-  document.getElementById('vpn-qr-download').href = `/api/vpn/peers/${encodeURIComponent(name)}/conf`;
-  document.getElementById('vpn-qr-download').setAttribute('download', `${name}.conf`);
-  openModal('modal-vpn-qr');
-}
 
 document.getElementById('vpn-add-peer-btn')?.addEventListener('click', async function () {
   const name = prompt(t('vpn.addClientPrompt'));
@@ -5252,43 +5239,6 @@ document.getElementById('vpn-add-peer-btn')?.addEventListener('click', async fun
     btn.textContent = t('vpn.addClient');
   }
 });
-
-document.getElementById('vpn-rename-btn')?.addEventListener('click', async function () {
-  const newName = document.getElementById('vpn-edit-name').value.trim();
-  if (!newName || !_vpnCurrentPeer) return;
-  const btn = this;
-  btn.disabled = true;
-  btn.textContent = t('vpn.restarting');
-  try {
-    const { name: newDir } = await api('PATCH', `/api/vpn/peers/${encodeURIComponent(_vpnCurrentPeer)}`, { name: newName });
-    toast(t('vpn.renamed'));
-    await loadVpn();
-    openVpnQr(newDir);
-  } catch (e) {
-    toast(e.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Speichern';
-  }
-});
-
-async function vpnDeletePeer(name, btn) {
-  if (!name) return;
-  if (!await hearthConfirm({ title: t('vpn.deleteConfirm', { name: name.replace(/^peer_/, '') }), text: t('vpn.deleteConfirmText'), confirm: t('confirm.delete') })) return;
-  if (btn) btn.disabled = true;
-  try {
-    await api('DELETE', `/api/vpn/peers/${encodeURIComponent(name)}`);
-    toast(t('vpn.deleted'));
-    closeModal('modal-vpn-qr');
-    await loadVpn();
-  } catch (e) {
-    toast(e.message, 'error');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-document.getElementById('vpn-delete-btn')?.addEventListener('click', function () { vpnDeletePeer(_vpnCurrentPeer, this); });
 
 document.getElementById('vpn-settings-btn')?.addEventListener('click', () => {
   document.getElementById('vpn-settings-host').value = _vpnLastStatus?.host || '';
@@ -7104,8 +7054,27 @@ function renderOverviewHead() {
   sub.textContent = parts.join(' · ');
 }
 
+// VPN clients with no contact for more than 14 days (server caches 5 min).
+let _vpnStale = [];
+let _vpnStaleAt = 0;
+async function loadVpnStale(force) {
+  if (!force && Date.now() - _vpnStaleAt < 5 * 60e3) return;
+  _vpnStaleAt = Date.now();
+  try { _vpnStale = await api('GET', '/api/vpn/stale'); } catch (_) { _vpnStale = []; }
+  if (_currentView === 'overview') renderOverview();
+}
+
 function _attentionItems() {
   const items = [];
+  for (const v of _vpnStale || []) {
+    items.push({
+      title: t('overview.vpnStale', { name: v.label || v.name }),
+      sub: v.handshake ? t('overview.vpnStaleSub', { when: relTime(v.handshake * 1000) })
+        : t('overview.vpnStaleNever', { when: v.createdAt ? relTime(Date.parse(v.createdAt)) : '' }),
+      warn: true, action: t('vpn.c.open'),
+      run: () => { showView('vpn'); openVpnQr(v.name); },
+    });
+  }
   for (const c of _cdListData || []) {
     if (_updateMap[c.id]?.hasUpdate) {
       items.push({ title: t('overview.updateFor', { name: c.name }), sub: c.image, mono: true,
