@@ -109,6 +109,16 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Enter drücken: Hearth nennt den nächsten freien Port und was die übersprungenen belegt (Container,
   auch gestoppte, Hearth selbst oder ein anderes Programm auf dem Server). Dazu „Kopieren“,
   „Nächster“ und „Neuer Container damit“ (trägt den Port im Dialog ein).
+- **Partitionsmanager** unter Einstellungen › Speicher: jedes Laufwerk mit Modell, Größe, Art
+  (NVMe, SSD, Festplatte, USB) und einem Balken aus Partitionen und freiem Platz, je Partition
+  Dateisystem, Bezeichnung, Belegung und Mountpunkt.
+  - Partitionstabelle anlegen (GPT), Partition im freien Bereich anlegen (ganzer Bereich oder Größe
+    in GB, gleich formatieren und unter `/mnt/<Bezeichnung>` einhängen), formatieren (ext4, XFS,
+    Btrfs, exFAT, FAT32, NTFS, je nachdem, was auf dem Server installiert ist), löschen,
+    einhängen, aushängen und „Beim Start einhängen“ (eigene Zeile in `/etc/fstab` mit `nofail`).
+  - Die Platte mit `/`, `/boot`, Docker oder den Hearth-Daten bleibt unverändert, ebenso
+    Partitionen, die eingehängt, Swap, Teil eines RAID oder LVM sind oder von Hand in `/etc/fstab`
+    stehen. Löschen, Formatieren und Neu-Partitionieren brauchen den Gerätenamen als Bestätigung.
 
 ### Changed
 - Die automatische Port-Wahl beim Anlegen (App-Store, neuer Container) zählt jetzt auch Ports
@@ -137,6 +147,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   echte Serverfehler bleiben 500.
 
 ### Migration
+- Partitionsmanager: keine neuen Config-Felder. Vor jeder Änderung an `/etc/fstab` legt Hearth
+  `/etc/fstab.hearth-bak` an und ändert nur Zeilen mit dem Kommentar `# hearth`.
 - Neue Felder `notify` (Ereignisse, Ruhezeiten, Kanäle, Wächter), `pushSubs: []` und
   `knownDevices: []`. Ohne eigene Einstellung gelten die Standardwerte; vorhandene Einstellungen
   bleiben unverändert. Das alte „Externe Benachrichtigungen (Bald)“ entfällt.
