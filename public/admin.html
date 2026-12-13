@@ -135,6 +135,13 @@
               </div>
               <div class="page-actions">
                 <label class="searchbox"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><span class="sr-only" data-i18n="containers.search">Container suchen</span><input type="search" id="containers-search" data-i18n-ph="search.short" placeholder="Suchen …"><kbd>/</kbd></label>
+                <form class="searchbox portfind" id="portfind" role="search" autocomplete="off" novalidate>
+                  <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 2.5l-1.4 11M11.2 2.5l-1.4 11M2.5 5.8h11M2 10.2h11"/></svg>
+                  <label class="sr-only" for="portfind-from" data-i18n="ports.label">Nächsten freien Port suchen ab</label>
+                  <input type="text" id="portfind-from" inputmode="numeric" maxlength="5" data-i18n-ph="ports.ph" placeholder="Freier Port ab 8080">
+                  <button type="submit" class="portfind-go" data-i18n-title="ports.go" title="Nächsten freien Port suchen" data-i18n-aria-label="ports.go" aria-label="Nächsten freien Port suchen"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+                  <div class="portfind-pop" id="portfind-pop" role="status" aria-live="polite" hidden></div>
+                </form>
                 <button class="btn ghost" id="refresh-containers" data-i18n-title="nav.refresh" title="Aktualisieren" aria-label="Aktualisieren"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 11-1.5-3.6M13 2.5v3h-3"/></svg></button>
                 <button class="btn" id="topbar-updates" style="display:none" onclick="updateAllContainers()"></button>
                 <button class="btn primary has-fab" id="new-container" data-i18n="containers.new">Neuer Container</button>
@@ -2774,6 +2781,7 @@
     <script src="/js/vpn-checks.js"></script>
     <script src="/js/vpn-client.js"></script>
     <script src="/js/notify-settings.js"></script>
+    <script src="/js/port-find.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
