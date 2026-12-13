@@ -1,6 +1,6 @@
 FROM node:20-alpine
 
-RUN apk add --no-cache nginx nginx-mod-stream git docker-cli docker-compose openssl curl socat util-linux \
+RUN apk add --no-cache nginx nginx-mod-stream git docker-cli docker-compose openssl curl socat util-linux rclone \
  && git config --global --add safe.directory /app/repo \
  && curl https://get.acme.sh | sh 2>/dev/null || true
 

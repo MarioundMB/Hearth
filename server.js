@@ -20,7 +20,9 @@ const dns = require('dns').promises;
 const path = require('path');
 const fs = require('fs');
 const fsp = require('fs/promises');
-const { PassThrough } = require('stream');
+const { PassThrough, Readable, Transform } = require('stream');
+const { pipeline: streamPipeline } = require('stream/promises');
+const zlib = require('zlib');
 const crypto = require('crypto');
 const os = require('os');
 const { exec, execFile, spawn } = require('child_process');
@@ -59,6 +61,7 @@ const raidLib = require('./lib/raid');
 const mountsLib = require('./lib/mounts');
 const stacksLib = require('./lib/stacks');
 const networksLib = require('./lib/networks');
+const backupLib = require('./lib/backup');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -313,6 +316,15 @@ if (typeof runtimeConfig.raidConfCleaned !== 'boolean') {
   const m = { raidConfCleaned: false };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
+// Backup (1.7.0): aus, kein Server, täglich 03:00, Hearth-Einstellungen,
+// 7 Sicherungen behalten. Ergänzt, was einer älteren Fassung fehlt.
+{
+  const r = backupLib.migrate(runtimeConfig.backup);
+  if (r.changed) {
+    const m = { backup: r.value };
+    if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+  }
+}
 // Notifications outside the panel (1.7.0): which events, quiet hours,
 // channels (all off), push devices and known login devices (none yet).
 {
@@ -326,7 +338,7 @@ if (typeof runtimeConfig.raidConfCleaned !== 'boolean') {
 // Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
 // as failed; a few kinds are settled further down once we know more (a
 // Hearth update that restarted us, a Linux run in its own host unit).
-const _tasks = createTaskStore({ file: TASKS_PATH, redact: (t) => stacksLib.redactSecrets(cloudflare.redact(t, runtimeConfig), runtimeConfig.stackSecrets) });
+const _tasks = createTaskStore({ file: TASKS_PATH, redact: (t) => backupLib.redact(stacksLib.redactSecrets(cloudflare.redact(t, runtimeConfig), runtimeConfig.stackSecrets), runtimeConfig.backup) });
 const _interruptedTasks = _tasks.load();
 
 // A certificate that was still being requested when Hearth stopped will
@@ -6230,11 +6242,11 @@ function _rememberPanelUrl(req) {
 
 // ── Sources ──────────────────────────────────────────────────────────────
 // Notifications Hearth already raises in the bell (all about updates).
-const _NOTIF_EVENT = { update: 'updates', 'update-done': 'updateDone', 'linux-update-done': 'updateDone', 'linux-reboot': 'updateDone', 'dpkg-broken': 'updateDone', error: 'updateDone' };
+const _NOTIF_EVENT = { update: 'updates', 'update-done': 'updateDone', 'linux-update-done': 'updateDone', 'linux-reboot': 'updateDone', 'dpkg-broken': 'updateDone', error: 'updateDone', 'backup-failed': 'backup' };
 function _notifToEvent(type, title, body, action) {
   const event = _NOTIF_EVENT[type];
   if (!event) return;
-  notifyEvent({ event, key: `${type}:${title}`, title, body, url: action?.section === 'updates' ? '/admin?go=updates#settings' : '/admin#overview' });
+  notifyEvent({ event, key: `${type}:${title}`, title, body, url: ['updates', 'backup'].includes(action?.section) ? `/admin?go=${action.section}#settings` : '/admin#overview' });
 }
 
 // Containers: stopped unexpectedly or in a restart loop (Docker events).
@@ -7312,6 +7324,350 @@ async function runContainerAutoUpdate(name) {
 
   await recreateOnNewImage(c, info);
   return { updated: true, name };
+}
+
+// ---------------------------------------------------------------------------
+// Backup (Einstellungen › Backup): Hearth's own files and the folders the
+// admin picked, encrypted, to a server of their choice via rclone. The
+// rules live in lib/backup.js; this part runs rclone and the schedule.
+// ---------------------------------------------------------------------------
+const RCLONE_BIN = process.env.HEARTH_RCLONE || 'rclone';
+const BACKUP_CONF = process.env.HEARTH_BACKUP_CONF || path.join(path.dirname(CONFIG_PATH), 'hearth.backup-rclone.conf');
+// Never walk into these, even if FILES_ROOT is /host and someone picks /.
+const BACKUP_SKIP = ['/proc', '/sys', '/dev', '/run', '/host/proc', '/host/sys', '/host/dev', '/host/run'];
+const BACKUP_TICK_MS = parseInt(process.env.HEARTH_BACKUP_TICK_MS, 10) || 30_000;
+let _backupTaskId = null;      // while a run is going
+let _backupIcloud = null;      // { state, at } between the two iCloud sign-in steps
+let _rcloneVer;                // undefined: not checked yet, '': missing
+
+function _rcloneMsg(stderr) {
+  const lines = String(stderr || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const hit = [...lines].reverse().find((l) => /ERROR|CRITICAL|Failed|failed|error/.test(l)) || lines[lines.length - 1] || '';
+  return hit.replace(/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}\s+/, '').replace(/^(ERROR|CRITICAL|NOTICE)\s*:\s*/, '').slice(0, 400);
+}
+
+// Starts rclone with Hearth's own config. Returns { child, done }; done
+// resolves with { stdout, stderr } or rejects with rclone's error line.
+function _rcloneSpawn(args, { timeout = 120_000 } = {}) {
+  const argv = ['--config', BACKUP_CONF, '--ask-password=false', ...args];
+  const js = /\.[cm]?js$/.test(RCLONE_BIN);
+  const child = spawn(js ? process.execPath : RCLONE_BIN, js ? [RCLONE_BIN, ...argv] : argv, { stdio: ['pipe', 'pipe', 'pipe'] });
+  child.stdin.on('error', () => { /* rclone ended first; its exit code tells why */ });
+  const done = new Promise((resolve, reject) => {
+    let out = '', err = '';
+    child.stdout.on('data', (d) => { if (out.length < 8e6) out += d; });
+    child.stderr.on('data', (d) => { err = (err + d).slice(-8000); });
+    const timer = timeout ? setTimeout(() => child.kill('SIGKILL'), timeout) : null;
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(e.code === 'ENOENT' ? _httpError('rclone fehlt. Aktualisiere Hearth, dann ist es dabei.', 503) : e);
+    });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve({ stdout: out, stderr: err });
+      const msg = _rcloneMsg(err) || (signal ? 'Zeitüberschreitung' : `rclone endete mit Code ${code}`);
+      reject(Object.assign(new Error(backupLib.redact(msg, runtimeConfig.backup)), { statusCode: 502, stdout: out }));
+    });
+  });
+  return { child, done };
+}
+
+function _rclone(args, { input = '', timeout } = {}) {
+  const { child, done } = _rcloneSpawn(args, { timeout });
+  child.stdin.end(input);
+  return done;
+}
+
+async function _rcloneVersion() {
+  if (_rcloneVer !== undefined) return _rcloneVer;
+  try {
+    const { stdout } = await _rclone(['version'], { timeout: 15_000 });
+    _rcloneVer = (/rclone v?([\d.]+)/.exec(stdout) || [])[1] || 'unknown';
+  } catch (_) { _rcloneVer = ''; }
+  return _rcloneVer;
+}
+
+// rclone's own password scrambling, read from stdin (never on the command
+// line, where ps would show it).
+async function _rcloneObscure(pw) {
+  const { stdout } = await _rclone(['obscure', '-'], { input: String(pw), timeout: 15_000 });
+  return stdout.trim();
+}
+
+async function _writeBackupConf(b) {
+  const text = b.target?.type ? await backupLib.buildConf(b.target, b.secrets, _rcloneObscure) : '';
+  await fsp.writeFile(BACKUP_CONF, text, { mode: 0o600 });
+  await fsp.chmod(BACKUP_CONF, 0o600).catch(() => {});
+}
+
+function _backupExclude(abs) {
+  return BACKUP_SKIP.some((p) => abs === p || abs.startsWith(p + '/'));
+}
+
+// The folders the admin picked, as paths below FILES_ROOT. FILES_ROOT itself
+// is not allowed (that would be everything, at /host the whole machine).
+function _backupCheckPaths(list) {
+  if (!Array.isArray(list)) throw _httpError('Ordnerliste fehlt.');
+  if (list.length > 50) throw _httpError('Höchstens 50 Ordner.');
+  const out = [];
+  for (const raw of list) {
+    const rel = '/' + String(raw || '').trim().replace(/\\/g, '/').split('/').filter(Boolean).join('/');
+    let abs;
+    try { abs = safeResolve(rel); } catch (e) { throw _httpError(`${rel}: ${e.message}`); }
+    if (abs === FILES_ROOT || rel === '/') throw _httpError('Wähle Unterordner, nicht den ganzen Speicher.');
+    if (!out.includes(rel)) out.push(rel);
+  }
+  return out;
+}
+
+// What goes into the archive: a README, Hearth's files under hearth/, the
+// chosen folders under files/<path>.
+async function _backupItems(b) {
+  const items = [{ name: 'README.txt', data: backupLib.README(backupLib.PBKDF2_ITER), mode: 0o644 }];
+  if (b.include?.hearth !== false) {
+    const dir = path.dirname(CONFIG_PATH);
+    let names = [];
+    try { names = (await fsp.readdir(dir)).filter(backupLib.isHearthFile).sort(); } catch (_) {}
+    for (const n of names) items.push({ name: `hearth/${n}`, abs: path.join(dir, n) });
+    for (const [label, abs] of [['nginx-certs', CERTS_DIR], ['nginx-auth', AUTH_DIR]]) {
+      if (fs.existsSync(abs)) items.push({ name: `hearth/${label}`, abs });
+    }
+  }
+  for (const rel of b.include?.paths || []) {
+    let abs;
+    try { abs = safeResolve(rel); } catch (_) { continue; }
+    items.push({ name: 'files' + rel, abs, rel });
+  }
+  return items;
+}
+
+function _fmtSize(n) {
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i && n < 10 ? 1 : 0)} ${u[i]}`;
+}
+
+function _backupSaveLast(last) {
+  saveConfig({ backup: { ...runtimeConfig.backup, last } });
+}
+
+// One run, as a task. trigger: 'manual' | 'schedule'.
+function startBackupRun(trigger = 'manual') {
+  const b = runtimeConfig.backup || {};
+  if (_backupTaskId) throw _httpError('Ein Backup läuft schon.', 409);
+  if (!backupLib.isConfigured(b)) throw _httpError('Richte zuerst einen Backup-Server ein.', 409);
+  if (!b.passphrase) throw _httpError('Lege zuerst ein Passwort für die Verschlüsselung fest.', 409);
+  const subject = backupLib.remoteSpec(b.target);
+  let taskId = null;
+  const done = runTask({ kind: 'backup', subject, steps: ['backupPrepare', 'backupUpload', 'backupCleanup'], meta: { trigger } }, async (h) => {
+    taskId = h.id;
+    _backupTaskId = h.id;
+    const started = new Date();
+    const tz = scheduleTimezone();
+    const file = backupLib.fileName(started, tz);
+    const t = b.target;
+    let uploaded = false;
+    try {
+      h.step('backupPrepare', subject);
+      if (!(await _rcloneVersion())) throw _httpError('rclone fehlt. Aktualisiere Hearth, dann ist es dabei.', 503);
+      if (!fs.existsSync(BACKUP_CONF)) await _writeBackupConf(b);
+      await _rclone(['mkdir', backupLib.remoteSpec(t)], { timeout: 120_000 });
+      const items = await _backupItems(b);
+      const missing = (b.include?.paths || []).filter((rel) => !items.some((i) => i.rel === rel));
+      for (const rel of missing) h.log(`Übersprungen (ungültig): ${rel}`);
+      const total = await backupLib.measure(items, { exclude: _backupExclude });
+      h.log(`${total.files} Dateien, ${_fmtSize(total.bytes)} vor dem Packen`);
+
+      h.step('backupUpload', file);
+      const skipped = [];
+      let read = 0, sent = 0;
+      const onBytes = (n) => {
+        read += n;
+        h.progress(total.bytes ? Math.min(99, (read / total.bytes) * 100) : 0, `${_fmtSize(read)} / ${_fmtSize(total.bytes)}`);
+      };
+      const onSkip = (name, e) => { skipped.push(name); if (skipped.length <= 20) h.log(`Übersprungen: ${name} (${e.code || e.message})`); };
+      const { child, done: rc } = _rcloneSpawn(['rcat', backupLib.remoteFile(t, file)], { timeout: 0 });
+      const chain = [
+        Readable.from(backupLib.tarChunks(items, { onBytes, onSkip, exclude: _backupExclude })),
+        zlib.createGzip({ level: 6 }),
+        backupLib.encryptStream(b.passphrase),
+        new Transform({ transform(c, _e, cb) { sent += c.length; cb(null, c); } }),
+      ];
+      // A broken stream must not end as a short but "finished" upload:
+      // stop rclone before its input closes.
+      for (const s of chain) s.once('error', () => child.kill('SIGKILL'));
+      const [p, r] = await Promise.allSettled([streamPipeline(...chain, child.stdin), rc]);
+      if (r.status === 'rejected') throw r.reason;
+      if (p.status === 'rejected') throw p.reason;
+      uploaded = true;
+      if (skipped.length > 20) h.log(`… und ${skipped.length - 20} weitere übersprungen`);
+      h.progress(100, _fmtSize(sent));
+      h.log(`Hochgeladen: ${file} (${_fmtSize(sent)})`);
+
+      h.step('backupCleanup');
+      let removed = 0;
+      try {
+        const { stdout } = await _rclone(['lsjson', '--files-only', backupLib.remoteSpec(t)], { timeout: 120_000 });
+        for (const name of backupLib.toDelete(JSON.parse(stdout || '[]'), b.keep)) {
+          await _rclone(['deletefile', backupLib.remoteFile(t, name)], { timeout: 120_000 });
+          h.log(`Alte Sicherung gelöscht: ${name}`);
+          removed++;
+        }
+      } catch (e) {
+        h.log(`Aufräumen ging nicht: ${e.message}`);
+      }
+      _backupSaveLast({ at: started.toISOString(), ok: true, file, size: sent, files: total.files, skipped: skipped.length, removed, trigger });
+      return { taskDetail: `${file} · ${_fmtSize(sent)}` };
+    } catch (e) {
+      if (!uploaded) _rclone(['deletefile', backupLib.remoteFile(t, file)], { timeout: 60_000 }).catch(() => {});
+      const msg = backupLib.redact(e.message, b);
+      _backupSaveLast({ at: started.toISOString(), ok: false, error: msg, trigger });
+      addNotif('backup-failed', 'Backup fehlgeschlagen', msg.slice(0, 300), { section: 'backup' });
+      throw e;
+    } finally {
+      _backupTaskId = null;
+    }
+  });
+  done.catch((e) => console.warn('[BACKUP]', backupLib.redact(e.message, b)));
+  return { taskId: () => taskId, done };
+}
+_tasks.onRetry('backup', () => {
+  const run = startBackupRun('manual');
+  return { taskId: run.taskId() };
+});
+
+function _backupView() {
+  const b = runtimeConfig.backup || backupLib.defaults();
+  const tz = scheduleTimezone();
+  return {
+    ...backupLib.publicView(b),
+    available: !!_rcloneVer,
+    rclone: _rcloneVer || '',
+    timezone: tz,
+    filesRoot: FILES_ROOT,
+    nextRun: b.enabled && backupLib.isConfigured(b) ? backupLib.nextRun(b.schedule, new Date(), tz)?.toISOString() || null : null,
+    running: _backupTaskId,
+  };
+}
+
+app.get('/api/backup', requireAdmin, asyncHandler(async (req, res) => {
+  await _rcloneVersion();
+  res.json(_backupView());
+}));
+
+// Saves the form. Secrets left empty keep the saved ones.
+app.put('/api/backup', requireAdmin, asyncHandler(async (req, res) => {
+  const body = req.body || {};
+  const cur = runtimeConfig.backup || backupLib.defaults();
+  const next = { ...cur };
+  if (body.target !== undefined) {
+    const { target, secrets } = backupLib.validateTarget(body.target, cur.target, cur.secrets);
+    next.target = target;
+    next.secrets = secrets;
+  }
+  if (body.passphrase !== undefined && String(body.passphrase) !== '') next.passphrase = backupLib.checkPassphrase(body.passphrase);
+  if (body.schedule !== undefined) next.schedule = backupLib.validateSchedule(body.schedule);
+  if (body.include !== undefined) {
+    next.include = { hearth: body.include?.hearth !== false, paths: _backupCheckPaths(body.include?.paths || []) };
+    if (!next.include.hearth && !next.include.paths.length) throw _httpError('Wähle aus, was gesichert werden soll.');
+  }
+  if (body.keep !== undefined) next.keep = backupLib.clampKeep(body.keep);
+  if (body.enabled !== undefined) next.enabled = !!body.enabled;
+  if (next.enabled && !next.passphrase) throw _httpError('Lege ein Passwort für die Verschlüsselung fest.');
+  if (next.enabled && !next.target?.type) throw _httpError('Wähle einen Backup-Server.');
+
+  const confChanged = backupLib.targetChanged(cur.target, cur.secrets, next.target, next.secrets);
+  if (confChanged) {
+    if (next.target.type && !(await _rcloneVersion())) throw _httpError('rclone fehlt. Aktualisiere Hearth, dann ist es dabei.', 503);
+    await _writeBackupConf(next);
+    _backupIcloud = null;
+  }
+  // A new or changed schedule starts counting now, so a time that already
+  // passed today does not fire at once.
+  if (JSON.stringify(cur.schedule) !== JSON.stringify(next.schedule) || cur.enabled !== next.enabled) {
+    const st = _schedState();
+    st.backup = new Date().toISOString();
+    runtimeConfig.schedulerState = st;
+  }
+  saveConfig({ backup: next, schedulerState: runtimeConfig.schedulerState });
+  res.json(_backupView());
+}));
+
+// Can Hearth reach the server and write there? Creates the folder and lists it.
+app.post('/api/backup/test', requireAdmin, asyncHandler(async (req, res) => {
+  const b = runtimeConfig.backup || {};
+  if (!backupLib.isConfigured(b)) throw _httpError(b.target?.type === 'icloud' ? 'Melde dich zuerst bei iCloud an.' : 'Richte zuerst einen Backup-Server ein.', 409);
+  if (!(await _rcloneVersion())) throw _httpError('rclone fehlt. Aktualisiere Hearth, dann ist es dabei.', 503);
+  if (!fs.existsSync(BACKUP_CONF)) await _writeBackupConf(b);
+  await _rclone(['mkdir', backupLib.remoteSpec(b.target)], { timeout: 60_000 });
+  const { stdout } = await _rclone(['lsjson', '--files-only', backupLib.remoteSpec(b.target)], { timeout: 60_000 });
+  res.json({ ok: true, backups: backupLib.backupsOf(JSON.parse(stdout || '[]')).length });
+}));
+
+app.post('/api/backup/run', requireAdmin, asyncHandler(async (req, res) => {
+  const run = startBackupRun('manual');
+  await new Promise((r) => setImmediate(r));
+  res.json({ ok: true, taskId: run.taskId() });
+}));
+
+app.get('/api/backup/list', requireAdmin, asyncHandler(async (req, res) => {
+  const b = runtimeConfig.backup || {};
+  if (!backupLib.isConfigured(b)) return res.json({ files: [] });
+  if (!fs.existsSync(BACKUP_CONF)) await _writeBackupConf(b);
+  const { stdout } = await _rclone(['lsjson', '--files-only', backupLib.remoteSpec(b.target)], { timeout: 60_000 });
+  res.json({ files: backupLib.backupsOf(JSON.parse(stdout || '[]')) });
+}));
+
+// iCloud sign-in in two steps: without a code Hearth signs in and Apple
+// sends a code to the user's devices; with { code } it finishes.
+app.post('/api/backup/icloud', requireAdmin, asyncHandler(async (req, res) => {
+  const b = runtimeConfig.backup || {};
+  if (b.target?.type !== 'icloud') throw _httpError('Als Backup-Server ist nicht iCloud gewählt.', 409);
+  if (!(await _rcloneVersion())) throw _httpError('rclone fehlt. Aktualisiere Hearth, dann ist es dabei.', 503);
+  const code = String(req.body?.code || '').replace(/\s/g, '');
+  let out;
+  if (!code) {
+    await _writeBackupConf(b);
+    const r = await _rclone(['config', 'update', backupLib.REMOTE, `apple_id=${b.target.appleId}`, '--non-interactive'], { timeout: 90_000 });
+    out = backupLib.parseConfigOut(r.stdout);
+  } else {
+    if (!/^\d{6}$/.test(code)) throw _httpError('Der Code hat 6 Ziffern.');
+    if (!_backupIcloud || Date.now() - _backupIcloud.at > 10 * 60e3) throw _httpError('Starte die Anmeldung neu.', 409);
+    const r = await _rclone(['config', 'update', backupLib.REMOTE, '--continue', '--state', _backupIcloud.state, '--result', code, '--non-interactive'], { timeout: 90_000 });
+    out = backupLib.parseConfigOut(r.stdout);
+  }
+  if (out.error) throw _httpError(backupLib.redact(out.error, b), 400);
+  if (out.state) {
+    _backupIcloud = { state: out.state, at: Date.now() };
+    return res.json({ ok: true, needCode: true });
+  }
+  _backupIcloud = null;
+  saveConfig({ backup: { ...b, target: { ...b.target, loginAt: new Date().toISOString() } } });
+  res.json({ ok: true, needCode: false, view: _backupView() });
+}));
+
+function backupTick(now = new Date()) {
+  const b = runtimeConfig.backup;
+  if (!b?.enabled || _backupTaskId || !backupLib.isConfigured(b) || !b.passphrase) return;
+  const tz = scheduleTimezone();
+  if (!backupLib.isDue(b.schedule, _schedState().backup, now, tz)) return;
+  _markScheduleRun('backup', null, now);
+  try { startBackupRun('schedule'); } catch (e) { console.warn('[BACKUP]', e.message); }
+}
+
+let _backupInterval = null;
+function startBackupScheduler() {
+  if (_backupInterval) return;
+  const st = _schedState();
+  if (!st.backup) {
+    st.backup = new Date().toISOString();
+    if (runtimeConfig.setupDone) saveConfig({ schedulerState: st }); else runtimeConfig.schedulerState = st;
+  }
+  _rcloneVersion().catch(() => {});
+  _backupInterval = setInterval(() => {
+    try { backupTick(); } catch (e) { console.error('[BACKUP] tick failed:', e.message); }
+  }, BACKUP_TICK_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -9028,6 +9384,7 @@ adminHttpServer.listen(PORT, () => {
   console.log(`\x1b[32m✓ Admin panel   http://localhost:${PORT}/admin\x1b[0m`);
   console.log(`  File manager root: ${FILES_ROOT}`);
   startUpdateScheduler();
+  startBackupScheduler();
   // Remove leftover ephemeral update containers from previous runs
   docker.listContainers({ all: true }).then(list => {
     for (const c of list) {
