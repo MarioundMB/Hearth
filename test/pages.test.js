@@ -69,3 +69,12 @@ test('the logo is inline with token colors, the old one is gone', () => {
   }
   assert.ok(!fs.existsSync(path.join(PUB, 'favicon.svg')), 'old public/favicon.svg still there');
 });
+
+test('the theme editor gets the shared colour module before admin.js', () => {
+  const html = read('admin.html');
+  const core = html.indexOf('src="/js/theme-core.js"');
+  const editor = html.indexOf('src="/js/theme-editor.js"');
+  const admin = html.indexOf('src="/js/admin.js"');
+  assert.ok(core > 0 && core < editor && editor < admin, 'theme-core.js, theme-editor.js, admin.js');
+  assert.match(html, /id="view-theme-editor"/);
+});

@@ -7,7 +7,7 @@ if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang
 // Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
 // Adresse (#containers …), damit Zurück und Neu laden funktionieren.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings'];
+const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings', 'theme-editor'];
 const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn'];
 const VIEW_LOADERS = {
   overview:   () => renderOverview(),
@@ -19,6 +19,7 @@ const VIEW_LOADERS = {
   firewall:   () => loadFirewall(),
   vpn:        () => loadVpn(),
   settings:   () => openSettings(),
+  'theme-editor': () => loadThemeEditor(),
 };
 let _currentView = null;
 
@@ -40,6 +41,7 @@ function moveNavMarker(nav, item, animate) {
 function showView(name, { push = true } = {}) {
   if (!VIEWS.includes(name)) name = 'overview';
   const changed = name !== _currentView;
+  if (changed && _currentView === 'theme-editor') window.leaveThemeEditor?.();
   _currentView = name;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('#nav .nav-item').forEach((a) => {
@@ -5907,9 +5909,12 @@ async function loadCommunityThemes(force = false) {
             <div style="font-size:12px;color:var(--text-dim);line-height:1.4">${esc(theme.description || '')}</div>
           </div>
         </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         ${theme.id && theme.id === activeId
-          ? `<span style="font-size:12px;color:var(--ok,#2ecc71)">${t('community.active')}</span>`
-          : `<button class="btn sm ghost" onclick="applyCommunityTheme(${esc(JSON.stringify(theme))})">${t('community.apply')}</button>`}
+          ? `<span class="status ok"><span class="dot"></span>${t('community.active')}</span>`
+          : `<button class="btn sm" onclick="applyCommunityTheme(${esc(JSON.stringify(theme))})">${t('community.apply')}</button>`}
+          <button class="btn sm ghost" onclick="openThemeEditor({ from: 'hub', base: ${esc(JSON.stringify(theme))} })">${esc(t('community.customize'))}</button>
+        </div>
       </div>`).join('');
   } catch (e) {
     grid.innerHTML = `<span style="font-size:13px;color:var(--danger,#e74c3c)">${esc(e.message)}</span>`;
@@ -6050,22 +6055,44 @@ async function loadThemeStatus() {
   } catch (_) {}
 }
 
+let _themeListCache = {};
 async function loadSettingsThemePicker() {
   const list = document.getElementById('theme-list');
-  let themes = [];
-  try { themes = await api('GET', '/api/community/themes'); } catch (_) { /* offline: nur Hearth */ }
+  let themes = [], own = [];
+  [themes, own] = await Promise.all([
+    api('GET', '/api/community/themes').catch(() => []), // offline: nur Hearth
+    api('GET', '/api/themes/own').catch(() => []),
+  ]);
   await loadThemeStatus();
   const builtIn = { id: 'hearth', name: 'Hearth', description: t('theme.builtInDesc'), modes: HEARTH_THEME_PREVIEW };
-  list.innerHTML = [builtIn, ...themes].map((th) => {
+  const ownItems = own.map((x) => ({ ...x, own: true, description: t('theme.ownBadge') }));
+  _themeListCache = {};
+  [builtIn, ...ownItems, ...themes].forEach((th) => { _themeListCache[th.id] = th; });
+  list.innerHTML = [builtIn, ...ownItems, ...themes].map((th) => {
     const active = th.id === _activeThemeId;
+    const id = esc(JSON.stringify(th.id));
+    const use = active ? `<span class="status ok"><span class="dot"></span>${esc(t('theme.active'))}</span>`
+      : th.id === 'hearth' ? `<button class="btn sm" type="button" onclick="resetTheme()">${esc(t('theme.use'))}</button>`
+      : `<button class="btn sm" type="button" onclick='applyCommunityTheme(_themeListCache[${id}])'>${esc(t('theme.use'))}</button>`;
+    const edit = `<button class="iconbtn" type="button" onclick='openThemeEditor({ from: "settings", base: _themeListCache[${id}] })' aria-label="${esc(t(th.own ? 'theme.edit' : 'community.customize'))}: ${esc(th.name)}" title="${esc(t(th.own ? 'theme.edit' : 'community.customize'))}">${ico('pencil')}</button>`;
+    const del = th.own ? `<button class="iconbtn danger" type="button" onclick='deleteOwnTheme(_themeListCache[${id}])' aria-label="${esc(t('theme.deleteOwn'))}: ${esc(th.name)}" title="${esc(t('theme.deleteOwn'))}">${ico('trash')}</button>` : '';
     return `<div class="theme-item${active ? ' active' : ''}">
       ${_themePreviewHtml(th)}
       <div class="theme-item-main"><div class="theme-item-name">${esc(th.name)}</div><div class="caption">${esc(th.description || '')}</div></div>
-      ${active ? `<span class="status ok"><span class="dot"></span>${esc(t('theme.active'))}</span>`
-        : th.id === 'hearth' ? `<button class="btn sm" type="button" onclick="resetTheme()">${esc(t('theme.use'))}</button>`
-        : `<button class="btn sm" type="button" onclick='applyCommunityTheme(${esc(JSON.stringify(th))})'>${esc(t('theme.use'))}</button>`}
+      <div class="theme-item-actions">${edit}${del}${use}</div>
     </div>`;
   }).join('');
+}
+
+async function deleteOwnTheme(th) {
+  if (!th) return;
+  const ok = await hearthConfirm({ title: t('theme.deleteOwnTitle', { name: th.name }), text: t('theme.deleteOwnText'), confirm: t('theme.deleteOwn') });
+  if (!ok) return;
+  try {
+    await api('DELETE', '/api/themes/own/' + encodeURIComponent(th.id));
+    toast(t('theme.deletedOwn', { name: th.name }));
+    loadSettingsThemePicker();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 // Nur für die Vorschau des eingebauten Themes
