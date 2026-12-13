@@ -1326,22 +1326,39 @@
                       </div>
                       <div>
                         <label style="font-size:11px;color:var(--text-faint);display:block;margin-bottom:4px" data-i18n="raid.arrayName">Array-Name</label>
-                        <select class="input s-select" id="raid-mddev" style="width:100%;max-width:100%">
-                          <option>md0</option><option>md1</option><option>md2</option>
-                          <option>md3</option><option>md4</option><option>md5</option>
-                        </select>
+                        <select class="input s-select" id="raid-mddev" style="width:100%;max-width:100%"></select>
                       </div>
                     </div>
-                    <div style="margin-bottom:10px">
-                      <label style="font-size:11px;color:var(--text-faint);display:block;margin-bottom:6px" data-i18n="raid.selectDevices">Geräte auswählen</label>
-                      <div id="raid-disk-list" style="font-size:11px;color:var(--text-faint)" data-i18n="raid.loadingDisks">Lade Festplatten…</div>
+                    <fieldset class="raid-devs">
+                      <legend data-i18n="raid.selectDevices">Laufwerke auswählen</legend>
+                      <div id="raid-disk-list" class="raid-disk-list" data-i18n="raid.loadingDisks">Lade Laufwerke…</div>
+                    </fieldset>
+                    <div class="s-row raid-fmt-row">
+                      <div>
+                        <div class="s-label" data-i18n="raid.formatMount">Formatieren und einhängen</div>
+                        <div class="s-sub" data-i18n="raid.formatMountHint">Danach ist das Array sofort unter dem Mountpunkt nutzbar und wird beim Start wieder eingehängt.</div>
+                      </div>
+                      <label class="toggle"><input type="checkbox" id="raid-format" checked><span class="toggle-track"></span></label>
                     </div>
-                    <div style="background:rgba(255,80,80,.08);border:1px solid rgba(255,80,80,.2);border-radius:6px;padding:8px 10px;font-size:11px;color:rgba(255,130,130,.9);margin-bottom:12px">
-                      <span data-i18n-html="raid.deleteWarning">Alle Daten auf den gewählten Geräten werden <strong>unwiderruflich gelöscht!</strong></span>
+                    <div class="raid-fmt" id="raid-fmt-fields">
+                      <div class="field">
+                        <label for="raid-fs" data-i18n="raid.fs">Dateisystem</label>
+                        <select class="input" id="raid-fs"><option value="ext4">ext4</option><option value="xfs">xfs</option></select>
+                      </div>
+                      <div class="field">
+                        <label for="raid-target" data-i18n="raid.target">Mountpunkt</label>
+                        <input class="input mono" id="raid-target" autocomplete="off" spellcheck="false" placeholder="/mnt/md0" />
+                      </div>
+                    </div>
+                    <p class="caption raid-sync-hint" data-i18n="raid.syncHint">Danach gleicht das Array die Laufwerke ab (bei großen Platten mehrere Stunden). Es ist währenddessen schon nutzbar; den Fortschritt siehst du unter Aufgaben.</p>
+                    <div class="note danger raid-warn"><div class="note-text" data-i18n-html="raid.deleteWarning">Alle Daten auf den gewählten Laufwerken werden <strong>unwiderruflich gelöscht!</strong></div></div>
+                    <div class="field">
+                      <label for="raid-confirm" id="raid-confirm-label" data-i18n="raid.confirmLabel">Zum Bestätigen den Array-Namen eintippen</label>
+                      <input class="input mono" id="raid-confirm" autocomplete="off" spellcheck="false" placeholder="md0" />
                     </div>
                     <div style="display:flex;gap:8px">
-                      <button class="btn primary" style="flex:1;font-size:12px" onclick="raidCreate()" data-i18n="raid.createArray">Array erstellen</button>
-                      <button class="btn ghost" style="font-size:12px" onclick="raidToggleCreate()" data-i18n="modal.cancel">Abbrechen</button>
+                      <button class="btn primary" style="flex:1" id="raid-create-btn" onclick="raidCreate()" disabled data-i18n="raid.createArray">Array erstellen</button>
+                      <button class="btn ghost" onclick="raidToggleCreate()" data-i18n="modal.cancel">Abbrechen</button>
                     </div>
                   </div>
                 </div>

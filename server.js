@@ -5549,15 +5549,15 @@ function _validMd(name) {
 }
 
 app.get('/api/raid/available', requireAuth, asyncHandler(async (req, res) => {
-  const { stdout } = await raidExec('ls /usr/sbin/mdadm /sbin/mdadm 2>/dev/null | head -1 || echo missing');
-  res.json({ available: stdout.includes('/') });
+  try { res.json({ available: (await _raidStatus()).mdadm }); } catch (_) { res.json({ available: false }); }
 }));
 
 app.get('/api/raid/status', requireAuth, asyncHandler(async (req, res) => {
   let st;
-  try { st = await _raidStatus(); } catch (e) { return res.json({ arrays: [], error: e.message }); }
+  try { st = await _raidStatus(); } catch (e) { return res.json({ available: false, arrays: [], error: e.message }); }
   // mdadm.conf und fstab bleiben auf dem Server
   res.json({
+    available: st.mdadm,
     arrays: st.arrays.map(({ brief, ...a }) => a),
     mkfs: st.mkfs,
     initramfs: st.initramfs ? st.initramfs.tool : null,

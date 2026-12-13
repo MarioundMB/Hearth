@@ -1629,3 +1629,44 @@ body.te-open { overflow: hidden; }
 }
 .net-mode-hint { margin: 2px 0 0; }
 .net-mode-hint a { color: var(--accent-text); white-space: nowrap; }
+
+/* ── Software-RAID (Einstellungen › Speicher) ─────────────────────────── */
+.raid-devs { border: 0; padding: 0; margin: 0 0 12px; }
+.raid-devs legend { font-size: 12px; color: var(--muted); padding: 0; margin-bottom: 6px; }
+.raid-disk-list { font-size: 13px; color: var(--muted); }
+.raid-disk { display: flex; align-items: center; gap: 8px; padding: 6px 0; min-height: 36px; cursor: pointer; flex-wrap: wrap; }
+.raid-disk.off { cursor: not-allowed; }
+.raid-disk.off .mono { color: var(--muted); }
+.raid-disk input { accent-color: var(--accent); }
+.raid-disk .muted { font-size: 12px; }
+.raid-fmt-row { border-top: 1px solid var(--line); border-bottom: 0; padding-top: 10px; }
+.raid-fmt { display: grid; grid-template-columns: 140px 1fr; gap: 10px; margin-top: 4px; }
+.raid-fmt[hidden] { display: none; }
+.raid-sync-hint { margin: 4px 0 10px; }
+.raid-warn { margin-bottom: 12px; }
+.raid-empty { padding: 20px 14px; text-align: center; color: var(--muted); font-size: 13px; }
+.raid-empty span { font-size: 12px; color: var(--faint); }
+.raid-card { margin-bottom: 8px; }
+.raid-card-in { padding: 12px 14px; }
+.raid-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.raid-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.raid-name { font-size: 14px; font-weight: 600; color: var(--ink); }
+.raid-state { font-size: 12px; font-weight: 600; }
+.raid-size { font-size: 12px; }
+.raid-card-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.raid-devs-line { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+.raid-dev { font-size: 12px; padding: 2px 7px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-raised); color: var(--ink-2); }
+.raid-fs { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.raid-bar { height: 4px; border-radius: 2px; background: var(--line); margin-top: 6px; overflow: hidden; }
+.raid-bar > div { height: 100%; background: var(--accent); border-radius: 2px; }
+.raid-bar.warn > div { background: var(--warn); }
+@media (prefers-reduced-motion: no-preference) { .raid-bar > div { transition: width .4s ease; } }
+.raid-sync { margin-top: 10px; }
+.raid-sync-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.raid-disks { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
+.raid-disk-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); min-height: 32px; }
+.raid-disk-row:last-child { border-bottom: 0; }
+.raid-add { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+@media (max-width: 560px) { .raid-fmt { grid-template-columns: 1fr; gap: 0; } }
+.raid-fmt-row > div:first-child { flex: 1; min-width: 0; }
+.raid-fmt-row .s-sub { white-space: normal; overflow: visible; text-overflow: clip; }
