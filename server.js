@@ -699,7 +699,11 @@ function asyncHandler(fn) {
   return (req, res) =>
     Promise.resolve(fn(req, res)).catch((err) => {
       console.error(err);
-      res.status(err.statusCode || 500).json({ error: err.message || 'Serverfehler' });
+      // Status: aus dem Fehler (err.statusCode), sonst der vorher gesetzte
+      // Fehlerstatus (Muster `res.status(400); throw new Error(…)`), sonst 500.
+      const preset = res.statusCode >= 400 && res.statusCode < 600 ? res.statusCode : 0;
+      if (res.headersSent) { try { res.end(); } catch (_) { /* Verbindung weg */ } return; }
+      res.status(err.statusCode || preset || 500).json({ error: err.message || 'Serverfehler' });
     });
 }
 

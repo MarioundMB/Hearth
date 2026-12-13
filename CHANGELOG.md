@@ -131,6 +131,11 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   dorthin um.
 - Banner und Social-Preview im Repository zeigen das neue Logo.
 
+### Fixed
+- Fehleingaben bekamen den Status 500 statt 400 („Image ist erforderlich“, „Ordner haben keinen
+  Textinhalt“, „Quelle und Ziel sind identisch“ usw.). Sie kommen jetzt als 400 mit ihrer Meldung;
+  echte Serverfehler bleiben 500.
+
 ### Migration
 - Neue Felder `notify` (Ereignisse, Ruhezeiten, Kanäle, Wächter), `pushSubs: []` und
   `knownDevices: []`. Ohne eigene Einstellung gelten die Standardwerte; vorhandene Einstellungen
