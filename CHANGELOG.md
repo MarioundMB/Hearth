@@ -3,6 +3,19 @@
 Alle nennenswerten Änderungen an Hearth werden hier festgehalten (menschenlesbar, pro Version).
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+- **Neues Logo „Terminal im Kamin“:** ein Kaminbogen auf der Herdplatte, darin ein Prompt `>_`, auf
+  dem Unterstrich eine kleine Flamme. Steht in der Seitenleiste, in der Kopfzeile am Handy, auf
+  Login, Einrichtung und Gäste-Ansicht. Es nimmt die Farben des Themes an (Linien Textfarbe,
+  Prompt und Flamme Akzent), also auch die eines eigenen Themes.
+- Favicon wechselt selbst zwischen hell und dunkel, dazu `favicon.ico` und ein Icon für den
+  Home-Bildschirm (iOS). Die Browserleiste am Handy hat die Grundfarbe des gewählten Modus.
+  Alle App-Icons liegen unter `/icons/`. Alte Adressen (`/favicon.ico`, `/favicon.svg`) leiten
+  dorthin um.
+- Banner und Social-Preview im Repository zeigen das neue Logo.
+
 ## [1.6.0] - 2026-12-12
 
 ### Changed
