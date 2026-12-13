@@ -65,6 +65,7 @@ async function startServer({ config = {}, env = {}, password = 'test-password-12
 
   const base = `http://127.0.0.1:${port}`;
   let cookie = '';
+  const jar = new Map();
   async function request(method, p, body, { raw = false } = {}) {
     const res = await fetch(base + p, {
       method,
@@ -72,8 +73,13 @@ async function startServer({ config = {}, env = {}, password = 'test-password-12
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'manual',
     });
-    const set = res.headers.get('set-cookie');
-    if (set) cookie = set.split(';')[0];
+    // Cookie jar: the session cookie and the device cookie (login)
+    for (const c of res.headers.getSetCookie()) {
+      const [pair] = c.split(';');
+      const name = pair.split('=')[0];
+      jar.set(name, pair);
+    }
+    cookie = [...jar.values()].join('; ');
     if (raw) return res;
     const text = await res.text();
     let json = null;
