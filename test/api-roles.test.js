@@ -57,3 +57,11 @@ test('Docker-Netze: Viewer darf nichts ändern', async (t) => {
   const anon = await srv.request('GET', '/api/networks');
   assert.equal(anon.status, 401);
 });
+
+test('Container anlegen: ungültiger Netzwerk-Modus gibt 400', async (t) => {
+  const srv = await startServer();
+  t.after(() => srv.stop());
+  const r = await srv.request('POST', '/api/containers', { image: 'nginx', network: 'a b; rm' });
+  assert.equal(r.status, 400, r.text);
+  assert.match(r.body.error, /Netzwerk-Modus/);
+});

@@ -191,3 +191,12 @@ test('extraEndpoints: weitere Netze mit Alias und IP nach dem Neu-Erstellen', ()
   assert.deepStrictEqual(net.extraEndpoints(nets, { newPrimary: 'container:vpn' }), []);
   assert.deepStrictEqual(net.extraEndpoints(null, { newPrimary: 'bridge' }), []);
 });
+
+test('networkMode: Modus beim Anlegen und Bearbeiten', () => {
+  assert.strictEqual(net.networkMode(''), 'bridge');
+  assert.strictEqual(net.networkMode(undefined), 'bridge');
+  for (const v of ['bridge', 'host', 'none', 'hst-apps', 'my_net.1', 'container:gluetun']) assert.strictEqual(net.networkMode(v), v);
+  for (const v of ['a b', '-x', 'container:', 'container:a b', 'x;rm', '../x']) assert.throws(() => net.networkMode(v), (e) => e.statusCode === 400, v);
+  // „default“ ist bei älteren Containern das Haupt-Netz bridge
+  assert.deepStrictEqual(net.extraEndpoints({ bridge: {}, apps: {} }, { oldPrimary: 'default', newPrimary: 'apps' }), []);
+});

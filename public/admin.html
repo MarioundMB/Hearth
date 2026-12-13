@@ -1542,6 +1542,14 @@
             </select>
           </div>
 
+          <div class="field">
+            <label for="c-network" data-i18n="cd.networkMode">Netzwerk-Modus</label>
+            <select class="input" id="c-network" data-net-hint="c-network-hint">
+              <option value="bridge">bridge</option>
+            </select>
+            <p class="hint net-mode-hint" id="c-network-hint"></p>
+          </div>
+
           <div class="field" style="flex-direction:row;align-items:center;gap:10px">
             <input type="checkbox" id="c-pull" checked style="width:auto" />
             <label for="c-pull" style="margin:0" data-i18n="modal.pullFirst">Image vorher ziehen (docker pull)</label>
@@ -1664,12 +1672,13 @@
             <div class="cd-section">
               <div class="cd-section-title" data-i18n="cd.sectionNetwork">Network</div>
               <div class="field">
-                <label data-i18n="cd.networkMode">Network Mode</label>
-                <select class="input" id="cd-network">
+                <label for="cd-network" data-i18n="cd.networkMode">Netzwerk-Modus</label>
+                <select class="input" id="cd-network" data-net-hint="cd-network-hint">
                   <option value="bridge">bridge</option>
                   <option value="host">host</option>
                   <option value="none">none</option>
                 </select>
+                <p class="hint net-mode-hint" id="cd-network-hint"></p>
               </div>
               <div class="field" style="margin-bottom:0">
                 <label data-i18n="cd.portMappings">Port Mappings (Host → Container · Protocol)</label>

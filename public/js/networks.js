@@ -305,4 +305,64 @@
   });
 
   window.loadNetworks = loadNetworks;
+
+  // ── Netzwerk-Modus im Container-Dialog (Neu und Bearbeiten) ──────────────
+  // bridge/host/none plus alle eigenen Netze; ein unbekannter Wert (gelöschtes
+  // Netz, container:…) bleibt wählbar, damit Speichern nichts still ändert.
+  let modeNets = [];
+  let modeLoaded = false;
+  function modeHint(sel) {
+    const el = document.getElementById(sel.dataset.netHint || '');
+    if (!el) return;
+    const v = sel.value;
+    const n = modeNets.find((x) => x.name === v);
+    let text;
+    if (v === 'host') text = t('net.modeHintHost');
+    else if (v === 'none') text = t('net.modeHintNone');
+    else if (v === 'bridge' || !v) text = t('net.modeHintBridge');
+    else if (v.startsWith('container:')) text = t('net.modeHintContainer', { name: v.slice(10) });
+    else if (!n) text = modeLoaded ? t('net.modeHintMissing') : t('net.modeHintCustom');
+    else if (n.driver === 'macvlan') text = t('net.modeHintMacvlan');
+    else text = n.internal ? t('net.modeHintInternal') : t('net.modeHintCustom');
+    el.innerHTML = `${esc(text)}${isAdmin() ? ` <a href="#networks" class="net-mode-link">${esc(t('net.modeManage'))}</a>` : ''}`;
+  }
+
+  async function fillNetworkSelect(sel, current) {
+    if (!sel) return;
+    const cur = current || 'bridge';
+    const opt = (v, label) => `<option value="${esc(v)}">${esc(label)}</option>`;
+    const build = () => {
+      const own = modeNets.filter((n) => n.origin?.kind !== 'system' && n.canConnect);
+      let html = `<optgroup label="Docker">${opt('bridge', t('net.modeBridge'))}${opt('host', t('net.modeHost'))}${opt('none', t('net.modeNone'))}</optgroup>`;
+      if (own.length) {
+        html += `<optgroup label="${esc(t('net.tab'))}">${own.map((n) => opt(n.name, n.subnets?.[0] ? `${n.name} · ${n.subnets[0].subnet}` : n.name)).join('')}</optgroup>`;
+      }
+      if (!['bridge', 'host', 'none', ...own.map((n) => n.name)].includes(cur)) {
+        html += opt(cur, cur.startsWith('container:') || !modeLoaded ? cur : t('net.modeMissing', { name: cur }));
+      }
+      sel.innerHTML = html;
+      sel.value = cur;
+      modeHint(sel);
+    };
+    build();
+    try { modeNets = (await api('GET', '/api/networks?brief=1')).networks || []; modeLoaded = true; } catch (_) { return; }
+    // Hat jemand in der Zwischenzeit gewählt, bleibt seine Wahl.
+    const picked = sel.value;
+    build();
+    if (picked !== cur && [...sel.options].some((o) => o.value === picked)) { sel.value = picked; modeHint(sel); }
+  }
+
+  document.addEventListener('change', (e) => {
+    if (e.target.matches?.('select[data-net-hint]')) modeHint(e.target);
+  });
+  // „Netze verwalten“: Dialog schließen und zur Seite
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('.net-mode-link');
+    if (!a) return;
+    e.preventDefault();
+    a.closest('.modal-backdrop')?.classList.remove('open');
+    showView('networks');
+  });
+
+  window.fillNetworkSelect = fillNetworkSelect;
 })();

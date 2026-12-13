@@ -7614,6 +7614,9 @@ app.put(
   asyncHandler(async (req, res) => {
     const b = req.body || {};
     if (!b.image) { res.status(400); throw new Error('Image is required'); }
+    // vor dem Stoppen prüfen, sonst bliebe der Container bei Fehleingabe aus
+    const netMode = networksLib.networkMode(b.network);
+    await _assertNetworkExists(netMode);
 
     const oldC = docker.getContainer(req.params.id);
     const info = await oldC.inspect();
@@ -7657,7 +7660,7 @@ app.put(
         Binds: binds,
         RestartPolicy: { Name: b.restart || 'unless-stopped' },
         Privileged: !!b.privileged,
-        NetworkMode: b.network || 'bridge',
+        NetworkMode: netMode,
       },
     };
 
@@ -7710,6 +7713,8 @@ app.post(
       res.status(400);
       throw new Error('Image ist erforderlich');
     }
+    const netMode = networksLib.networkMode(b.network);
+    await _assertNetworkExists(netMode);
 
     if (b.pull) {
       await pullImageTask(b.image);
@@ -7750,10 +7755,12 @@ app.post(
         PortBindings: portBindings,
         Binds: binds,
         RestartPolicy: { Name: b.restart || 'unless-stopped' },
+        // bridge, host, none, container:… oder ein eigenes Docker-Netz
+        NetworkMode: netMode,
       },
     };
 
-    const container = await docker.createContainer(createOpts);
+    const container = await docker.createContainer(createOpts).catch((e) => { throw _dockerErr(e); });
     await container.start();
 
     // Auto-firewall: open host ports in UFW for the new container (best-effort).
@@ -7873,6 +7880,14 @@ function _dockerErr(e) {
   return err;
 }
 
+// Eigenes Netz als Netzwerk-Modus: vorher prüfen, ob es das gibt – sonst
+// legt Docker den Container an und scheitert erst beim Start.
+async function _assertNetworkExists(mode) {
+  if (['bridge', 'host', 'none', 'default'].includes(mode) || mode.startsWith('container:')) return;
+  const ok = await docker.getNetwork(mode).inspect().then(() => true, (e) => (e?.statusCode === 404 ? false : true));
+  if (!ok) { const e = new Error(`Das Netz „${mode}“ gibt es nicht. Leg es unter Netzwerk › Docker-Netze an oder wähl ein anderes.`); e.statusCode = 400; throw e; }
+}
+
 async function _networkModels(withContainers) {
   const [list, containers] = await Promise.all([
     docker.listNetworks(),
@@ -7891,6 +7906,14 @@ async function _findNetwork(idOrName) {
 }
 
 app.get('/api/networks', requireAuth, asyncHandler(async (req, res) => {
+  // ?brief=1: nur Name, Art, Subnetz, Herkunft (Auswahl im Container-Dialog)
+  if (req.query.brief === '1') {
+    const list = await docker.listNetworks();
+    const networks = list.map((n) => networksLib.toModel({ ...n, Containers: {} }))
+      .map(({ id, name, driver, internal, origin, subnets, canConnect }) => ({ id, name, driver, internal, origin, subnets, canConnect }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return res.json({ networks });
+  }
   const { models, containers } = await _networkModels(true);
   const out = { networks: models };
   // Nur für Admins: Netzwerkkarten (Macvlan) und Container, die sich

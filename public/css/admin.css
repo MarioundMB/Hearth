@@ -1627,3 +1627,5 @@ body.te-open { overflow: hidden; }
   .net-members li > .mono { grid-column: 2; grid-row: 2; }
   .net-members li > :last-child { grid-column: 3; grid-row: 1 / span 2; }
 }
+.net-mode-hint { margin: 2px 0 0; }
+.net-mode-hint a { color: var(--accent-text); white-space: nowrap; }
