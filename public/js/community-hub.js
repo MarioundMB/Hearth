@@ -33,6 +33,7 @@
         '<div class="hub-card-main"><div class="hub-card-name">' + esc(theme.name) + '</div>' +
           '<div class="caption hub-card-sub" title="' + esc(theme.description || '') + '">' + esc(who) + (theme.description && kind !== 'hearth' ? ' · ' + esc(theme.description) : '') + '</div></div>' +
         '<button class="btn sm ghost" type="button" onclick=\'openThemeEditor({ from: "hub", base: hubCard(' + id + ') })\'>' + esc(t('community.customize')) + '</button>' +
+        (active || kind === 'hearth' ? '' : '<button class="btn sm ghost" type="button" onclick=\'hubTry(' + id + ')\' aria-label="' + esc(t('try.btnAria', { name: theme.name })) + '">' + esc(t('try.btn')) + '</button>') +
         (active
           ? '<span class="status ok"><span class="dot"></span>' + esc(t('theme.active')) + '</span>'
           : '<button class="btn sm" type="button" onclick=\'hubUse(' + id + ')\'>' + esc(t('hub.use')) + '</button>') +
@@ -40,6 +41,10 @@
   }
 
   window.hubCard = function (id) { return cards[id]; };
+  window.hubTry = function (id) {
+    var th = cards[id];
+    if (th) window.hearthTryTheme({ id: th.id, name: th.name, modes: C.buildTheme(th.name, th.modes).modes }, { onKeep: function () { renderThemes(); } });
+  };
   window.hubUse = async function (id) {
     if (id === 'hearth') { await resetTheme(); }
     else await applyCommunityTheme(cards[id]);

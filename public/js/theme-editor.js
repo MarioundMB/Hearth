@@ -125,6 +125,14 @@
             '<div class="te-tabs" role="tablist" aria-labelledby="te-mode-label" id="te-tabs"></div>' +
             '<button class="btn sm te-derive" type="button" id="te-derive"></button>' +
           '</div>' +
+          '<div class="te-block te-img">' +
+            '<div class="te-block-head"><span class="te-label" id="te-img-label">' + esc(t('te.img.title')) + '</span>' +
+              '<button class="btn sm" type="button" id="te-img-pick" aria-describedby="te-img-hint">' + ico('image') + '<span>' + esc(t('te.img.pick')) + '</span></button>' +
+              '<input type="file" id="te-img-file" accept="image/*" hidden></div>' +
+            '<p class="caption" id="te-img-hint">' + esc(t('te.img.hint')) + '</p>' +
+            '<div class="te-img-out" id="te-img-out" role="group" aria-labelledby="te-img-label"></div>' +
+            '<span class="sr-only" id="te-img-live" aria-live="polite"></span>' +
+          '</div>' +
           '<div class="te-block">' +
             '<div class="te-block-head"><span class="te-label">' + esc(t('te.colors')) + '</span>' +
               '<div class="seg" role="group" aria-label="' + esc(t('te.detail')) + '" id="te-detail">' +
@@ -142,6 +150,7 @@
         '<div class="te-foot">' +
           '<button class="btn" type="button" id="te-save">' + esc(t('te.save')) + '</button>' +
           '<button class="iconbtn" type="button" id="te-export" aria-label="' + esc(t('te.exportHint')) + '" title="' + esc(t('te.exportHint')) + '">' + ico('download') + '</button>' +
+          '<button class="iconbtn" type="button" id="te-share" aria-label="' + esc(t('share.copyLink')) + '" title="' + esc(t('share.copyLink')) + '">' + '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3 8.8a3 3 0 0 0 4.2 4.2l.9-.9"/></svg>' + '</button>' +
           '<span class="spacer"></span>' +
           '<button class="btn primary" type="button" id="te-publish">' + esc(t('te.publish')) + '</button>' +
         '</div>' +
@@ -152,6 +161,7 @@
       '</div>';
     bind();
     renderRows();
+    renderImg();
     update();
   }
 
@@ -191,6 +201,22 @@
       '<input class="input te-hex" type="text" spellcheck="false" autocomplete="off" maxlength="7" value="' + esc(v) + '" aria-label="' + esc(t('te.hexFor', { name: tokLabel(n) })) + '">' +
       '<span class="te-ct none" role="note"></span>' +
     '</div>';
+  }
+
+  // Vorschläge aus dem Bild: je Farbe „Akzent“ und „Grund“ (aktueller Modus)
+  function renderImg(thumb) {
+    var box = document.getElementById('te-img-out');
+    if (!box) return;
+    var list = st.img || [];
+    if (!list.length) { box.innerHTML = ''; box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = (thumb ? '<img class="te-img-thumb" src="' + esc(thumb) + '" alt="">' : '') +
+      '<div class="te-img-list">' + list.map(function (hex) {
+        return '<div class="te-sug"><span class="te-sug-sw" style="background:' + esc(hex) + '" aria-hidden="true"></span>' +
+          '<span class="mono te-sug-hex">' + esc(hex) + '</span>' +
+          '<button class="btn sm" type="button" data-img="accent" data-hex="' + esc(hex) + '" aria-label="' + esc(t('te.img.asAccentAria', { hex: hex })) + '">' + esc(t('te.img.asAccent')) + '</button>' +
+          '<button class="btn sm ghost" type="button" data-img="bg" data-hex="' + esc(hex) + '" aria-label="' + esc(t('te.img.asBgAria', { hex: hex })) + '">' + esc(t('te.img.asBg')) + '</button></div>';
+      }).join('') + '</div>';
   }
 
   function renderRows() {
@@ -286,6 +312,34 @@
     });
     document.getElementById('te-save').addEventListener('click', save);
     document.getElementById('te-export').addEventListener('click', function () { exportJson(); });
+    document.getElementById('te-share').addEventListener('click', function () {
+      if (allOk() && window.hearthShareTheme) window.hearthShareTheme(currentTheme());
+    });
+    var file = document.getElementById('te-img-file');
+    document.getElementById('te-img-pick').addEventListener('click', function () { file.click(); });
+    file.addEventListener('change', async function () {
+      var f = file.files && file.files[0];
+      file.value = '';
+      if (!f) return;
+      try {
+        var r = await window.hearthImagePalette(f);
+        if (!r.colors.length) throw new Error(t('te.img.none'));
+        st.img = r.colors; persist();
+        renderImg(r.thumb);
+        document.getElementById('te-img-live').textContent = t('te.img.found', { n: r.colors.length });
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    document.getElementById('te-img-out').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-img]');
+      if (!b) return;
+      var tok = b.getAttribute('data-img'), hex = b.getAttribute('data-hex');
+      setColor(tok, hex);
+      if (!st.simple) renderRows();
+      update();
+      var n = problems(st.mode).length;
+      document.getElementById('te-img-live').textContent = t(tok === 'accent' ? 'te.img.setAccent' : 'te.img.setBg', { hex: hex, mode: modeLabel(st.mode) }) +
+        ' ' + (n ? t(n === 1 ? 'te.problems1' : 'te.problemsN', { n: n }) : t('te.noProblems'));
+    });
     document.getElementById('te-publish').addEventListener('click', function () {
       if (!allOk()) return;
       if (typeof window.openThemePublish === 'function') window.openThemePublish(currentTheme());
@@ -351,6 +405,9 @@
     save.title = ok ? '' : t('te.saveBlocked');
     pub.disabled = !ok;
     pub.title = ok ? '' : t('te.publishBlocked');
+    var share = document.getElementById('te-share');
+    share.disabled = !ok;
+    share.title = ok ? t('share.copyLink') : t('share.notReady');
     document.getElementById('te-state').textContent = st.saved ? t('te.saved') : st.dirty ? t('te.unsaved') : '';
   }
 

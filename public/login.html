@@ -278,7 +278,7 @@
             document.getElementById('step-2fa').style.display = 'block';
             document.getElementById('totp-code').focus();
           } else {
-            location.href = '/admin';
+            location.href = '/admin' + (/^#theme=/.test(location.hash) ? location.hash : '');
           }
         } catch (err) {
           toast(err.message, 'error');
@@ -290,7 +290,7 @@
         e.preventDefault();
         try {
           await api('POST', '/api/2fa/verify', { token: document.getElementById('totp-code').value.trim() });
-          location.href = '/admin';
+          location.href = '/admin' + (/^#theme=/.test(location.hash) ? location.hash : '');
         } catch (err) {
           toast(err.message, 'error');
           document.getElementById('totp-code').value = '';
@@ -343,7 +343,7 @@
             document.getElementById('step-2fa').style.display = 'block';
             document.getElementById('totp-code').focus();
           } else {
-            location.href = '/admin';
+            location.href = '/admin' + (/^#theme=/.test(location.hash) ? location.hash : '');
           }
         } catch (err) {
           if (err?.name !== 'NotAllowedError') toast(err.message || 'Passkey-Anmeldung fehlgeschlagen', 'error');
