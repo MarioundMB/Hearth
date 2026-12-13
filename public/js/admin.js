@@ -5539,17 +5539,17 @@ function openStackModal(stackId) {
   const svcsDiv = document.getElementById('stack-modal-services');
   svcsDiv.innerHTML = stack.services.map(svc => {
     const dotCls = svc.status === 'running' ? 'running' : svc.status === 'exited' ? 'stopped' : 'missing';
-    const statusText = svc.status === 'running' ? 'Läuft' : svc.status === 'exited' ? 'Gestoppt' : 'Nicht installiert';
+    const statusText = svc.status === 'running' ? t('stack.svc.running') : svc.status === 'exited' ? t('stack.svc.stopped') : t('stack.svc.missing');
     const portBadge = svc.hostPort ? `<span class="port">:${svc.hostPort}</span>` : '';
     let actionBtn = '';
     if (svc.status === 'missing') {
-      actionBtn = `<button class="btn sm ghost" onclick="deployStackService('${esc(stack.id)}','${esc(svc.key)}')">Installieren</button>`;
+      actionBtn = `<button class="btn sm ghost" onclick="deployStackService('${esc(stack.id)}','${esc(svc.key)}')">${esc(t('stack.svc.install'))}</button>`;
     } else if (svc.status === 'exited' && svc.containerId) {
-      actionBtn = `<button class="btn sm ghost" onclick="startStackContainer('${esc(svc.containerId)}')">Starten</button>`;
+      actionBtn = `<button class="btn sm ghost" onclick="startStackContainer('${esc(svc.containerId)}')">${esc(t('stack.svc.start'))}</button>`;
     } else if (svc.status === 'running' && svc.hostPort) {
-      actionBtn = `<a class="btn sm ghost" href="http://${location.hostname}:${svc.hostPort}" target="_blank" rel="noopener">Öffnen ↗</a>`;
+      actionBtn = `<a class="btn sm ghost" href="http://${location.hostname}:${esc(String(svc.hostPort))}" target="_blank" rel="noopener">${esc(t('stack.svc.open'))} ↗</a>`;
     }
-    const optBadge = svc.optional ? '<span style="font-size:10px;color:var(--text-faint);margin-left:4px">(optional)</span>' : '';
+    const optBadge = svc.optional ? `<span style="font-size:10px;color:var(--text-faint);margin-left:4px">(${esc(t('stack.svc.optional'))})</span>` : '';
     return `
       <div class="stack-svc-row">
         <span class="stack-svc-dot ${dotCls}"></span>
@@ -5578,12 +5578,22 @@ function getStackPaths(stackId) {
   return paths;
 }
 
+// Nach der Installation: verschobene Ports und der Hinweis des Dienstes
+// (z. B. wo das erzeugte Passwort steht).
+function stackDeployToasts(name, r) {
+  for (const m of (r && r.moved) || []) toast(t('stack.portMoved', { name, from: m.from, to: m.to }), 'info');
+  if (r && r.note) toast(t(r.note), 'info');
+}
+
 async function deployStackService(stackId, serviceKey) {
   const paths = getStackPaths(stackId);
+  const svc = (_stacksData.find(s => s.id === stackId)?.services || []).find(s => s.key === serviceKey);
+  const name = svc?.name || serviceKey;
   try {
-    toast(`Installiere ${serviceKey}…`, 'info');
-    await api('POST', `/api/stacks/${stackId}/services/${serviceKey}/deploy`, { paths });
-    toast(`${serviceKey} installiert`);
+    toast(t('stack.installing', { name }), 'info');
+    const r = await api('POST', `/api/stacks/${encodeURIComponent(stackId)}/services/${encodeURIComponent(serviceKey)}/deploy`, { paths });
+    toast(t('stack.installed', { name }));
+    stackDeployToasts(name, r);
     _stacksData = await api('GET', '/api/stacks');
     renderStackGroups();
     openStackModal(stackId);
@@ -5593,7 +5603,7 @@ async function deployStackService(stackId, serviceKey) {
 async function startStackContainer(containerId) {
   try {
     await api('POST', `/api/containers/${containerId}/start`);
-    toast('Container gestartet');
+    toast(t('stack.started'));
     _stacksData = await api('GET', '/api/stacks');
     renderStackGroups();
     openStackModal(_stackModalId);
@@ -5608,14 +5618,18 @@ document.getElementById('stack-deploy-missing-btn').addEventListener('click', as
   if (!_stackModalId) return;
   const stack = _stacksData.find(s => s.id === _stackModalId);
   if (!stack) return;
-  const missing = stack.services.filter(s => s.status === 'missing' && !s.optional);
+  // Datenbank, Redis, MQTT … zuerst, damit die App sie beim Start findet.
+  const order = stack.installOrder || stack.services.map(s => s.key);
+  const missing = stack.services.filter(s => s.status === 'missing' && !s.optional)
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   if (!missing.length) return;
   const paths = getStackPaths(_stackModalId);
   for (const svc of missing) {
     try {
-      toast(`Installiere ${svc.name}…`, 'info');
-      await api('POST', `/api/stacks/${_stackModalId}/services/${svc.key}/deploy`, { paths });
-      toast(`${svc.name} installiert`);
+      toast(t('stack.installing', { name: svc.name }), 'info');
+      const r = await api('POST', `/api/stacks/${encodeURIComponent(_stackModalId)}/services/${encodeURIComponent(svc.key)}/deploy`, { paths });
+      toast(t('stack.installed', { name: svc.name }));
+      stackDeployToasts(svc.name, r);
     } catch (e) { toast(`${svc.name}: ${e.message}`, 'error'); }
   }
   _stacksData = await api('GET', '/api/stacks');
