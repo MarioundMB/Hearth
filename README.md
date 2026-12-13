@@ -80,7 +80,7 @@ Hearth is a lightweight, self-hosted Docker management panel — a clean, modern
 | 📦 **App Store** | 1-click install for 20+ popular self-hosted apps |
 | 📊 **Monitoring** | Live CPU, RAM, network, storage, temperatures |
 | 🔁 **Self-Update** | Built-in updater with live log stream — see every step as it happens |
-| 🔔 **Notifications** | Update alerts and system events in the sidebar |
+| 🔔 **Notifications** | Push to your phone and PC (installable as an app), plus ntfy, Telegram and webhooks. Choose the events and their importance, quiet hours collect the minor ones until morning, repeats are grouped, a tap opens the affected place. An external watchdog ping notices when Hearth itself is down. Everything also stays in the archive |
 | 🌓 **Light & Dark** | Every theme in a light and a dark mode — per account, or follow the system |
 | 🧭 **Community hub** | Community themes with a dark/light preview: try one on the whole panel for 60 seconds, use it, or open it in the editor. „My submissions“ shows whether a submitted theme is in review, published or rejected (and why) |
 | 🎨 **Theme editor** | Build your own theme with a live preview: four base colours or all 26 tokens, contrast checked as you go, the other mode derived in one click, accent and background suggested from a picture (read locally, never uploaded). Share a theme as a link, no GitHub needed |
@@ -247,6 +247,7 @@ labels:
 - Docker socket access grants root-equivalent privileges — only use on trusted networks
 - For public internet access, place Hearth behind a reverse proxy with HTTPS (or use the built-in proxy with a real domain)
 - The **file manager** is locked to `DATA_DIR` — path traversal is blocked server-side
+- **Push notifications** need HTTPS with a valid certificate (e.g. a proxy host with Let's Encrypt); over plain HTTP the settings explain why the button does not work
 
 ---
 
