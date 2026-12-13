@@ -42,6 +42,10 @@ function startFakeCloudflare(zones) {
         const [, zid, rid] = m;
         const z = zones[zid];
         if (!z || z.token !== token) return denied(res);
+        if (req.method === 'GET' && !rid) {
+          const name = new URL(req.url, 'http://x').searchParams.get('name');
+          return send(res, 200, { success: true, result: records[zid].filter((r) => !name || r.name === name) });
+        }
         if (req.method === 'POST') {
           if (body.name !== z.name && !body.name.endsWith(`.${z.name}`)) {
             return send(res, 400, { success: false, errors: [{ code: 9005, message: 'Content for A record is invalid / name not in zone' }] });
@@ -52,7 +56,7 @@ function startFakeCloudflare(zones) {
         }
         const i = records[zid].findIndex((r) => r.id === rid);
         if (i < 0) return send(res, 404, { success: false, errors: [{ code: 81044, message: 'Record does not exist.' }] });
-        if (req.method === 'PUT') { records[zid][i] = { ...records[zid][i], ...body }; return send(res, 200, { success: true, result: records[zid][i] }); }
+        if (req.method === 'PUT' || req.method === 'PATCH') { records[zid][i] = { ...records[zid][i], ...body }; return send(res, 200, { success: true, result: records[zid][i] }); }
         if (req.method === 'DELETE') { records[zid].splice(i, 1); return send(res, 200, { success: true, result: { id: rid } }); }
       }
       send(res, 404, { success: false, errors: [{ message: `fake CF: no route ${req.method} ${p}` }] });
