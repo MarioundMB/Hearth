@@ -82,8 +82,8 @@ Hearth is a lightweight, self-hosted Docker management panel — a clean, modern
 | 🔁 **Self-Update** | Built-in updater with live log stream — see every step as it happens |
 | 🔔 **Notifications** | Update alerts and system events in the sidebar |
 | 🌓 **Light & Dark** | Every theme in a light and a dark mode — per account, or follow the system |
-| 🧭 **Community hub** | Community themes with a dark/light preview: use one, or open it in the editor. „My submissions“ shows whether a submitted theme is in review, published or rejected (and why) |
-| 🎨 **Theme editor** | Build your own theme with a live preview: four base colours or all 26 tokens, contrast checked as you go, the other mode derived in one click |
+| 🧭 **Community hub** | Community themes with a dark/light preview: try one on the whole panel for 60 seconds, use it, or open it in the editor. „My submissions“ shows whether a submitted theme is in review, published or rejected (and why) |
+| 🎨 **Theme editor** | Build your own theme with a live preview: four base colours or all 26 tokens, contrast checked as you go, the other mode derived in one click, accent and background suggested from a picture (read locally, never uploaded). Share a theme as a link, no GitHub needed |
 | 🔎 **Quick Search** | Ctrl K jumps to any container, proxy host, app or page |
 | 🌍 **9 Languages** | DE · EN · RO · FR · ES · IT · PL · NL · PT |
 
