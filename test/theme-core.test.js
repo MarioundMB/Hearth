@@ -140,3 +140,34 @@ test('backdrop keeps the default opacity', () => {
   assert.equal(core.backdropFrom('#102030', 'dark'), 'rgba(16, 32, 48, 0.85)');
   assert.equal(core.backdropFrom('#102030', 'light'), 'rgba(16, 32, 48, 0.45)');
 });
+
+test('submission link: GitHub issue form with all fields, CSS left out when too long', () => {
+  const theme = require('../lib/theme');
+  const t = core.buildTheme('Wald & Wiese', {});
+  const r = core.submitUrl(t, { description: 'Grün, ruhig', author: '@octo-cat' });
+  assert.ok(r.cssInUrl);
+  const u = new URL(r.url);
+  assert.equal(u.origin + u.pathname, 'https://github.com/MarioundMB/Hearth/issues/new');
+  assert.equal(u.searchParams.get('template'), 'community-theme.yml');
+  assert.equal(u.searchParams.get('theme-name'), 'Wald & Wiese');
+  assert.equal(u.searchParams.get('title'), '[Community Theme] Wald & Wiese');
+  assert.equal(u.searchParams.get('theme-description'), 'Grün, ruhig');
+  assert.equal(u.searchParams.get('theme-author'), 'octo-cat');
+  // genau das CSS, das der Server schreibt, und das die Action wieder liest
+  assert.equal(u.searchParams.get('theme-css'), theme.themeToCss(t));
+  const parsed = theme.parseThemeCss(u.searchParams.get('theme-css'));
+  assert.deepEqual(validateTheme({ name: 'Wald', modes: parsed.modes }), []);
+  assert.ok(r.url.length < core.MAX_URL);
+  // ohne Autor kein leeres Feld
+  assert.equal(new URL(core.submitUrl(t, { description: 'x' }).url).searchParams.has('theme-author'), false);
+  // zu lang: CSS fehlt in der Adresse, kommt aber zurück
+  const long = core.submitUrl(t, { description: 'x', maxUrl: 600 });
+  assert.equal(long.cssInUrl, false);
+  assert.equal(new URL(long.url).searchParams.has('theme-css'), false);
+  assert.equal(long.css, theme.themeToCss(t));
+});
+
+test('GitHub user names', () => {
+  for (const ok of ['octocat', 'octo-cat', 'a', 'A1-b2']) assert.match(ok, core.GH_USER_RE);
+  for (const bad of ['-octo', 'octo-', 'oc--to', 'a'.repeat(40), 'octo cat', 'octo_cat']) assert.doesNotMatch(bad, core.GH_USER_RE);
+});
