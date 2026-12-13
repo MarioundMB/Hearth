@@ -759,6 +759,12 @@
               <span class="s-chevron">›</span>
             </div>
 
+            <div class="s-nav-item" onclick="openSettingsCat('backup')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-upload"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.backup">Backup</div><div class="s-sub" data-i18n="settings.nav.backupSub">Google Drive, iCloud, NAS · Zeitplan</div></div>
+              <span class="s-chevron">›</span>
+            </div>
+
             <div class="s-nav-item" onclick="openSettingsCat('storage')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-hdd"/></svg></span>
               <div><div class="s-label" data-i18n="settings.storage">Speicher</div><div class="s-sub" data-i18n="settings.nav.storageSub">Laufwerke, Partitionen, RAID</div></div>
@@ -1278,6 +1284,14 @@
             </div>
 
           </div><!-- /#s-cat-notifications -->
+
+          <!-- ── Level 2: Backup (public/js/backup.js) ───────────────── -->
+          <div class="s-detail" id="s-cat-backup" style="display:none">
+            <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
+            <div class="s-cat-title" data-i18n="settings.backup">Backup</div>
+            <p class="caption nf-intro" data-i18n="bk.intro">Sichert Hearth und die Ordner, die du auswählst, verschlüsselt auf einen Server deiner Wahl.</p>
+            <div id="bk-root"></div>
+          </div><!-- /#s-cat-backup -->
 
           <!-- ── Level 2: Speicher (RAID) ─────────────────────────────── -->
           <div class="s-detail" id="s-cat-storage" style="display:none">
@@ -2923,6 +2937,7 @@
     <script src="/js/port-find.js"></script>
     <script src="/js/disk-manager.js"></script>
     <script src="/js/networks.js"></script>
+    <script src="/js/backup.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>

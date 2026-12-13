@@ -1594,11 +1594,12 @@ function openSettingsCat(cat) {
   });
   moveNavMarker(menu, activeItem, true);
   // Sicherheit und System speichern selbst; dort kein "Speichern"-Knopf
-  document.getElementById('settings-save').hidden = ['security', 'news', 'system', 'storage'].includes(cat);
+  document.getElementById('settings-save').hidden = ['security', 'news', 'system', 'storage', 'backup'].includes(cat);
   if (cat === 'appearance')      { loadThemeStatus(); loadSettingsThemePicker(); }
   if (cat === 'news')            loadChangelog();
   if (cat === 'notifications')   loadNotifSettings();
   if (cat === 'storage')         { window.loadDiskManager?.(); loadRaidStatus(); }
+  if (cat === 'backup')          window.loadBackupSettings?.();
   if (cat === 'containerUpdates') loadContainerAutoUpdateSettings();
 }
 
@@ -1828,7 +1829,7 @@ function renderNotifications(list) {
     el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
     return;
   }
-  const icons = { update: ico('arrow-up'), 'update-done': ico('check-circle'), error: ico('alert'), 'dpkg-broken': ico('alert'), info: ico('info') };
+  const icons = { update: ico('arrow-up'), 'update-done': ico('check-circle'), error: ico('alert'), 'dpkg-broken': ico('alert'), 'backup-failed': ico('alert'), info: ico('info') };
   el.innerHTML = list.map(n => {
     const actionLabel = n.action?.fix === 'dpkg-repair' ? t('settings.dpkgRepairBtn') : n.action?.label;
     const actionBtn = actionLabel
@@ -1866,9 +1867,9 @@ function renderNotifications(list) {
         if (!remaining) el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
       }, 220);
 
-      if (action.section === 'updates') {
+      if (action.section === 'updates' || action.section === 'backup') {
         document.getElementById('notif-panel').style.display = 'none';
-        openSettings(); openSettingsCat('updates');
+        openSettings(); openSettingsCat(action.section);
       }
     });
   });
@@ -1916,7 +1917,7 @@ async function openNotifArchive() {
       listEl.innerHTML = `<div class="notif-empty">${t('notif.archiveEmpty')}</div>`;
       return;
     }
-    const icons = { update: ico('arrow-up'), 'update-done': ico('check-circle'), error: ico('alert'), 'dpkg-broken': ico('alert'), info: ico('info') };
+    const icons = { update: ico('arrow-up'), 'update-done': ico('check-circle'), error: ico('alert'), 'dpkg-broken': ico('alert'), 'backup-failed': ico('alert'), info: ico('info') };
     listEl.innerHTML = items.map(n => `
       <div class="notif-item notif-archive-item">
         <div class="notif-item-icon">${icons[n.type] || ico('info')}</div>

@@ -6,6 +6,21 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- **Backup** (Einstellungen › Backup): Hearth sichert seine Einstellungen und die Ordner, die du
+  auswählst, auf einen Server deiner Wahl.
+  - Ziele: Google Drive (Token aus `rclone authorize "drive"`), iCloud Drive (Apple-ID, Passwort,
+    Bestätigungscode), SFTP, WebDAV/Nextcloud, SMB, S3-kompatibel (AWS, Cloudflare R2, MinIO,
+    Wasabi …) oder eine eigene rclone-Konfiguration für alles andere (OneDrive, Dropbox …).
+    Übertragen wird mit rclone, das jetzt im Image ist.
+  - Zeitplan täglich, wöchentlich (Wochentage wählbar) oder monatlich (Tag 1–31, in kürzeren
+    Monaten der letzte Tag), zur gewählten Uhrzeit in der Zeitzone des Servers. War der Server zur
+    Zeit aus, holt Hearth die Sicherung bis zu 2 Stunden später nach.
+  - Ein Archiv pro Lauf (`hearth-backup-JJJJ-MM-TT_hhmmss.tar.gz.enc`), immer mit AES-256
+    verschlüsselt und mit `openssl` und `tar` ohne Hearth zu öffnen. Hearth behält die neuesten N
+    (Standard 7) und löscht keine anderen Dateien im Ordner.
+  - „Verbindung testen“, „Jetzt sichern“, Liste der Sicherungen auf dem Server. Jeder Lauf ist eine
+    Aufgabe mit Fortschritt; schlägt er fehl, gibt es eine Benachrichtigung (neues Ereignis
+    „Backup fehlgeschlagen“).
 - **Theme-Editor:** eigene Seite unter Einstellungen › Erscheinungsbild › „Eigenes bauen“ und im
   Community-Hub. Links die Farben, rechts eine Live-Vorschau (Seitenleiste, Knöpfe, Systemleiste,
   Tabelle mit Status, Warnung, Schalter, Dialog). Ausgangspunkt ist Hearth oder ein Hub-Theme.
@@ -239,6 +254,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Benutzer) startete es nicht und lief in einer Neustart-Schleife.
 
 ### Migration
+- Neues Feld `backup` (aus, kein Server, täglich 03:00, Hearth-Einstellungen, 7 Sicherungen
+  behalten) und `schedulerState.backup`. Die Zugangsdaten für rclone schreibt Hearth erst beim
+  Speichern eines Servers nach `hearth.backup-rclone.conf` (Modus 600) neben die Konfiguration.
+- Neues Benachrichtigungs-Ereignis `backup` (an, wichtig); bestehende Einstellungen bleiben.
 - Neues Feld `raidConfCleaned: false`. Einmal nach dem Start entfernt Hearth doppelte ARRAY-Zeilen
   aus `mdadm.conf` (Sicherung `mdadm.conf.bak`), erneuert dann das initramfs und setzt das Feld
   auf `true`. Ohne mdadm passiert nichts.
