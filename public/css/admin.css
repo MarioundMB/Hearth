@@ -1461,3 +1461,51 @@ body.te-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .try-ring .fg { transition: none; }
 }
+
+/* ── Benachrichtigungen: Geräte, Wege, Ereignisse, Ruhezeiten (M7) ───── */
+.nf-intro { margin: -4px 0 18px; }
+.nf-h { display: flex; align-items: baseline; gap: 10px; margin: 22px 0 10px; }
+.nf-h h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.nf-count { font-size: 12px; color: var(--muted); }
+.nf-dev-main { min-width: 0; }
+.nf-wrap { white-space: normal; overflow-wrap: anywhere; }
+.nf-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; }
+.nf-dev .badge { margin-left: 6px; vertical-align: 1px; }
+.nf-why { margin: 0 0 14px; }
+.nf-chs { padding: 0; }
+.nf-ch { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.nf-ch:last-child { border-bottom: 0; }
+.nf-ch-head { display: flex; align-items: center; gap: 14px; }
+.nf-ch-title { flex: 1; min-width: 0; }
+.nf-ch-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-top: 12px; }
+.nf-ch-body > .nf-btns, .nf-ch-body > .caption, .nf-ch-body > .nf-ch-state { grid-column: 1 / -1; }
+.nf-ch[data-ch="webhook"] .nf-ch-body .field { grid-column: 1 / -1; }
+.nf-inline { display: flex; gap: 8px; align-items: center; }
+.nf-inline .input { flex: 1; min-width: 0; }
+.nf-ch-state { font-size: 12px; line-height: 18px; }
+.nf-ch-state.ok { color: var(--ok-text); }
+.nf-ch-state.err { color: var(--danger); overflow-wrap: anywhere; }
+.nf-ev-ctl { display: flex; align-items: center; gap: 8px; flex: none; }
+.nf-level { width: 120px; height: 32px; }
+.nf-time { width: 104px; height: 32px; }
+.nf-check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.nf-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.nf-wd { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; }
+.nf-wd .nf-inline { max-width: 560px; }
+.nf-wd p { margin: 0; }
+@media (max-width: 760px) {
+  .nf-dev, .nf-add, .nf-ev, .nf-arch { flex-wrap: wrap; }
+  .nf-arch > div:last-child { margin-left: auto; }
+  .nf-dev .nf-btns, .nf-add > .btn { width: 100%; }
+  .nf-add > .btn { justify-content: center; }
+  .nf-ev-ctl { width: 100%; justify-content: flex-end; }
+  .nf-ch-body { grid-template-columns: minmax(0, 1fr); }
+}
+
+.modal.inst { max-width: 420px; }
+.inst-head { display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
+.inst-head img { border-radius: 10px; flex: none; }
+.inst-head h3 { margin: 0; }
+.inst-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.inst-steps li { display: flex; gap: 12px; align-items: flex-start; }
+.inst-n { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
