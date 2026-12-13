@@ -154,10 +154,19 @@
               </div>
               <div class="page-actions">
                 <label class="searchbox"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input type="search" id="store-search" data-i18n-ph="store.search" placeholder="Apps suchen …" oninput="filterStore(this.value)"></label>
-                <button class="btn" id="btn-community-nav" type="button" data-i18n="community.nav">Community</button>
+                <a class="btn" id="btn-community-nav" href="#community" data-view="community" data-i18n="hub.title">Community-Hub</a>
               </div>
             </div>
             <div id="store-categories"></div>
+            <!-- Community-Stacks (früher im Hub-Overlay) -->
+            <div class="store-category" id="store-stacks">
+              <div class="store-category-title store-stacks-head">
+                <span data-i18n="store.stacksTitle">Stacks aus der Community</span>
+                <span class="caption" data-i18n="community.stacksDesc">Importiere &amp; deploye community-gepflegte Stack-Definitionen</span>
+                <button class="btn sm" id="btn-contribute" type="button" data-i18n="store.contributeStack">Stack beitragen</button>
+              </div>
+              <div id="community-stacks-grid" class="stack-store-grid"><div class="hearth-loading"></div></div>
+            </div>
           </section>
 
 
@@ -1223,6 +1232,38 @@
                   <button class="btn primary" id="s-save" data-i18n="settings.save">Einstellungen speichern</button>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- Community-Hub (public/js/community-hub.js) -->
+          <section class="view" id="view-community">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="hub.title">Community-Hub</h1>
+                <p class="page-sub" data-i18n="hub.sub">Themes und Stacks von anderen Hearth-Nutzern</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn ghost" type="button" id="hub-refresh"><svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg><span data-i18n="misc.refresh">Aktualisieren</span></button>
+                <button class="btn primary" type="button" onclick="openThemeEditor({ from: 'hub' })" data-i18n="hub.build">Theme bauen</button>
+              </div>
+            </div>
+            <div class="hub-tabs modal-tabs" role="tablist" id="hub-tabs" aria-label="Community-Hub">
+              <button type="button" role="tab" id="hub-tab-themes" aria-controls="hub-panel-themes" data-hub-tab="themes"><span data-i18n="hub.tabThemes">Themes</span><span class="hub-count" id="hub-count-themes"></span></button>
+              <button type="button" role="tab" id="hub-tab-stacks" aria-controls="hub-panel-stacks" data-hub-tab="stacks"><span data-i18n="hub.tabStacks">Stacks</span><span class="hub-count" id="hub-count-stacks"></span></button>
+              <button type="button" role="tab" id="hub-tab-mine" aria-controls="hub-panel-mine" data-hub-tab="mine"><span data-i18n="hub.tabMine">Meine Einreichungen</span><span class="hub-count" id="hub-count-mine"></span></button>
+            </div>
+            <div class="hub-panel" role="tabpanel" id="hub-panel-themes" aria-labelledby="hub-tab-themes">
+              <div class="hub-grid" id="hub-themes"><div class="hearth-loading"></div></div>
+            </div>
+            <div class="hub-panel" role="tabpanel" id="hub-panel-stacks" aria-labelledby="hub-tab-stacks" hidden>
+              <div class="hub-empty">
+                <p data-i18n="hub.stacksMoved">Die Community-Stacks liegen im App-Store unter „Stacks“. Dort importierst du sie und reichst eigene ein.</p>
+                <a class="btn" href="#store" id="hub-to-stacks" data-i18n="hub.toStacks">Zum App-Store › Stacks</a>
+              </div>
+            </div>
+            <div class="hub-panel" role="tabpanel" id="hub-panel-mine" aria-labelledby="hub-tab-mine" hidden>
+              <p class="caption hub-mine-meta" id="hub-mine-meta" aria-live="polite"></p>
+              <div id="hub-mine"></div>
             </div>
           </section>
 
@@ -2603,48 +2644,6 @@
     </div>
 
 
-    <!-- Community Hub Fullscreen Overlay -->
-    <div id="overlay-community" style="display:none">
-      <div class="community-hub-inner">
-        <div class="community-hub-header">
-          <span style="font-size:19px;font-weight:700;display:flex;align-items:center;gap:10px">
-            <span data-i18n="community.hubTitle">Community Hub</span>
-          </span>
-          <div class="spacer"></div>
-          <button class="btn primary sm" id="btn-contribute" data-i18n="community.contribute">+ Beitragen</button>
-          <button class="btn sm ghost" id="community-refresh-btn"><svg class="hearth-spin" width="14" height="14" viewBox="0 0 32 32" aria-hidden="true"><polygon class="hs-bg" points="16,4 29,27 3,27"/><polygon class="hs-run" points="16,4 29,27 3,27"/></svg> <span data-i18n="misc.refresh">Aktualisieren</span></button>
-          <button class="btn sm ghost" onclick="closeCommunityHub()" style="font-size:16px;padding:5px 10px" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
-        </div>
-
-        <div class="community-hub-body">
-          <!-- Community Stacks -->
-          <div style="margin-bottom:36px">
-            <div class="store-category-title" style="font-size:14px;margin-bottom:14px">
-              <span data-i18n="community.stacksTitle">Community Stacks</span>
-              <span style="font-size:12px;font-weight:400;color:var(--text-faint);margin-left:8px" data-i18n="community.stacksDesc">Importiere &amp; deploye community-gepflegte Stack-Definitionen</span>
-            </div>
-            <div id="community-stacks-grid" class="stack-store-grid">
-              <span style="font-size:13px;color:var(--text-faint)" data-i18n="misc.loading">Lädt…</span>
-            </div>
-          </div>
-
-          <!-- Community Themes -->
-          <div>
-            <div class="store-category-title" style="font-size:14px;margin-bottom:14px">
-              <span data-i18n="community.themesTitle">Community Themes</span>
-              <span style="font-size:12px;font-weight:400;color:var(--text-faint);margin-left:8px" data-i18n="community.themesDesc">CSS-Themes für Hearth direkt anwenden</span>
-              <button class="btn sm" type="button" style="margin-left:auto" onclick="openThemeEditor({ from: 'hub' })" data-i18n="community.buildTheme">Eigenes Theme bauen</button>
-            </div>
-            <div id="community-themes-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">
-              <span style="font-size:13px;color:var(--text-faint)" data-i18n="misc.loading">Lädt…</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-
-    <!-- Contribute Modal -->
     <div class="modal-backdrop" id="modal-contribute" onclick="if(event.target===this)closeModal('modal-contribute')">
       <div class="modal" style="max-width:560px">
         <div class="modal-head">
@@ -2763,6 +2762,7 @@
     <script src="/js/theme-core.js"></script>
     <script src="/js/theme-editor.js"></script>
     <script src="/js/theme-publish.js"></script>
+    <script src="/js/community-hub.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>

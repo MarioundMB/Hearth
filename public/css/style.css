@@ -333,9 +333,11 @@ input[type=checkbox], input[type=radio] { width: auto; min-height: 0; accent-col
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); }
 
 /* Ladeanzeige */
-.hearth-spin { display: inline-block; width: 18px; height: 18px; animation: tasks-rot 1s linear infinite; }
+.hearth-spin { display: inline-block; width: 18px; height: 18px; flex: none; }
+.hearth-spin polygon { fill: none; stroke-width: 3; stroke-linejoin: round; }
 .hearth-spin .hs-bg { stroke: var(--border-strong); }
-.hearth-spin .hs-run { stroke: var(--accent); }
+.hearth-spin .hs-run { stroke: var(--accent); stroke-dasharray: 22 57; animation: hs-run 1.2s linear infinite; }
+@keyframes hs-run { to { stroke-dashoffset: -79; } }
 .hearth-loading { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 28px; color: var(--muted); }
 @keyframes tasks-rot { to { transform: rotate(360deg); } }
 
@@ -566,7 +568,7 @@ body.is-offline .view, body.is-offline .sysbar { opacity: .5; transition: opacit
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
-  .tasks-spin, .pill.loop .loop-icon, .hearth-spin { animation: none; }
+  .tasks-spin, .pill.loop .loop-icon, .hearth-spin, .hearth-spin .hs-run { animation: none; }
   .task-ring .ring-fg, .task-bar > span, .nav-marker { transition: none; }
   .orbit-btn, .orbit-btn .orbit, .orbit-btn .globe, .orbit-btn .night, .orbit-btn .star { transition: none !important; animation: none !important; }
   body.mode-fade, body.mode-fade * { transition: none !important; }
