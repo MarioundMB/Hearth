@@ -1509,3 +1509,28 @@ body.te-open { overflow: hidden; }
 .inst-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .inst-steps li { display: flex; gap: 12px; align-items: flex-start; }
 .inst-n { width: 24px; height: 24px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; }
+
+/* ===== Nächster freier Port (Container-Seite) ===== */
+.portfind input { width: 190px; padding-right: 36px; font-variant-numeric: tabular-nums; }
+.portfind-go { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--muted); cursor: pointer; }
+.portfind-go .icon { position: static; color: inherit; }
+.portfind-go:hover { background: var(--surface-hover); color: var(--ink); }
+.portfind-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.portfind.busy .portfind-go { opacity: .5; cursor: progress; }
+.portfind-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; width: 300px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-dialog); display: flex; flex-direction: column; gap: 8px; }
+.portfind-pop[hidden] { display: none; }
+.portfind-res { display: flex; align-items: baseline; gap: 10px; }
+.portfind-port { font-size: 28px; line-height: 32px; font-weight: 600; color: var(--ink); }
+.portfind-skip { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.portfind-skip li { display: flex; gap: 10px; min-width: 0; }
+.portfind-skip .mono { flex: none; min-width: 44px; }
+.portfind-by { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portfind-warn { color: var(--warn); }
+.portfind-none { font-size: 14px; color: var(--ink-2); }
+.portfind-acts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+.portfind-acts .btn.primary { margin-left: auto; }
+@media (max-width: 1023px) {
+  #view-containers .page-actions .searchbox { flex: 1 1 100%; }
+  .portfind input { width: 100%; }
+  .portfind-pop { left: 0; right: 0; width: auto; }
+}
