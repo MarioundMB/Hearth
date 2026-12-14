@@ -5961,11 +5961,12 @@ async function loadSettingsThemePicker() {
       : th.id === 'hearth' ? `<button class="btn sm" type="button" onclick="resetTheme()">${esc(t('theme.use'))}</button>`
       : `<button class="btn sm" type="button" onclick='applyCommunityTheme(_themeListCache[${id}])'>${esc(t('theme.use'))}</button>`;
     const edit = `<button class="iconbtn" type="button" onclick='openThemeEditor({ from: "settings", base: _themeListCache[${id}] })' aria-label="${esc(t(th.own ? 'theme.edit' : 'community.customize'))}: ${esc(th.name)}" title="${esc(t(th.own ? 'theme.edit' : 'community.customize'))}">${ico('pencil')}</button>`;
+    const share = th.own ? `<button class="iconbtn" type="button" onclick='hearthShareTheme(_themeListCache[${id}])' aria-label="${esc(t('share.copyLink'))}: ${esc(th.name)}" title="${esc(t('share.copyLink'))}"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3 8.8a3 3 0 0 0 4.2 4.2l.9-.9"/></svg></button>` : '';
     const del = th.own ? `<button class="iconbtn danger" type="button" onclick='deleteOwnTheme(_themeListCache[${id}])' aria-label="${esc(t('theme.deleteOwn'))}: ${esc(th.name)}" title="${esc(t('theme.deleteOwn'))}">${ico('trash')}</button>` : '';
     return `<div class="theme-item${active ? ' active' : ''}">
       ${_themePreviewHtml(th)}
       <div class="theme-item-main"><div class="theme-item-name">${esc(th.name)}</div><div class="caption">${esc(th.description || '')}</div></div>
-      <div class="theme-item-actions">${edit}${del}${use}</div>
+      <div class="theme-item-actions">${edit}${share}${del}${use}</div>
     </div>`;
   }).join('');
 }

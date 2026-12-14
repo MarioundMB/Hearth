@@ -66,8 +66,25 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   - „Letzter Kontakt“ kommt aus dem letzten Handshake. Hatte ein Client über 14 Tage keinen Kontakt
     (oder nie, seit er angelegt wurde), steht in der Zeile und auf der Übersicht „Lange nicht
     gesehen. Noch gebraucht?“.
+- **Themes per Link teilen:** Der Theme-Editor und die eigenen Themes in den Einstellungen haben
+  „Link zum Teilen kopieren“.
+  - Das Theme steht kompakt im Fragment der Adresse (`/admin#theme=1.…`, etwa 450 Zeichen). Der
+    Browser schickt das Fragment nie an den Server, es landet also in keinem Log.
+  - Wer den Link öffnet, sieht eine Vorschau (dunkel und hell, Kontrast geprüft) mit „Übernehmen“
+    oder „Verwerfen“. „Übernehmen“ aktiviert das Theme und legt es unter den eigenen Themes ab. Ein
+    eigenes Theme mit gleichem Namen wird dabei nicht überschrieben.
+  - Abgeschnittene, veränderte oder unlesbare Links lehnt Hearth mit Grund ab.
+  - Wer noch nicht angemeldet ist, kommt nach der Anmeldung zum selben Link zurück.
+- **Ausprobieren im Community-Hub:** Ein Theme liegt 60 Sekunden auf dem ganzen Panel, mit
+  Countdown, „Behalten“ und „Zurück“. Ohne Klick geht es von selbst zurück. Nur im Browser,
+  gespeichert wird erst mit „Behalten“.
+- **Farben aus Bild** im Theme-Editor: Hearth liest ein Bild lokal (nichts wird hochgeladen) und
+  schlägt 3–5 Farben vor, kräftige zuerst. Ein Klick setzt sie als Akzent oder Grund des gerade
+  bearbeiteten Modus, danach gilt die normale Kontrastprüfung.
 
 ### Changed
+- Die Theme-Prüfung (`validateTheme`) liegt jetzt in `lib/theme-core.js`. Server und Browser prüfen
+  damit mit demselben Code, auch geteilte Links.
 - Community-Stacks stehen jetzt im App-Store unter „Stacks aus der Community“. Der Hub verweist dorthin.
 - Der kleine Ladekreis (Dreieck mit Lauflicht) wurde gefüllt schwarz gezeichnet. Jetzt läuft das
   Licht an der Kante entlang; mit „Bewegung reduzieren“ steht es still.
