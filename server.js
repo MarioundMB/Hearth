@@ -50,6 +50,9 @@ const netChecks = require('./lib/net-checks');
 const upnp = require('./lib/upnp');
 const dyndns = require('./lib/dyndns');
 const vpnLib = require('./lib/vpn');
+const webpush = require('./lib/webpush');
+const notifyLib = require('./lib/notify');
+const { createContainerWatch } = require('./lib/container-watch');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -282,6 +285,15 @@ if (!runtimeConfig.vpnClients || typeof runtimeConfig.vpnClients !== 'object' ||
   const m = { vpnClients: {} };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
+// Notifications outside the panel (1.7.0): which events, quiet hours,
+// channels (all off), push devices and known login devices (none yet).
+{
+  const c = { notify: runtimeConfig.notify, pushSubs: runtimeConfig.pushSubs, knownDevices: runtimeConfig.knownDevices };
+  if (notifyLib.migrate(c)) {
+    const m = { notify: c.notify, pushSubs: c.pushSubs, knownDevices: c.knownDevices };
+    if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+  }
+}
 
 // Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
 // as failed; a few kinds are settled further down once we know more (a
@@ -451,6 +463,7 @@ function _isRateLimited(ip) {
   return rec.count >= LOGIN_MAX_ATTEMPTS;
 }
 function _registerFailedAttempt(ip) {
+  _noteLoginFailure(ip);
   const now = Date.now();
   const rec = _loginAttempts.get(ip);
   if (!rec || now - rec.firstAttempt > LOGIN_WINDOW_MS) {
@@ -1020,7 +1033,7 @@ async function renewCertsIfNeeded() {
       console.log(`[CERT] Renewing LE cert for ${r.domain} (${info.daysLeft} days left)`);
       await runTask({ kind: 'cert-renew', subject: r.domain, steps: ['cert'] },
         (h) => requestLECert(r.domain, allDomainsOf(r), { onLog: h.log }))
-        .catch(e => console.warn('[CERT] Renewal failed:', e.message));
+        .catch(e => { console.warn('[CERT] Renewal failed:', e.message); _certFailed(r.domain, e.message); });
     }
   }
   // Shared certificates (a wildcard used by several hosts) whose own host
@@ -1034,7 +1047,7 @@ async function renewCertsIfNeeded() {
     console.log(`[CERT] Renewing shared LE cert ${ref} (${c.daysLeft} days left)`);
     await runTask({ kind: 'cert-renew', subject: ref, steps: ['cert'] },
       (h) => requestLECert(ref, [ref, ...c.names.filter((n) => n !== ref)], { onLog: h.log }))
-      .catch(e => console.warn('[CERT] Renewal failed:', e.message));
+      .catch(e => { console.warn('[CERT] Renewal failed:', e.message); _certFailed(ref, e.message); });
   }
 }
 
@@ -2181,6 +2194,7 @@ function startCertTask(listKey, id) {
       _tasks.log(task.id, e.message);
       _patchRuleIn(listKey, id, { certState: 'failed', certError: cloudflare.redact(e.message, runtimeConfig) });
       _tasks.fail(task.id, e);
+      _certFailed(rule.domain, e.message);
       throw e;
     }
   })();
@@ -3992,6 +4006,7 @@ app.post('/api/login', asyncHandler(async (req, res) => {
     req.session.user   = username;
     req.session.role   = user.role;
     if (rememberMe) req.session.cookie.maxAge = 7 * 24 * 60 * 60 * 1000;
+    _loginSeen(req, res, username);
     res.json({ ok: true, role: user.role });
   });
 }));
@@ -4084,6 +4099,7 @@ app.post('/api/2fa/verify', asyncHandler(async (req, res) => {
     req.session.user   = user.username;
     req.session.role   = user.role;
     if (remember) req.session.cookie.maxAge = 7 * 24 * 60 * 60 * 1000;
+    _loginSeen(req, res, user.username);
     res.json({ ok: true, role: user.role });
   });
 }));
@@ -4354,6 +4370,7 @@ app.post('/api/passkey/auth-verify', asyncHandler(async (req, res) => {
   req.session.authed = true;
   req.session.user   = matchedUser.username;
   req.session.role   = matchedUser.role;
+  _loginSeen(req, res, matchedUser.username);
   res.json({ ok: true, role: matchedUser.role });
 }));
 
@@ -5503,6 +5520,7 @@ function addNotif(type, title, body, action = null, version = null) {
   _notifs.unshift({ id: _notifStore.nextId++, type, title, body, action, version, ts: Date.now() });
   if (_notifs.length > 30) _notifs.pop();
   _notifStore.save();
+  try { _notifToEvent(type, title, body, action); } catch (_) { /* before start-up finished */ }
 }
 
 // Only unread (active) notifications
@@ -5596,6 +5614,366 @@ app.post('/api/notifications/archive/max', requireAdmin, (req, res) => {
   saveConfig({ notifArchiveMax: max });
   _saveNotifArchive();
   res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Notifications outside the panel (M7): Web Push to the user's devices, ntfy,
+// Telegram and a webhook. lib/notify.js decides what goes out and when
+// (importance, quiet hours, 30-minute grouping); this part feeds it events
+// and offers the settings. The bell and the archive above stay as they are.
+// ---------------------------------------------------------------------------
+const VAPID_PATH = process.env.VAPID_PATH || path.join(path.dirname(CONFIG_PATH), 'hearth.vapid.json');
+const NOTIFY_STATE_PATH = process.env.NOTIFY_STATE_PATH || path.join(path.dirname(CONFIG_PATH), 'hearth.notify-state.json');
+let _vapid = null;
+try { _vapid = webpush.loadOrCreateVapid(VAPID_PATH); }
+catch (e) { console.warn('[NOTIFY] Push keys could not be stored:', e.code || 'error'); }
+
+function _pushSubject() {
+  const u = runtimeConfig.notify?.panelUrl || '';
+  return /^https:\/\//.test(u) ? new URL(u).origin : 'mailto:hearth@hearth.invalid';
+}
+const _notify = notifyLib.createCenter({
+  getConfig: () => runtimeConfig,
+  saveSubs: (list) => saveConfig({ pushSubs: list }),
+  statePath: NOTIFY_STATE_PATH,
+  vapid: _vapid,
+  subject: _pushSubject,
+  log: (l) => console.warn(l),
+});
+
+// Is anyone listening for this event? Saves polls nobody needs.
+function _notifyWanted(event) {
+  const c = notifyLib.fill(runtimeConfig.notify);
+  if (!c.events[event]?.on) return false;
+  return (runtimeConfig.pushSubs || []).length > 0 || c.ntfy.on || c.telegram.on || c.webhook.on;
+}
+function notifyEvent(msg) {
+  try { _notify.emit(msg).catch((e) => console.warn('[NOTIFY]', e.message)); } catch (_) { /* before start-up finished */ }
+}
+
+// The panel's own address, for links in ntfy, Telegram and webhooks. Taken
+// from the browser that changes the settings or adds a device.
+function _rememberPanelUrl(req) {
+  const origin = req.get('origin');
+  if (!origin) return;
+  let u;
+  try { u = new URL(origin); } catch (_) { return; }
+  if (u.host !== req.get('host')) return;
+  if ((runtimeConfig.notify || {}).panelUrl !== u.origin) saveConfig({ notify: { ...notifyLib.fill(runtimeConfig.notify), panelUrl: u.origin } });
+}
+
+// ── Sources ──────────────────────────────────────────────────────────────
+// Notifications Hearth already raises in the bell (all about updates).
+const _NOTIF_EVENT = { update: 'updates', 'update-done': 'updateDone', 'linux-update-done': 'updateDone', 'linux-reboot': 'updateDone', 'dpkg-broken': 'updateDone', error: 'updateDone' };
+function _notifToEvent(type, title, body, action) {
+  const event = _NOTIF_EVENT[type];
+  if (!event) return;
+  notifyEvent({ event, key: `${type}:${title}`, title, body, url: action?.section === 'updates' ? '/admin?go=updates#settings' : '/admin#overview' });
+}
+
+// Containers: stopped unexpectedly or in a restart loop (Docker events).
+const _containerWatch = createContainerWatch({
+  isRunning: async (id) => { try { return !!(await docker.getContainer(id).inspect()).State.Running; } catch (_) { return false; } },
+  onStopped: ({ name, exitCode }) => notifyEvent({ event: 'container', key: 'stopped:' + name, title: `${name} ist gestoppt`,
+    body: exitCode != null && exitCode !== 0 ? `Beendet mit Code ${exitCode}. Tippen für die Logs.` : 'Der Container läuft nicht mehr.',
+    url: `/admin?go=logs:${encodeURIComponent(name)}#containers` }),
+  onLoop: ({ name, restarts }) => notifyEvent({ event: 'container', key: 'loop:' + name, title: `${name} startet ständig neu`,
+    body: `${restarts} Neustarts in 10 Minuten. Tippen für die Logs.`, url: `/admin?go=logs:${encodeURIComponent(name)}#containers` }),
+});
+function _watchDockerEvents(delay) {
+  const t = setTimeout(() => {
+    docker.getEvents({ filters: { type: ['container'], event: ['kill', 'stop', 'die', 'destroy'] } }, (err, stream) => {
+      if (err || !stream) { _watchDockerEvents(Math.min(delay * 2, 5 * 60e3)); return; }
+      let buf = '';
+      stream.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim();
+          buf = buf.slice(i + 1);
+          if (line) { try { _containerWatch.handle(JSON.parse(line)); } catch (_) { /* not JSON */ } }
+        }
+      });
+      let again = false;
+      const restart = () => { if (again) return; again = true; _watchDockerEvents(5000); };
+      stream.on('end', restart);
+      stream.on('error', restart);
+    });
+  }, delay);
+  if (t.unref) t.unref();
+}
+if (process.env.HEARTH_DOCKER_EVENTS !== 'off') _watchDockerEvents(3000);
+
+// Logins: a device Hearth has not seen for this account, or 5 failed
+// attempts from one address within 10 minutes. A device is a random
+// cookie; only its hash is stored. The first device of an account after
+// this update is learned without a message.
+const DEVICE_COOKIE = 'hearth_device';
+function _cookieOf(req, name) {
+  const m = new RegExp('(?:^|;\\s*)' + name + '=([^;]+)').exec(req.headers.cookie || '');
+  return m ? decodeURIComponent(m[1]) : null;
+}
+function _uaLabel(ua) {
+  const s = String(ua || '');
+  const browser = /Edg\//.test(s) ? 'Edge' : /Firefox\//.test(s) ? 'Firefox' : /OPR\//.test(s) ? 'Opera' : /Chrome\//.test(s) ? 'Chrome' : /Safari\//.test(s) ? 'Safari' : 'Browser';
+  const os = /iPhone/.test(s) ? 'iPhone' : /iPad/.test(s) ? 'iPad' : /Android/.test(s) ? 'Android' : /Windows/.test(s) ? 'Windows' : /Mac OS X/.test(s) ? 'macOS' : /Linux/.test(s) ? 'Linux' : '';
+  return os ? `${browser} auf ${os}` : browser;
+}
+function _loginSeen(req, res, username) {
+  try {
+    let id = _cookieOf(req, DEVICE_COOKIE);
+    if (!id || !/^[A-Za-z0-9_-]{22,64}$/.test(id)) id = crypto.randomBytes(18).toString('base64url');
+    res.cookie(DEVICE_COOKIE, id, { httpOnly: true, sameSite: 'lax', secure: !!req.secure, maxAge: 400 * 864e5, path: '/' });
+    const hash = crypto.createHash('sha256').update(id).digest('base64url').slice(0, 32);
+    const list = Array.isArray(runtimeConfig.knownDevices) ? runtimeConfig.knownDevices : [];
+    const mine = list.filter((d) => d.user === username);
+    const now = new Date().toISOString();
+    const known = mine.find((d) => d.hash === hash);
+    if (known) { known.lastSeen = now; return; }
+    const label = _uaLabel(req.headers['user-agent']);
+    const keep = [{ user: username, hash, ua: label, firstSeen: now, lastSeen: now }, ...mine].slice(0, 20);
+    saveConfig({ knownDevices: [...list.filter((d) => d.user !== username), ...keep] });
+    if (mine.length) notifyEvent({ event: 'login', key: `login-new:${username}:${hash}`, title: `Neue Anmeldung von ${username}`, body: `${label} · ${req.ip}`, url: '/admin?go=security#settings' });
+  } catch (e) { console.warn('[NOTIFY] login check:', e.message); }
+}
+const _loginFails = new Map(); // ip → [times]
+function _noteLoginFailure(ip) {
+  const now = Date.now();
+  const list = (_loginFails.get(ip) || []).filter((t) => now - t < 10 * 60e3);
+  list.push(now);
+  _loginFails.set(ip, list);
+  if (_loginFails.size > 5000) for (const [k, v] of _loginFails) if (!v.some((t) => now - t < 10 * 60e3)) _loginFails.delete(k);
+  if (list.length === 5) notifyEvent({ event: 'login', key: 'login-fail:' + ip, title: '5 Fehlversuche in 10 Minuten', body: `Von ${ip}. Nach 10 Fehlversuchen sperrt Hearth die Adresse für 15 Minuten.`, url: '/admin?go=security#settings' });
+}
+
+// Storage over 90 %, temperature over 80 °C. Reported once; again only
+// after it was back under 88 % or 75 °C.
+const _resAlerted = new Set();
+function _gb(b) { return (b / 1e9).toFixed(b >= 100e9 ? 0 : 1).replace('.', ',') + ' GB'; }
+async function _resourceCheck() {
+  if (!_notifyWanted('resources')) return;
+  for (const d of await getDiskInfo()) {
+    if (!d.total) continue;
+    const pct = (d.used / d.total) * 100;
+    const key = 'disk:' + d.mount;
+    if (pct >= 90 && !_resAlerted.has(key)) {
+      _resAlerted.add(key);
+      notifyEvent({ event: 'resources', key, title: `Speicher ${d.mount} zu ${Math.round(pct)} % voll`, body: `Noch ${_gb(d.avail)} frei.`, url: '/admin#overview' });
+    } else if (pct < 88) _resAlerted.delete(key);
+  }
+  const temps = getTemperatures().map((x) => x.value).filter((v) => typeof v === 'number');
+  if (temps.length) {
+    const max = Math.max(...temps);
+    if (max > 80 && !_resAlerted.has('temp')) {
+      _resAlerted.add('temp');
+      notifyEvent({ event: 'resources', key: 'temp', title: `Temperatur bei ${Math.round(max)} °C`, body: 'Der Server wird zu heiß. Prüfe Lüfter und Luftzufuhr.', url: '/admin#overview' });
+    } else if (max < 75) _resAlerted.delete('temp');
+  }
+}
+
+// Certificates that run out within 14 days: at most once a day each.
+let _certCheckAt = 0;
+const _certWarned = new Map();
+function _certExpiryCheck() {
+  if (Date.now() - _certCheckAt < 6 * 3600e3) return;
+  _certCheckAt = Date.now();
+  if (!_notifyWanted('cert')) return;
+  const day = new Date().toISOString().slice(0, 10);
+  for (const c of certsLib.scanCerts(CERTS_DIR, { exclude: ['_default', ADMIN_LOCAL_CERT_KEY] })) {
+    if (c.selfSigned || c.daysLeft > 14 || _certWarned.get(c.ref) === day) continue;
+    _certWarned.set(c.ref, day);
+    notifyEvent({ event: 'cert', key: 'cert-exp:' + c.ref,
+      title: c.daysLeft < 0 ? `Zertifikat für ${c.ref} ist abgelaufen` : `Zertifikat für ${c.ref} läuft in ${c.daysLeft} ${c.daysLeft === 1 ? 'Tag' : 'Tagen'} ab`,
+      body: 'Hearth erneuert Let’s-Encrypt-Zertifikate ab 30 Tagen vor Ablauf. Hat das nicht geklappt, sieh unter Reverse Proxy nach.', url: '/admin#proxy' });
+  }
+}
+function _certFailed(domain, reason) {
+  notifyEvent({ event: 'cert', key: 'cert-fail:' + domain, title: `Zertifikat für ${domain} fehlgeschlagen`, body: cloudflare.redact(String(reason || ''), runtimeConfig).slice(0, 300), url: '/admin#proxy' });
+}
+
+// VPN: a client whose handshake just became recent (within 3 minutes).
+let _vpnFresh = null;
+async function _vpnConnectCheck() {
+  if (!_notifyWanted('vpn')) { _vpnFresh = null; return; }
+  if (!await vpnAvailable()) return;
+  const info = await docker.getContainer(VPN_CONTAINER).inspect().catch(() => null);
+  if (!info?.State?.Running) return;
+  const [peerInfo, wgDump] = await Promise.all([vpnExec(vpnLib.VPN_PEER_INFO_CMD), vpnExec('wg show all dump 2>/dev/null')]);
+  const nowS = Date.now() / 1000;
+  const next = {};
+  for (const p of vpnLib.parseVpnPeers(peerInfo, wgDump)) {
+    const fresh = !!p.handshake && nowS - p.handshake < 180;
+    next[p.name] = fresh;
+    if (_vpnFresh && fresh && !_vpnFresh[p.name]) {
+      const label = vpnLib.clientLabel(p.name, runtimeConfig.vpnClients || {});
+      notifyEvent({ event: 'vpn', key: 'vpn:' + p.name, title: `${label} ist per VPN verbunden`, body: p.address ? `VPN-Adresse ${p.address}` : '', url: `/admin?go=vpn:${encodeURIComponent(p.name)}#vpn` });
+    }
+  }
+  _vpnFresh = next;
+}
+
+// Updates: containers with a new image, checked every 6 hours while the
+// event is on (and whenever the panel checks).
+const _updNotified = new Set();
+function _notifyContainerUpdates(list) {
+  const fresh = (list || []).filter((c) => c.hasUpdate && !_updNotified.has(`${c.containerId}:${c.remoteDigest || ''}`));
+  fresh.forEach((c) => _updNotified.add(`${c.containerId}:${c.remoteDigest || ''}`));
+  if (!fresh.length) return;
+  const names = fresh.map((c) => c.name);
+  notifyEvent({ event: 'updates', key: 'updates:' + names.join(','), title: fresh.length === 1 ? `Update für ${names[0]} verfügbar` : `${fresh.length} Updates verfügbar`,
+    body: names.slice(0, 6).join(', ') + (names.length > 6 ? ' …' : ''), url: '/admin#containers' });
+}
+let _updBgAt = Date.now();
+async function _backgroundUpdateCheck() {
+  if (Date.now() - _updBgAt < 6 * 3600e3 || !_notifyWanted('updates')) return;
+  _updBgAt = Date.now();
+  const all = await docker.listContainers({ all: true }).catch(() => []);
+  const list = [];
+  for (const c of all) {
+    if (String((c.Labels || {})['hearth.self']).toLowerCase() === 'true') continue;
+    list.push({ containerId: c.Id, name: (c.Names[0] || '').replace(/^\//, ''), ...(await checkImageUpdate(c.Image)) });
+  }
+  _notifyContainerUpdates(list);
+}
+
+// External watcher: Hearth calls a ping URL every minute (healthchecks.io,
+// Uptime Kuma, ntfy …). The service raises the alarm when pings stop.
+const _watchdog = { lastOk: null, lastError: null, lastErrorAt: null };
+async function _watchdogPing() {
+  const url = runtimeConfig.notify?.watchdog?.url;
+  if (!url) return;
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': 'Hearth' }, signal: AbortSignal.timeout(10000) });
+    try { await r.body?.cancel(); } catch (_) { /* */ }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    _watchdog.lastOk = Date.now(); _watchdog.lastError = null;
+  } catch (e) {
+    _watchdog.lastError = e.name === 'TimeoutError' ? 'timeout' : String(e.cause?.code || e.message).slice(0, 120);
+    _watchdog.lastErrorAt = Date.now();
+  }
+}
+
+let _notifyTicking = false;
+const _notifyTimer = setInterval(async () => {
+  if (_notifyTicking) return;
+  _notifyTicking = true;
+  try {
+    await _notify.tick();
+    await _watchdogPing();
+    await _resourceCheck().catch(() => {});
+    await _vpnConnectCheck().catch(() => {});
+    _certExpiryCheck();
+    _backgroundUpdateCheck().catch(() => {});
+  } catch (e) { console.warn('[NOTIFY] tick:', e.message); }
+  finally { _notifyTicking = false; }
+}, 60_000);
+if (_notifyTimer.unref) _notifyTimer.unref();
+
+// ── Settings and devices ─────────────────────────────────────────────────
+function _notifyView() {
+  const subs = (runtimeConfig.pushSubs || []).map((s) => ({ id: s.id, name: s.name, kind: s.kind, createdAt: s.createdAt, lastOkAt: s.lastOkAt || null }));
+  return {
+    settings: notifyLib.publicView(runtimeConfig.notify),
+    channels: _notify.channelState(),
+    devices: subs,
+    held: _notify.heldCount(),
+    pushKey: _vapid ? _vapid.publicKey : null,
+    watchdog: { ..._watchdog },
+  };
+}
+const _NOTIFY_ERR = {
+  level: 'Unbekannte Wichtigkeit.', time: 'Uhrzeit im Format HH:MM.',
+  ntfyUrl: 'Die ntfy-Adresse muss mit http:// oder https:// beginnen und ein Thema enthalten, z. B. https://ntfy.sh/mein-thema.',
+  ntfyToken: 'Der ntfy-Token enthält ungültige Zeichen.',
+  tgToken: 'Das sieht nicht wie ein Bot-Token aus (123456789:ABC…).', tgChat: 'Die Chat-ID ist eine Zahl oder @kanalname.',
+  webhookUrl: 'Die Webhook-Adresse muss mit http:// oder https:// beginnen.', watchdogUrl: 'Die Ping-Adresse muss mit http:// oder https:// beginnen.',
+};
+
+app.get('/api/notify', requireAdmin, (req, res) => res.json(_notifyView()));
+
+app.put('/api/notify', requireAdmin, (req, res) => {
+  const r = notifyLib.applyPatch(runtimeConfig.notify, req.body || {});
+  if (r.error) return res.status(400).json({ error: _NOTIFY_ERR[r.error] || 'Ungültige Eingabe.', field: r.error });
+  saveConfig({ notify: { ...r.notify, panelUrl: runtimeConfig.notify?.panelUrl || '' } });
+  _rememberPanelUrl(req);
+  res.json(_notifyView());
+});
+
+app.post('/api/notify/test', requireAdmin, asyncHandler(async (req, res) => {
+  const ch = String(req.body?.channel || '');
+  if (!['ntfy', 'telegram', 'webhook', 'push'].includes(ch)) return res.status(400).json({ error: 'Unbekannter Kanal.' });
+  _rememberPanelUrl(req);
+  const results = await _notify.test(ch);
+  const ok = Object.values(results).some((v) => v === 'ok');
+  const state = _notify.channelState()[ch] || {};
+  res.status(ok || !Object.keys(results).length ? 200 : 502).json({ ok, results, error: ok ? null : (state.lastError || (Object.keys(results).length ? 'Senden fehlgeschlagen.' : 'Für diesen Weg fehlt noch die Adresse.')) });
+}));
+
+// Telegram: after /start in the chat with the bot, its chat id.
+app.post('/api/notify/telegram/find-chat', requireAdmin, asyncHandler(async (req, res) => {
+  const token = runtimeConfig.notify?.telegram?.token;
+  if (!token) return res.status(400).json({ error: 'Trag zuerst den Bot-Token ein.' });
+  let found = null;
+  try { found = await notifyLib.telegramFindChat(token); }
+  catch (e) { return res.status(502).json({ error: notifyLib.scrub('Telegram antwortet nicht: ' + e.message, notifyLib.secretsOf(runtimeConfig.notify)) }); }
+  if (!found) return res.status(404).json({ error: 'Noch keine Nachricht an den Bot. Schreib ihm /start und versuch es noch einmal.' });
+  const r = notifyLib.applyPatch(runtimeConfig.notify, { telegram: { chatId: found.chatId } });
+  if (!r.error) saveConfig({ notify: { ...r.notify, panelUrl: runtimeConfig.notify?.panelUrl || '' } });
+  res.json({ chatId: found.chatId, name: found.name, view: _notifyView() });
+}));
+
+const PUSH_SUBS_MAX = 20;
+app.post('/api/push/subscriptions', requireAdmin, (req, res) => {
+  if (!_vapid) return res.status(503).json({ error: 'Hearth konnte keine Push-Schlüssel speichern.' });
+  const sub = req.body?.subscription;
+  if (!webpush.validSubscription(sub)) return res.status(400).json({ error: 'Ungültiges Abo.' });
+  const name = String(req.body?.name || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || _uaLabel(req.headers['user-agent']);
+  const kind = req.body?.kind === 'app' ? 'app' : 'browser';
+  const list = (runtimeConfig.pushSubs || []).filter((s) => s.endpoint !== sub.endpoint);
+  if (list.length >= PUSH_SUBS_MAX) return res.status(409).json({ error: `Höchstens ${PUSH_SUBS_MAX} Geräte.` });
+  const entry = { id: crypto.randomBytes(8).toString('hex'), name, kind, endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, createdAt: new Date().toISOString(), lastOkAt: null };
+  saveConfig({ pushSubs: [...list, entry] });
+  _rememberPanelUrl(req);
+  res.json({ id: entry.id, view: _notifyView() });
+});
+app.patch('/api/push/subscriptions/:id', requireAdmin, (req, res) => {
+  const list = runtimeConfig.pushSubs || [];
+  const s = list.find((x) => x.id === req.params.id);
+  if (!s) return res.status(404).json({ error: 'Gerät nicht gefunden.' });
+  const name = String(req.body?.name || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!name) return res.status(400).json({ error: 'Der Name fehlt.' });
+  s.name = name;
+  saveConfig({ pushSubs: list });
+  res.json(_notifyView());
+});
+app.delete('/api/push/subscriptions/:id', requireAdmin, (req, res) => {
+  const list = runtimeConfig.pushSubs || [];
+  if (!list.some((x) => x.id === req.params.id)) return res.status(404).json({ error: 'Gerät nicht gefunden.' });
+  saveConfig({ pushSubs: list.filter((x) => x.id !== req.params.id) });
+  res.json(_notifyView());
+});
+app.post('/api/push/subscriptions/:id/test', requireAdmin, asyncHandler(async (req, res) => {
+  if (!(runtimeConfig.pushSubs || []).some((x) => x.id === req.params.id)) return res.status(404).json({ error: 'Gerät nicht gefunden.' });
+  _rememberPanelUrl(req);
+  const r = await _notify.test({ sub: req.params.id });
+  const v = r['push:' + req.params.id];
+  if (v === 'ok') return res.json({ ok: true, view: _notifyView() });
+  res.status(v === 'gone' ? 410 : 502).json({ error: v === 'gone' ? 'Das Gerät ist nicht mehr angemeldet und wurde entfernt.' : 'Der Push-Dienst hat die Nachricht nicht angenommen.', view: _notifyView() });
+}));
+
+// Web app manifest, built from public/icons/manifest-icons.json.
+app.get('/manifest.webmanifest', (req, res) => {
+  let m = {};
+  try { m = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'icons', 'manifest-icons.json'), 'utf8')); } catch (_) { /* */ }
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(JSON.stringify({ ...m, id: '/admin', start_url: '/admin', scope: '/', lang: 'de', description: 'Home-Server-Panel für Docker, Reverse Proxy, Firewall und VPN', display: 'standalone' }));
+});
+// The service worker has to be served from the root to control /admin.
+app.get('/sw.js', (req, res) => {
+  res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
 });
 
 // ---------------------------------------------------------------------------
@@ -5854,6 +6232,7 @@ app.get(
 
     const result = { containers: containerUpdates, hearth: hearthUpdate, ts: Date.now() };
     _updateCache = { ts: Date.now(), data: result };
+    _notifyContainerUpdates(containerUpdates);
     res.json({ ...result, cached: false });
   })
 );

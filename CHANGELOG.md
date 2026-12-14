@@ -81,6 +81,30 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - **Farben aus Bild** im Theme-Editor: Hearth liest ein Bild lokal (nichts wird hochgeladen) und
   schlägt 3–5 Farben vor, kräftige zuerst. Ein Klick setzt sie als Akzent oder Grund des gerade
   bearbeiteten Modus, danach gilt die normale Kontrastprüfung.
+- **Hearth als App (PWA):** Manifest mit eigenem Icon (normal, maskable, monochrom), Start in
+  `/admin`. Beim ersten Öffnen am Handy erklärt ein Hinweis die Installation (iOS: Teilen › „Zum
+  Home-Bildschirm“, Android: Menü › „App installieren“). Der Service Worker macht nur Push und eine
+  Offline-Seite; API-Antworten speichert er nicht.
+- **Benachrichtigungen aufs Handy und an den PC** (Web-Push mit VAPID), unter Einstellungen ›
+  Benachrichtigungen:
+  - Jedes Gerät steht mit Name und Datum in der Liste, mit „Test senden“, Umbenennen und Entfernen.
+    Der Browser fragt erst nach dem Tippen auf „Einschalten“ um Erlaubnis.
+  - Geht Push nicht (kein HTTPS, ungültiges Zertifikat, iPhone ohne installierte App, blockiert),
+    steht der Grund unter dem Knopf.
+  - Weitere Wege: ntfy (Adresse mit Thema, optional Token), Telegram-Bot (mit „Chat suchen“) und
+    Webhook (JSON), je mit Test und letztem Zustellstatus.
+  - Ereignisse mit Wichtigkeit Leise/Normal/Wichtig/Kritisch, je an- und abschaltbar: Container
+    gestoppt oder in Neustart-Schleife, Updates verfügbar, Update fertig oder fehlgeschlagen,
+    Zertifikat fehlgeschlagen oder läuft in 14 Tagen ab, Speicher über 90 % oder Temperatur über
+    80 °C, neue Anmeldung von unbekanntem Gerät oder 5 Fehlversuche in 10 Minuten, VPN-Gerät
+    verbunden.
+  - Gleiche Meldungen innerhalb von 30 Minuten fasst Hearth zusammen („3× in 30 Min.“).
+  - Ruhezeiten (Standard 23–07 Uhr): Leise und Normal kommen morgens gesammelt, Wichtig und Kritisch
+    sofort (abschaltbar).
+  - Tippen auf eine Meldung öffnet die betroffene Stelle (Container, Logs, Updates, Sicherheit, VPN).
+  - Wächter von außen: Hearth ruft jede Minute eine Ping-Adresse auf (z. B. healthchecks.io), die
+    Seite zeigt den letzten erfolgreichen Ping.
+  - Alle Meldungen stehen weiterhin im Archiv.
 
 ### Changed
 - Die Theme-Prüfung (`validateTheme`) liegt jetzt in `lib/theme-core.js`. Server und Browser prüfen
@@ -100,6 +124,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Banner und Social-Preview im Repository zeigen das neue Logo.
 
 ### Migration
+- Neue Felder `notify` (Ereignisse, Ruhezeiten, Kanäle, Wächter), `pushSubs: []` und
+  `knownDevices: []`. Ohne eigene Einstellung gelten die Standardwerte; vorhandene Einstellungen
+  bleiben unverändert. Das alte „Externe Benachrichtigungen (Bald)“ entfällt.
+- Neben der Config entstehen `hearth.vapid.json` (Push-Schlüssel, einmalig erzeugt, Rechte 0600)
+  und `hearth.notify-state.json` (Zusammenfassen und Ruhezeiten).
+- Nach dem Update lernt Hearth das erste Gerät jedes Kontos still, erst weitere neue Geräte lösen
+  „Neue Anmeldung“ aus. Dafür setzt die Anmeldung ein zweites Cookie `hearth_device`.
 - Neues Feld `vpnClients: {}` (Anzeigename und Anlagedatum je Client). Bestehende Clients behalten
   ihren Ordnernamen (`peer_phone` …) als Kennung und zeigen ihn ohne `peer_` als Namen.
 - `GET /api/vpn/status` liefert pro Client zusätzlich `label`, `createdAt` und `stale`. Die Datei aus

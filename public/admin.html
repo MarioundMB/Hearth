@@ -7,6 +7,7 @@
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/icons/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#f6f5f3" media="(prefers-color-scheme: light)" />
     <script>(function(){var d=document.documentElement;try{var p=d.getAttribute('data-mode-pref')||localStorage.getItem('hearth-mode');if(p!=='light'&&p!=='dark')p=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.setAttribute('data-mode',p)}catch(e){d.setAttribute('data-mode','dark')}})();</script>
@@ -637,7 +638,7 @@
 
             <div class="s-nav-item" onclick="openSettingsCat('notifications')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-bell"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.notifications">Benachrichtigungen</div><div class="s-sub" id="s-notif-overview-sub" data-i18n="settings.nav.notificationsSub">Archiv · Limits · Externe Dienste</div></div>
+              <div><div class="s-label" data-i18n="settings.notifications">Benachrichtigungen</div><div class="s-sub" id="s-notif-overview-sub" data-i18n="settings.nav.notificationsSub">Handy, PC, ntfy, Telegram, Webhook</div></div>
               <span class="s-chevron">›</span>
             </div>
 
@@ -1129,23 +1130,25 @@
           <div class="s-detail" id="s-cat-notifications" style="display:none">
             <button class="s-back-btn" onclick="closeSettingsCat()"><span data-i18n="settings.back">Zurück</span></button>
             <div class="s-cat-title" data-i18n="settings.notifications">Benachrichtigungen</div>
+            <p class="caption nf-intro" data-i18n="nf.intro">Aufs Handy und an den PC, auch wenn Hearth gerade nicht offen ist.</p>
+            <div id="nf-root"></div>
 
+            <div class="nf-h"><h3 data-i18n="settings.notif.archiveSection">Archiv</h3></div>
             <div class="s-group">
-              <div class="s-cat-title" style="padding-top:4px" data-i18n="settings.notif.archiveSection">Archiv</div>
-              <div class="s-row">
+              <div class="s-row nf-arch">
                 <div class="s-row-l">
                   <span class="s-icon"><svg class="icon icon-md"><use href="#icon-log"/></svg></span>
-                  <div>
+                  <div class="nf-dev-main">
                     <div class="s-label" data-i18n="settings.notif.archiveLabel">Archivierte Benachrichtigungen</div>
                     <div class="s-sub" id="s-notif-archive-count">Wird geladen…</div>
                   </div>
                 </div>
                 <button class="btn ghost sm" style="color:var(--danger);border-color:var(--danger);flex-shrink:0" onclick="clearNotifArchive()" data-i18n="settings.notif.clearArchive">Archiv leeren</button>
               </div>
-              <div class="s-row">
+              <div class="s-row nf-arch">
                 <div class="s-row-l">
                   <span class="s-icon"><svg class="icon icon-md"><use href="#icon-log"/></svg></span>
-                  <div>
+                  <div class="nf-dev-main">
                     <div class="s-label" data-i18n="settings.notif.maxLabel">Archiv-Limit</div>
                     <div class="s-sub" data-i18n="settings.notif.maxSub">Maximale Anzahl gespeicherter Einträge</div>
                   </div>
@@ -1157,19 +1160,6 @@
               </div>
             </div>
 
-            <div class="s-group">
-              <div class="s-cat-title" style="padding-top:4px" data-i18n="settings.notif.futureSection">Externe Benachrichtigungen</div>
-              <div class="s-row" style="opacity:0.5;pointer-events:none">
-                <div class="s-row-l">
-                  <span class="s-icon"><svg class="icon icon-md" aria-hidden="true"><use href="#icon-bell"/></svg></span>
-                  <div>
-                    <div class="s-label" data-i18n="settings.notif.pushLabel">Push / Webhook</div>
-                    <div class="s-sub" data-i18n="settings.notif.pushSub">Telegram · Webhook · NTFY (demnächst)</div>
-                  </div>
-                </div>
-                <span class="notif-badge" style="position:static;display:inline-block;background:var(--text-faint);font-size:10px" data-i18n="settings.notif.soon">Bald</span>
-              </div>
-            </div>
           </div><!-- /#s-cat-notifications -->
 
           <!-- ── Level 2: Speicher (RAID) ─────────────────────────────── -->
@@ -2783,6 +2773,7 @@
     <script src="/js/theme-share.js"></script>
     <script src="/js/vpn-checks.js"></script>
     <script src="/js/vpn-client.js"></script>
+    <script src="/js/notify-settings.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>

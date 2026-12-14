@@ -80,7 +80,7 @@ Hearth ist ein leichtgewichtiges, selbst gehostetes Docker-Management-Panel — 
 | 📦 **App-Store** | 1-Klick-Installation für 20+ beliebte Self-Hosted-Apps |
 | 📊 **Monitoring** | Live CPU, RAM, Netzwerk, Speicher, Temperaturen |
 | 🔁 **Selbst-Update** | Eingebauter Updater mit Live-Log — jeder Schritt wird angezeigt |
-| 🔔 **Benachrichtigungen** | Update-Hinweise und Systemereignisse in der Seitenleiste |
+| 🔔 **Benachrichtigungen** | Push aufs Handy und an den PC (als App installierbar), dazu ntfy, Telegram und Webhooks. Ereignisse und Wichtigkeit wählbar, Ruhezeiten sammeln Unwichtiges bis morgens, Wiederholungen werden zusammengefasst, Tippen öffnet die betroffene Stelle. Ein Wächter-Ping von außen merkt, wenn Hearth selbst ausfällt. Alles bleibt auch im Archiv |
 | 🌓 **Hell & Dunkel** | Jedes Theme hell und dunkel — pro Konto, oder wie das System |
 | 🧭 **Community-Hub** | Community-Themes mit Vorschau dunkel/hell: 60 Sekunden auf dem ganzen Panel ausprobieren, nutzen oder im Editor anpassen. „Meine Einreichungen“ zeigt, ob ein eingereichtes Theme geprüft, veröffentlicht oder abgelehnt wurde (mit Grund) |
 | 🎨 **Theme-Editor** | Eigenes Theme mit Live-Vorschau bauen: vier Grundfarben oder alle 26 Tokens, Kontrast wird laufend geprüft, den anderen Modus leitet ein Klick ab, Akzent und Grund schlägt ein Bild vor (wird nur lokal gelesen, nie hochgeladen). Teilen per Link, ganz ohne GitHub |

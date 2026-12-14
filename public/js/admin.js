@@ -1930,6 +1930,7 @@ function closeNotifArchive() {
 
 // Settings: load archive stats
 async function loadNotifSettings() {
+  window.loadNotifyChannels?.();
   try {
     const data  = await api('GET', '/api/notifications/archive?limit=0');
     const count = data.total ?? 0;
