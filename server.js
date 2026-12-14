@@ -23,6 +23,7 @@ const fsp = require('fs/promises');
 const { PassThrough, Readable, Transform } = require('stream');
 const { pipeline: streamPipeline } = require('stream/promises');
 const zlib = require('zlib');
+const readline = require('readline');
 const crypto = require('crypto');
 const os = require('os');
 const { exec, execFile, spawn } = require('child_process');
@@ -2170,15 +2171,40 @@ app.get(
 // ---------------------------------------------------------------------------
 // Monitor-Endpoint (Admin)
 // ---------------------------------------------------------------------------
+// Die Übersicht fragt alle 2 s. `df` (eigener Prozess) und docker.info() (der
+// teuerste Docker-Aufruf, hier nur für die Versionsnummer) laufen deshalb nicht
+// jedes Mal: Belegung höchstens alle 12 s, Docker-Version einmal pro Stunde
+// (nach einem Fehler wieder nach einer Minute).
+const DISK_INFO_CACHE_MS = 12_000;
+let _diskInfoCache = { data: null, ts: 0, pending: null };
+function getDiskInfoCached() {
+  const now = Date.now();
+  if (_diskInfoCache.data && now - _diskInfoCache.ts < DISK_INFO_CACHE_MS) return Promise.resolve(_diskInfoCache.data);
+  if (!_diskInfoCache.pending) {
+    _diskInfoCache.pending = getDiskInfo()
+      .then((data) => { _diskInfoCache = { data, ts: Date.now(), pending: null }; return data; })
+      .catch((e) => { _diskInfoCache.pending = null; throw e; });
+  }
+  return _diskInfoCache.pending;
+}
+let _dockerVersion = { value: null, ts: 0 };
+async function getDockerVersionCached() {
+  const age = Date.now() - _dockerVersion.ts;
+  if (_dockerVersion.ts && age < (_dockerVersion.value ? 60 * 60e3 : 60e3)) return _dockerVersion.value;
+  _dockerVersion.ts = Date.now();
+  try { _dockerVersion.value = (await docker.info()).ServerVersion || null; } catch (_) { _dockerVersion.value = null; }
+  return _dockerVersion.value;
+}
+
 app.get(
   '/api/monitor',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const [disks, allContainers] = await Promise.all([
-      getDiskInfo(),
+    const [disks, allContainers, dockerVersion] = await Promise.all([
+      getDiskInfoCached(),
       docker.listContainers({ all: true }).catch(() => []),
+      getDockerVersionCached(),
     ]);
-    const dockerInfo = await docker.info().catch(() => ({}));
     // Interne Hearth-Container aus der Zählung ausschließen
     const userContainers = allContainers.filter(
       (c) => String((c.Labels || {})['hearth.self']).toLowerCase() !== 'true'
@@ -2196,7 +2222,7 @@ app.get(
         loadavg: os.loadavg(),
         containers: userContainers.length,
         running: userContainers.filter((c) => c.State === 'running').length,
-        dockerVersion: dockerInfo.ServerVersion || null,
+        dockerVersion,
         platform: os.platform(),
       },
       ts: Date.now(),
@@ -2866,12 +2892,30 @@ app.delete('/api/proxy/streams/:id', requireAdmin, asyncHandler(async (req, res)
 // ---------------------------------------------------------------------------
 // Proxy – Traffic Logs
 // ---------------------------------------------------------------------------
+// Nur das Ende einer Logdatei lesen (die Anzeige braucht die letzten 200
+// Zeilen); eine große Access-Log komplett und synchron zu lesen blockierte
+// den ganzen Server. Die erste, angeschnittene Zeile fällt weg.
+async function readLogTail(file, maxBytes = 256 * 1024) {
+  const fh = await fsp.open(file, 'r');
+  try {
+    const { size } = await fh.stat();
+    const start = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - start);
+    if (buf.length) await fh.read(buf, 0, buf.length, start);
+    let text = buf.toString('utf8');
+    if (start > 0) { const nl = text.indexOf('\n'); text = nl < 0 ? '' : text.slice(nl + 1); }
+    return text.split('\n').filter(Boolean);
+  } finally {
+    await fh.close().catch(() => {});
+  }
+}
+
 app.get('/api/proxy/rules/:id/logs', requireAuth, asyncHandler(async (req, res) => {
   const rule = (runtimeConfig.proxyRules || []).find(r => r.id === req.params.id);
   if (!rule) return res.status(404).json({ ok: false });
   const logFile = path.join(NGINX_LOG_DIR, `hearth-${rule.id}.log`);
-  if (!fs.existsSync(logFile)) return res.json({ ok: true, entries: [] });
-  const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).slice(-200).reverse();
+  let lines;
+  try { lines = (await readLogTail(logFile)).slice(-200).reverse(); } catch (_) { return res.json({ ok: true, entries: [] }); }
   const entries = lines.map(l => {
     const [time, status, method, uri, bytes, ip, ua] = l.split('|');
     return { time, status: parseInt(status) || 0, method, uri, bytes: parseInt(bytes) || 0, ip, ua };
@@ -2884,16 +2928,22 @@ app.get('/api/proxy/rules/:id/stats', requireAuth, asyncHandler(async (req, res)
   if (!rule) return res.status(404).json({ ok: false });
   const logFile = path.join(NGINX_LOG_DIR, `hearth-${rule.id}.log`);
   if (!fs.existsSync(logFile)) return res.json({ ok: true, total: 0, s2xx: 0, s3xx: 0, s4xx: 0, s5xx: 0 });
-  const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean);
-  let s2xx = 0, s3xx = 0, s4xx = 0, s5xx = 0;
-  lines.forEach(l => {
-    const status = parseInt(l.split('|')[1]) || 0;
-    if (status >= 200 && status < 300) s2xx++;
-    else if (status >= 300 && status < 400) s3xx++;
-    else if (status >= 400 && status < 500) s4xx++;
-    else if (status >= 500) s5xx++;
-  });
-  res.json({ ok: true, total: lines.length, s2xx, s3xx, s4xx, s5xx });
+  // Die Zahlen brauchen die ganze Datei: Zeile für Zeile lesen statt alles
+  // auf einmal und synchron.
+  let s2xx = 0, s3xx = 0, s4xx = 0, s5xx = 0, total = 0;
+  const rl = readline.createInterface({ input: fs.createReadStream(logFile, { encoding: 'utf8' }), crlfDelay: Infinity });
+  try {
+    for await (const l of rl) {
+      if (!l) continue;
+      total++;
+      const status = parseInt(l.split('|')[1]) || 0;
+      if (status >= 200 && status < 300) s2xx++;
+      else if (status >= 300 && status < 400) s3xx++;
+      else if (status >= 400 && status < 500) s4xx++;
+      else if (status >= 500) s5xx++;
+    }
+  } catch (_) { /* Datei weg: bisherige Zahlen */ }
+  res.json({ ok: true, total, s2xx, s3xx, s4xx, s5xx });
 }));
 
 // Traffic-Logs aufräumen: Jede Zeile enthält IP-Adresse und User-Agent (personenbezogen),

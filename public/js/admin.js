@@ -290,9 +290,15 @@ function containerStack(c) {
   return l['com.docker.compose.project'] || '';
 }
 
+// Die Liste nur neu zeichnen, wenn sich etwas Sichtbares geändert hat (der
+// Poll alle 15 s baute sonst jedes Mal alle Zeilen samt Icons neu auf).
+let _containersRenderSig = null;
 function renderContainers() {
   const box = document.getElementById('containers');
   const all = _cdListData || [];
+  const sig = JSON.stringify([_lang, _containerFilter, all, all.map((c) => _updateMap[c.id]?.hasUpdate || false)]);
+  if (sig === _containersRenderSig && box.childElementCount) return;
+  _containersRenderSig = sig;
   if (!all.length) {
     box.innerHTML = `<div class="empty"><span class="empty-title">${esc(t('containers.empty'))}</span><span>${esc(t('containers.emptyHint'))}</span>
       <button class="btn primary" type="button" onclick="document.getElementById('new-container').click()">${esc(t('containers.new'))}</button></div>`;
@@ -5409,9 +5415,18 @@ function applyRefreshInterval(seconds) {
 }
 api('GET', '/api/settings').then((s) => applyRefreshInterval(s.refreshInterval ?? 15)).catch(() => {});
 
-// Monitoring: immer alle 2s aktualisieren (für Echtzeitgraphen)
-updateMonitor();
-setInterval(updateMonitor, 2000);
+// Monitoring: alle 2 s (Echtzeitgraphen), aber nicht, solange der Tab im
+// Hintergrund ist – das spart Anfragen und Docker-Aufrufe.
+let monitorTimer = null;
+function startMonitorTimer() {
+  if (monitorTimer) return;
+  updateMonitor();
+  monitorTimer = setInterval(updateMonitor, 2000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { clearInterval(monitorTimer); monitorTimer = null; } else startMonitorTimer();
+});
+startMonitorTimer();
 
 // ── App Store ─────────────────────────────────────────────────────────────────
 
