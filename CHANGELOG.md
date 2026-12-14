@@ -52,6 +52,20 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - **DynDNS** (Proxy-Einstellungen › Cloudflare): hält alle von Hearth angelegten Einträge auf der
   aktuellen öffentlichen IP, Intervall 1–60 Minuten, „Jetzt prüfen“, Ergebnis in den Aufgaben.
   Anfangs aus.
+- **VPN-Clients:** Statt drei Symbolknöpfen hat jede Zeile nur noch „Öffnen“; ein Klick auf Zeile
+  oder Namen öffnet den Client-Dialog.
+  - Den Namen änderst du im Kopf mit dem Stift (Enter speichert, Esc bricht ab). Erlaubt sind a–z,
+    0–9 und `-`, höchstens 32 Zeichen; Leerzeichen werden zu `-`, doppelte Namen lehnt Hearth ab.
+    Der Name landet auch als Kommentar in der WireGuard-Konfiguration und im Dateinamen der
+    `.conf`. Schlüssel und Verbindung bleiben dabei unverändert.
+  - Der QR-Code ist erst unscharf und wird per Klick sichtbar. Daneben stehen VPN-Adresse,
+    Endpunkt, übertragene Daten, Zugriff (AllowedIPs) und Anlagedatum, dazu „.conf herunterladen“
+    und „Konfiguration kopieren“.
+  - „Schlüssel neu erzeugen“ tauscht das Schlüsselpaar im laufenden Betrieb, ohne andere Clients zu
+    trennen. Der alte QR-Code und die alte Datei gelten danach nicht mehr.
+  - „Letzter Kontakt“ kommt aus dem letzten Handshake. Hatte ein Client über 14 Tage keinen Kontakt
+    (oder nie, seit er angelegt wurde), steht in der Zeile und auf der Übersicht „Lange nicht
+    gesehen. Noch gebraucht?“.
 
 ### Changed
 - Community-Stacks stehen jetzt im App-Store unter „Stacks aus der Community“. Der Hub verweist dorthin.
@@ -67,6 +81,12 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Alle App-Icons liegen unter `/icons/`. Alte Adressen (`/favicon.ico`, `/favicon.svg`) leiten
   dorthin um.
 - Banner und Social-Preview im Repository zeigen das neue Logo.
+
+### Migration
+- Neues Feld `vpnClients: {}` (Anzeigename und Anlagedatum je Client). Bestehende Clients behalten
+  ihren Ordnernamen (`peer_phone` …) als Kennung und zeigen ihn ohne `peer_` als Namen.
+- `GET /api/vpn/status` liefert pro Client zusätzlich `label`, `createdAt` und `stale`. Die Datei aus
+  `GET /api/vpn/peers/:name/conf` heißt jetzt `<name>.conf`.
 
 ## [1.6.0] - 2026-12-12
 

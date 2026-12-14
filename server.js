@@ -276,6 +276,12 @@ if (!Array.isArray(runtimeConfig.themeSubmissions)) {
   const m = dyndns.migrate(runtimeConfig);
   if (m) { if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m); }
 }
+// VPN client names and dates (1.7.0). Existing clients keep the name of
+// their directory until someone renames them.
+if (!runtimeConfig.vpnClients || typeof runtimeConfig.vpnClients !== 'object' || Array.isArray(runtimeConfig.vpnClients)) {
+  const m = { vpnClients: {} };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
 
 // Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
 // as failed; a few kinds are settled further down once we know more (a
@@ -7341,7 +7347,7 @@ app.get('/api/vpn/status', requireAuth, asyncHandler(async (req, res) => {
     const [peerInfo, wgDump] = running
       ? await Promise.all([vpnExec(vpnLib.VPN_PEER_INFO_CMD), vpnExec('wg show all dump 2>/dev/null')])
       : ['', ''];
-    const peers = vpnLib.parseVpnPeers(peerInfo, wgDump);
+    const peers = _vpnPeersOut(vpnLib.parseVpnPeers(peerInfo, wgDump));
 
     const env = info.Config?.Env || [];
     const envVal = (key, fallback) => env.find(e => e.startsWith(`${key}=`))?.slice(key.length + 1) || fallback;
@@ -7416,6 +7422,7 @@ app.post('/api/vpn/settings', requireAdmin, asyncHandler(async (req, res) => {
   // host (instead of leaving "auto") causes the same brief reconnect as a
   // port change, even when the port itself doesn't change.
   await recreateVpnContainer({ SERVERPORT: newPort, SERVERURL: newHost }, newPort);
+  await _vpnRewriteNames();
 
   if (portChanged) {
     await fwExec(`echo y | ufw delete allow ${currentPort}/udp`).catch(() => {});
@@ -7426,74 +7433,115 @@ app.post('/api/vpn/settings', requireAdmin, asyncHandler(async (req, res) => {
   res.json({ ok: true, host: newHost, port: newPort, dns });
 }));
 
-// Add a new VPN client by appending its name to $PEERS and recreating the
+// ── VPN clients (M5) ──────────────────────────────────────────────────────
+// A client's directory in /config (peer_<token>) is tied to $PEERS and its
+// key files. The name people see lives in vpnClients[dir] (with the date it
+// was created), so renaming never recreates the container.
+const _vpnNameErrors = {
+  empty: 'Gib einen Namen ein.',
+  long: 'Höchstens 32 Zeichen.',
+  chars: 'Nur a–z, 0–9 und -, am Anfang ein Buchstabe oder eine Ziffer.',
+};
+
+function _vpnDirOrThrow(raw) {
+  const dir = String(raw || '');
+  if (!vpnLib.DIR_RE.test(dir)) throw _httpError('Client nicht gefunden', 404);
+  return dir;
+}
+
+async function _vpnDirs() {
+  const out = await vpnExec('for d in /config/peer*; do [ -d "$d" ] && basename "$d"; done');
+  return out.split('\n').map((s) => s.trim()).filter((d) => vpnLib.DIR_RE.test(d));
+}
+
+function _vpnClients() { return runtimeConfig.vpnClients || {}; }
+
+function _saveVpnClient(dir, patch) {
+  _vpnStaleCache = null;
+  const all = { ..._vpnClients() };
+  if (patch === null) delete all[dir];
+  else all[dir] = { ...(all[dir] || {}), ...patch };
+  saveConfig({ vpnClients: all });
+}
+
+// Writes the name into the container: a comment in wg0.conf and a small
+// file next to the keys. Neither touches the running interface.
+async function _vpnWriteName(dir, name) {
+  const conf = await vpnExec('cat /config/wg_confs/wg0.conf 2>/dev/null').catch(() => '');
+  if (conf) {
+    const next = vpnLib.setPeerComment(conf, dir, name);
+    if (next !== conf) {
+      const b64 = Buffer.from(next).toString('base64');
+      await vpnExec(`echo '${b64}' | base64 -d > /config/wg_confs/wg0.conf.hearth && mv /config/wg_confs/wg0.conf.hearth /config/wg_confs/wg0.conf`).catch(() => {});
+    }
+  }
+  await vpnExec(`printf '%s\\n' '${name}' > "/config/${dir}/hearth-name" && chown --reference="/config/${dir}/${dir}.conf" "/config/${dir}/hearth-name" 2>/dev/null; true`).catch(() => {});
+}
+
+// The image writes wg0.conf from scratch when the container is recreated;
+// put the names back in afterwards.
+async function _vpnRewriteNames() {
+  for (const [dir, c] of Object.entries(_vpnClients())) {
+    if (c?.name && vpnLib.DIR_RE.test(dir)) await _vpnWriteName(dir, c.name).catch(() => {});
+  }
+}
+
+// Add a new VPN client by appending its token to $PEERS and recreating the
 // container — the entrypoint generates its keys/conf itself (since no
 // privatekey-<dir> exists yet for a new name) using the same layout the
-// QR/conf routes already expect: /config/<dirName>/<dirName>.conf.
+// QR/conf routes already expect: /config/<dirName>/<dirName>.conf. The
+// image only accepts letters and digits there, so "handy-lukas" becomes the
+// token "handylukas"; the name itself is kept in vpnClients.
 app.post('/api/vpn/peers', requireAdmin, asyncHandler(async (req, res) => {
-  const rawName = String(req.body?.name || '').trim();
-  // The image's own peer-name check is `[[:alnum:]]+` — no underscore/hyphen —
-  // anything else gets silently skipped during generation, producing no peer
-  // at all with no clear error. Match that constraint here so failures show
-  // up as a clear 400 instead of a client that never appears.
-  const safeName = rawName.replace(/[^a-zA-Z0-9]/g, '');
-  if (!safeName) return res.status(400).json({ error: 'Ungültiger Name (nur Buchstaben und Zahlen)' });
-  const dirName = peerTokenToDir(safeName);
+  const n = vpnLib.normalizeClientName(req.body?.name);
+  if (n.error) return res.status(400).json({ error: _vpnNameErrors[n.error] });
 
   if (!await vpnAvailable()) return res.status(400).json({ error: 'VPN-Container nicht verfügbar' });
   const info = await docker.getContainer(VPN_CONTAINER).inspect();
   if (!info.State.Running) return res.status(400).json({ error: 'VPN-Container läuft nicht' });
 
-  const exists = (await vpnExec(`test -d "/config/${dirName}" && echo yes || echo no`)).trim() === 'yes';
-  if (exists) return res.status(409).json({ error: `Client "${safeName}" existiert bereits` });
+  const dirs = await _vpnDirs();
+  if (vpnLib.nameTaken(n.name, dirs, _vpnClients())) return res.status(409).json({ error: `Den Namen „${n.name}“ hat schon ein anderer Client.` });
+  const token = vpnLib.peerToken(n.name, dirs);
+  const dirName = peerTokenToDir(token);
 
   const env = info.Config?.Env || [];
   const envVal = (key, fallback) => env.find(e => e.startsWith(`${key}=`))?.slice(key.length + 1) || fallback;
   const tokens = expandPeersEnv(envVal('PEERS', '0'));
-  tokens.push(safeName);
+  tokens.push(token);
 
+  _saveVpnClient(dirName, { name: n.name, createdAt: new Date().toISOString() });
   const extraOverrides = {};
   if (runtimeConfig.vpnHost) extraOverrides.SERVERURL = runtimeConfig.vpnHost;
-  await applyVpnPeersEnv(tokens, extraOverrides);
+  try {
+    await applyVpnPeersEnv(tokens, extraOverrides);
+  } catch (e) {
+    _saveVpnClient(dirName, null);
+    throw e;
+  }
 
   const stillMissing = (await vpnExec(`test -f "/config/${dirName}/${dirName}.conf" && echo no || echo yes`).catch(() => 'yes')).trim() === 'yes';
   if (stillMissing) return res.status(500).json({ error: 'Client wurde angelegt, aber die Config ist noch nicht bereit — bitte kurz warten und Seite neu laden' });
+  await _vpnRewriteNames();
 
-  res.json({ name: dirName });
+  res.json({ name: dirName, label: n.name });
 }));
 
-// Rename a VPN client. Moves its files BEFORE recreating so the entrypoint
-// finds privatekey-<newDir> already there and reuses it instead of
-// generating a fresh keypair — which would silently invalidate every device
-// that already scanned/imported the old config. Also folds it into $PEERS
-// if it wasn't tracked there yet (peers created before this fix).
+// Rename a VPN client. Only the name changes: keys, address, directory and
+// the running interface stay as they are, so nobody gets disconnected.
 app.patch('/api/vpn/peers/:name', requireAdmin, asyncHandler(async (req, res) => {
-  const oldDir = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
-  const newSafe = String(req.body?.name || '').trim().replace(/[^a-zA-Z0-9]/g, '');
-  if (!newSafe) return res.status(400).json({ error: 'Ungültiger Name (nur Buchstaben und Zahlen)' });
-  const newDir = peerTokenToDir(newSafe);
-  if (newDir === oldDir) return res.json({ name: oldDir });
+  const dir = _vpnDirOrThrow(req.params.name);
+  const n = vpnLib.normalizeClientName(req.body?.name);
+  if (n.error) return res.status(400).json({ error: _vpnNameErrors[n.error] });
+  if (!await vpnAvailable()) return res.status(400).json({ error: 'VPN-Container nicht verfügbar' });
 
-  const oldExists = (await vpnExec(`test -d "/config/${oldDir}" && echo yes || echo no`)).trim() === 'yes';
-  if (!oldExists) return res.status(404).json({ error: 'Client nicht gefunden' });
-  const newExists = (await vpnExec(`test -d "/config/${newDir}" && echo yes || echo no`)).trim() === 'yes';
-  if (newExists) return res.status(409).json({ error: `Client "${newSafe}" existiert bereits` });
+  const dirs = await _vpnDirs();
+  if (!dirs.includes(dir)) return res.status(404).json({ error: 'Client nicht gefunden' });
+  if (vpnLib.nameTaken(n.name, dirs, _vpnClients(), dir)) return res.status(409).json({ error: `Den Namen „${n.name}“ hat schon ein anderer Client.` });
 
-  await vpnExec(`mv "/config/${oldDir}" "/config/${newDir}" && mv "/config/${newDir}/${oldDir}.conf" "/config/${newDir}/${newDir}.conf"`);
-
-  const info = await docker.getContainer(VPN_CONTAINER).inspect();
-  const env = info.Config?.Env || [];
-  const envVal = (key, fallback) => env.find(e => e.startsWith(`${key}=`))?.slice(key.length + 1) || fallback;
-  const currentTokens = expandPeersEnv(envVal('PEERS', '0'));
-  const tokens = currentTokens.some((t) => peerTokenToDir(t) === oldDir)
-    ? currentTokens.map((t) => (peerTokenToDir(t) === oldDir ? newSafe : t))
-    : [...currentTokens, newSafe];
-
-  const extraOverrides = {};
-  if (runtimeConfig.vpnHost) extraOverrides.SERVERURL = runtimeConfig.vpnHost;
-  await applyVpnPeersEnv(tokens, extraOverrides);
-
-  res.json({ name: newDir });
+  _saveVpnClient(dir, { name: n.name });
+  await _vpnWriteName(dir, n.name);
+  res.json({ name: dir, label: n.name });
 }));
 
 // Remove a VPN client: pull it off the live interface immediately (so
@@ -7501,16 +7549,12 @@ app.patch('/api/vpn/peers/:name', requireAdmin, asyncHandler(async (req, res) =>
 // drop it from $PEERS and recreate so it doesn't come back on the next
 // restart, then delete its /config directory.
 app.delete('/api/vpn/peers/:name', requireAdmin, asyncHandler(async (req, res) => {
-  const dirName = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
+  const dirName = _vpnDirOrThrow(req.params.name);
   const exists = (await vpnExec(`test -d "/config/${dirName}" && echo yes || echo no`)).trim() === 'yes';
   if (!exists) return res.status(404).json({ error: 'Client nicht gefunden' });
 
-  const conf = await vpnExec(`cat "/config/${dirName}/${dirName}.conf" 2>/dev/null`);
-  const privKey = conf.match(/PrivateKey\s*=\s*(\S+)/i)?.[1];
-  if (privKey) {
-    const pubKey = (await vpnExec(`echo '${privKey}' | wg pubkey`)).trim();
-    await vpnExec(`wg set wg0 peer '${pubKey}' remove`).catch(() => {});
-  }
+  const pubKey = (await vpnExec(`cat "/config/${dirName}/publickey-${dirName}" 2>/dev/null`).catch(() => '')).trim();
+  if (/^[A-Za-z0-9+/]{42,44}={0,2}$/.test(pubKey)) await vpnExec(`wg set wg0 peer '${pubKey}' remove`).catch(() => {});
 
   const info = await docker.getContainer(VPN_CONTAINER).inspect();
   const env = info.Config?.Env || [];
@@ -7522,9 +7566,111 @@ app.delete('/api/vpn/peers/:name', requireAdmin, asyncHandler(async (req, res) =
   await applyVpnPeersEnv(tokens, extraOverrides);
 
   await vpnExec(`rm -rf "/config/${dirName}"`).catch(() => {});
+  _saveVpnClient(dirName, null);
+  await _vpnRewriteNames();
 
   res.json({ ok: true });
 }));
+
+// Everything the client dialog shows. The private key stays in the container.
+app.get('/api/vpn/peers/:name', requireAuth, asyncHandler(async (req, res) => {
+  const dir = _vpnDirOrThrow(req.params.name);
+  const [conf, info, dump] = await Promise.all([
+    vpnExec(`cat "/config/${dir}/${dir}.conf" 2>/dev/null`),
+    vpnExec(`k=$(cat "/config/${dir}/publickey-${dir}" 2>/dev/null); c=$(stat -c %Y "/config/${dir}" 2>/dev/null); echo "${dir}||$k|$c"`),
+    vpnExec('wg show all dump 2>/dev/null'),
+  ]);
+  if (!conf) return res.status(404).json({ error: 'Client nicht gefunden' });
+  const peer = vpnLib.parseVpnPeers(info, dump)[0] || {};
+  const c = vpnLib.parseClientConf(conf);
+  const saved = _vpnClients()[dir] || {};
+  const createdAt = saved.createdAt || (peer.created ? new Date(peer.created * 1000).toISOString() : null);
+  res.json({
+    name: dir,
+    label: vpnLib.clientLabel(dir, _vpnClients()),
+    address: c.address,
+    endpoint: c.endpoint,
+    allowedIps: c.allowedIps,
+    access: vpnLib.accessKind(c.allowedIps),
+    dns: c.dns,
+    handshake: peer.handshake || 0,
+    rx: peer.rx || 0,
+    tx: peer.tx || 0,
+    createdAt,
+    stale: vpnLib.isStale({ handshake: peer.handshake, createdAt }),
+  });
+}));
+
+// New key pair for one client. Only this client has to scan a new code;
+// the others stay connected (the peer is swapped live with `wg set`).
+app.post('/api/vpn/peers/:name/rekey', requireAdmin, asyncHandler(async (req, res) => {
+  const dir = _vpnDirOrThrow(req.params.name);
+  const d = `/config/${dir}`;
+  const KEY = /^[A-Za-z0-9+/]{42,43}=$/;
+  const oldPub = (await vpnExec(`cat "${d}/publickey-${dir}" 2>/dev/null`)).trim();
+  if (!KEY.test(oldPub)) return res.status(404).json({ error: 'Client nicht gefunden' });
+  const priv = (await vpnExec('wg genkey')).trim();
+  if (!KEY.test(priv)) throw _httpError('Konnte keinen Schlüssel erzeugen.', 500);
+  const pub = (await vpnExec(`echo '${priv}' | wg pubkey`)).trim();
+  if (!KEY.test(pub)) throw _httpError('Konnte keinen Schlüssel erzeugen.', 500);
+
+  // Routes of the peer on the live interface, to add the new key with them.
+  const allowedLine = (await vpnExec('wg show wg0 allowed-ips 2>/dev/null')).split('\n').find((l) => l.startsWith(`${oldPub}\t`) || l.startsWith(`${oldPub} `));
+  const allowed = allowedLine ? allowedLine.slice(oldPub.length).trim().split(/\s+/).filter((x) => /^[0-9a-fA-F.:/]+$/.test(x)).join(',') : '';
+
+  await vpnExec([
+    `umask 077`,
+    `printf '%s\\n' '${priv}' > "${d}/privatekey-${dir}"`,
+    `printf '%s\\n' '${pub}' > "${d}/publickey-${dir}"`,
+    `sed -i 's|^PrivateKey *=.*|PrivateKey = ${priv}|' "${d}/${dir}.conf"`,
+    `sed -i 's|^PublicKey *= *${oldPub}$|PublicKey = ${pub}|' /config/wg_confs/wg0.conf`,
+    `rm -f "${d}/${dir}.png"`,
+    `(command -v qrencode >/dev/null && qrencode -o "${d}/${dir}.png" < "${d}/${dir}.conf") || true`,
+    `chown --reference="${d}/${dir}.conf" "${d}/${dir}.png" 2>/dev/null || true`,
+  ].join(' && '));
+  if (allowed) {
+    const psk = (await vpnExec(`test -f "${d}/presharedkey-${dir}" && echo yes || echo no`)).trim() === 'yes' ? ` preshared-key "${d}/presharedkey-${dir}"` : '';
+    await vpnExec(`wg set wg0 peer '${oldPub}' remove && wg set wg0 peer '${pub}'${psk} allowed-ips '${allowed}'`);
+  }
+  _saveVpnClient(dir, { rekeyedAt: new Date().toISOString() });
+  res.json({ ok: true, name: dir });
+}));
+
+// Clients with no contact for more than 14 days, for the overview. Cached
+// for 5 minutes: the overview refreshes often, `docker exec` is not free.
+let _vpnStaleCache = null;
+app.get('/api/vpn/stale', requireAuth, asyncHandler(async (req, res) => {
+  if (_vpnStaleCache && Date.now() - _vpnStaleCache.at < 5 * 60e3) return res.json(_vpnStaleCache.value);
+  let value = [];
+  try {
+    if (await vpnAvailable() && (await docker.getContainer(VPN_CONTAINER).inspect()).State.Running) {
+      const [info, dump] = await Promise.all([vpnExec(vpnLib.VPN_PEER_INFO_CMD), vpnExec('wg show all dump 2>/dev/null')]);
+      value = _vpnPeersOut(vpnLib.parseVpnPeers(info, dump)).filter((p) => p.stale)
+        .map((p) => ({ name: p.name, label: p.label, handshake: p.handshake, createdAt: p.createdAt }));
+    }
+  } catch (_) { value = []; }
+  _vpnStaleCache = { at: Date.now(), value };
+  res.json(value);
+}));
+
+// Adds name, creation date and the "long not seen" flag to the peer list.
+// The first time a client is seen without a saved date, the directory's
+// date is kept, so it does not move later.
+function _vpnPeersOut(peers) {
+  const clients = _vpnClients();
+  const add = {};
+  const out = peers.map((p) => {
+    if (p.pubkey) return { ...p, label: p.name, createdAt: null, stale: false };
+    let createdAt = clients[p.name]?.createdAt || null;
+    if (!createdAt && p.created) {
+      createdAt = new Date(p.created * 1000).toISOString();
+      add[p.name] = { ...(clients[p.name] || {}), createdAt };
+    }
+    return { ...p, label: vpnLib.clientLabel(p.name, clients), createdAt, stale: vpnLib.isStale({ handshake: p.handshake, createdAt }) };
+  });
+  if (Object.keys(add).length) saveConfig({ vpnClients: { ..._vpnClients(), ...add } });
+  return out;
+}
 
 // Render a peer's QR code as PNG, generated from its .conf (not the
 // linuxserver-baked PNG, which is a fixed ~207x207px and looks blurry
@@ -7547,13 +7693,16 @@ app.get('/api/vpn/peers/:name/qr', requireAuth, asyncHandler(async (req, res) =>
 // Download a peer's .conf file
 app.get('/api/vpn/peers/:name/conf', requireAuth, asyncHandler(async (req, res) => {
   const name = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
+  // The file is named after the client ("handy-lukas.conf"); WireGuard apps
+  // take the tunnel name from it.
+  const fileName = vpnLib.clientLabel(name, _vpnClients());
   try {
     const conf = await vpnExec(`cat /config/${name}/${name}.conf 2>/dev/null`);
     if (!conf) return res.status(404).json({ error: 'Config not found' });
     // application/octet-stream (not text/plain) so browsers don't append ".txt"
     // to the ".conf" filename we set below.
     res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${name}.conf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}.conf"`);
     res.send(conf);
   } catch (e) { res.status(500).json({ error: e.message }); }
 }));
