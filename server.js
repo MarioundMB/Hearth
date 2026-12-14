@@ -6915,6 +6915,11 @@ for (const page of ['index.html', 'login.html', 'setup.html']) {
 // guarded /admin route (further down), the only place that actually sends it.
 app.get('/admin.html', (req, res) => res.redirect('/admin'));
 
+// Logo „Terminal im Kamin“: alle App-Icons liegen unter /icons/. Browser und
+// alte Lesezeichen fragen trotzdem /favicon.ico bzw. /favicon.svg an.
+app.get('/favicon.ico', (req, res) => res.redirect(301, '/icons/favicon.ico'));
+app.get('/favicon.svg', (req, res) => res.redirect(301, '/icons/favicon.svg'));
+
 app.use(express.static(_STATIC_DIR));
 
 // ---------------------------------------------------------------------------

@@ -148,7 +148,27 @@
     relabel: function () { document.querySelectorAll('[data-orbit]').forEach(function (b) { if (b._orbit) b._orbit.refresh(); }); },
   };
 
+  // Browserleiste (theme-color): Die zwei <meta> im <head> folgen dem System.
+  // Hat jemand Hell/Dunkel fest gewählt, oder färbt ein eigenes Theme den
+  // Grund anders, gilt die --bg des angezeigten Modus für beide.
+  function syncThemeColor() {
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    if (!metas.length) return;
+    var bg = getComputedStyle(doc).getPropertyValue('--bg').trim();
+    if (!bg) return;
+    var mode = current();
+    metas.forEach(function (m) {
+      if (!m.hasAttribute('data-default')) m.setAttribute('data-default', m.getAttribute('content') || '');
+      var media = m.getAttribute('media') || '';
+      var forMode = media.indexOf('light') >= 0 ? 'light' : media.indexOf('dark') >= 0 ? 'dark' : mode;
+      m.setAttribute('content', pref === 'system' && forMode !== mode ? m.getAttribute('data-default') : bg);
+    });
+  }
+  listeners.push(syncThemeColor);
+
   apply(false);
+  if (document.readyState === 'complete') syncThemeColor();
+  else window.addEventListener('load', syncThemeColor);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { mountAll(); });
   else mountAll();
 })(typeof window !== 'undefined' ? window : this);

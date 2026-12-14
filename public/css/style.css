@@ -254,7 +254,17 @@ input[type=checkbox], input[type=radio] { width: auto; min-height: 0; accent-col
 }
 .side::-webkit-scrollbar { display: none; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font-weight: 600; font-size: 16px; letter-spacing: -0.01em; background: none; border: 0; color: var(--ink); cursor: pointer; }
-.brand-mark { width: 26px; height: 26px; flex: none; }
+/* Logo „Terminal im Kamin“ (public/icons/README.md): Linien --ink, Prompt und
+   Flamme --accent, Unterstrich eine Stufe heller (dunkel) bzw. dunkler (hell).
+   Die Farben hängen am Element, damit eine Theme-Vorschau mit eigenen Tokens
+   (Theme-Editor) das Zeichen mitfärbt. */
+.logo-mark { --lm-glow: color-mix(in oklch, var(--accent) 70%, #fff); display: block; width: 26px; height: 26px; flex: none; }
+[data-mode="light"] .logo-mark { --lm-glow: color-mix(in oklch, var(--accent) 80%, #000); }
+.logo-mark .lm-ink, .logo-mark .lm-acc { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.logo-mark .lm-ink { stroke: var(--ink); stroke-width: 4; }
+.logo-mark .lm-acc { stroke: var(--accent); stroke-width: 3.8; }
+.logo-mark .lm-glow { fill: var(--lm-glow); }
+.logo-mark .lm-flame { fill: var(--accent); }
 .brand small { display: none; }
 .host-card { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-raised); min-width: 0; }
 .host-card .host-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
