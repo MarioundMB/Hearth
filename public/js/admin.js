@@ -242,6 +242,14 @@ async function updateMonitor() {
   if (_currentView === 'overview') renderOverviewHead();
 }
 
+// hearth.icon is an attacker-controlled Docker label (any image can set it) — only
+// allow http(s) URLs or same-origin paths before using it as an <img src>, mirroring
+// safeUrl() / appIcon()'s allowlist in guest.js. Anything else falls back to the
+// Docker Hub logo lookup instead of being trusted directly.
+function safeIconLabel(ic) {
+  return (/^https?:\/\//.test(ic) || ic.startsWith('/')) ? ic : null;
+}
+
 // ---------- Container ----------
 // Tabelle, gruppiert nach Compose-Stack: Name links, Status, Ports, seit
 // wann, Aktionen rechts. Am Handy werden die Zeilen zu Karten.
@@ -374,7 +382,8 @@ function containerRow(c) {
   const upd = _updateMap[c.id];
   const isSelf = String((c.labels || {})['hearth.self']).toLowerCase() === 'true';
   const badges = (upd?.hasUpdate ? `<button class="badge accent" type="button" data-update-id="${esc(c.id)}" data-update-name="${esc(c.name)}" title="${esc(t('containers.updateNow'))}">${esc(t('containers.update'))}</button>` : '');
-  const iconSrc = (c.labels || {})['hearth.icon'] || `/api/dockerhub/logo?image=${encodeURIComponent(c.image.split(':')[0])}`;
+  const iconSrc = safeIconLabel((c.labels || {})['hearth.icon'] || '')
+    || `/api/dockerhub/logo?image=${encodeURIComponent(c.image.split(':')[0])}`;
   const initial = esc((c.name[0] || '?').toUpperCase());
   let status;
   if (c.restartLoop) {

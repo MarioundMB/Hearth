@@ -133,8 +133,17 @@
     $('vpnc-copy-label').textContent = t('vpn.c.copy');
     hideQr();
     renderHead();
+    // Code und .conf enthalten den privaten Schlüssel: nur für Admins (der
+    // Server antwortet Viewern mit 403). Ändern, neue Schlüssel und Löschen
+    // ebenso.
+    var admin = typeof _currentRole === 'undefined' || _currentRole === null || _currentRole === 'admin';
+    ['#modal-vpn-qr .vpnc-qrcol', '#modal-vpn-qr .vpnc-btns', '#modal-vpn-qr .vpnc-secret',
+      '#vpnc-edit', '#vpnc-rekey', '#vpn-delete-btn'].forEach(function (sel) {
+      var el = document.querySelector(sel);
+      if (el) el.style.display = admin ? '' : 'none';
+    });
     $('vpnc-kv').innerHTML = '<div class="vpnc-loading">' + hearthSpinner(18) + '</div>';
-    loadQr();
+    if (admin) loadQr();
     openModal('modal-vpn-qr');
     try {
       var d = await api('GET', '/api/vpn/peers/' + encodeURIComponent(dir));

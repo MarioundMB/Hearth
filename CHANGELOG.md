@@ -152,6 +152,14 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   einmal, mit eigenem Füllstand. Boot-Partitionen, Docker-, Snap- und Systemdateisysteme bleiben
   draußen; ein hängender Netzwerk-Mount blockiert die Liste nicht.
 
+### Security
+- Nur noch für Admins: QR-Code und `.conf` eines VPN-Clients (enthalten den privaten Schlüssel),
+  der Fortschritt von System-Updates und der Update-Stream von Hearth. Viewer bekamen sie bisher
+  auch. Im VPN-Dialog sieht ein Viewer nur noch Name, Adresse und letzten Kontakt.
+- Das Label `hearth.icon` eines Containers wird nur noch als Bild genommen, wenn es eine
+  http(s)-Adresse oder ein Pfad auf Hearth ist.
+- Übernommen aus dem Branch `feature/async-stack-deploy`, der nie gemergt wurde.
+
 ### Migration
 - Partitionsmanager: keine neuen Config-Felder. Vor jeder Änderung an `/etc/fstab` legt Hearth
   `/etc/fstab.hearth-bak` an und ändert nur Zeilen mit dem Kommentar `# hearth`.

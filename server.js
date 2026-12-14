@@ -4457,11 +4457,11 @@ app.post('/api/me/mode', requireAuth, (req, res) => {
 // ---------------------------------------------------------------------------
 // User management (admin only)
 // ---------------------------------------------------------------------------
-app.get('/api/users', requireAuth, requireAdmin, (req, res) => {
+app.get('/api/users', requireAdmin, (req, res) => {
   res.json((runtimeConfig.users || []).map(u => ({ username: u.username, role: u.role })));
 });
 
-app.post('/api/users', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+app.post('/api/users', requireAdmin, asyncHandler(async (req, res) => {
   const { username, password, role = 'viewer' } = req.body || {};
   if (!username?.trim() || !password) return res.status(400).json({ error: 'username and password required' });
   if (!['admin', 'viewer'].includes(role)) return res.status(400).json({ error: 'Invalid role' });
@@ -4474,7 +4474,7 @@ app.post('/api/users', requireAuth, requireAdmin, asyncHandler(async (req, res) 
   res.json({ ok: true });
 }));
 
-app.delete('/api/users/:username', requireAuth, requireAdmin, (req, res) => {
+app.delete('/api/users/:username', requireAdmin, (req, res) => {
   const { username } = req.params;
   if (username === req.session.user) return res.status(400).json({ error: "Cannot delete your own account" });
   const users = runtimeConfig.users || [];
@@ -4942,9 +4942,9 @@ app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyn
 
 // ── Stack Export ─────────────────────────────────────────────────────────────
 
-app.get('/api/stacks/:id/export', requireAuth, (req, res) => {
+app.get('/api/stacks/:presetId/export', requireAuth, (req, res) => {
   const customStacks = runtimeConfig.customStacks || [];
-  const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.id);
+  const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.presetId);
   if (!preset) return res.status(404).json({ error: 'Stack not found' });
   const exportable = { ...preset };
   delete exportable._custom;
@@ -5328,7 +5328,7 @@ app.post('/api/system-updates/install', requireAdmin, asyncHandler(async (req, r
   res.json({ jobId: job.id, status: started ? 'started' : 'running' });
 }));
 
-app.get('/api/system-updates/job/:id', requireAuth, (req, res) => {
+app.get('/api/system-updates/job/:id', requireAdmin, (req, res) => {
   const job = _sysUpdateJobs.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'Job nicht gefunden' });
   res.json({ kind: job.kind, status: job.status, exitCode: job.exitCode ?? null, output: job.output, done: job.done, rebootRequired: job.rebootRequired });
@@ -7279,7 +7279,7 @@ app.post(
 );
 
 // SSE streaming endpoint — runs update and streams progress to the client
-app.get('/api/updates/hearth/stream', requireAuth, (req, res) => {
+app.get('/api/updates/hearth/stream', requireAdmin, (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
@@ -8371,7 +8371,7 @@ function _vpnPeersOut(peers) {
 // Render a peer's QR code as PNG, generated from its .conf (not the
 // linuxserver-baked PNG, which is a fixed ~207x207px and looks blurry
 // once the browser scales it up to the QR modal's display size).
-app.get('/api/vpn/peers/:name/qr', requireAuth, asyncHandler(async (req, res) => {
+app.get('/api/vpn/peers/:name/qr', requireAdmin, asyncHandler(async (req, res) => {
   // `name` is the exact /config directory name (e.g. "peer1" or "peer_phone"),
   // which also doubles as the file basename inside it — see /api/vpn/status.
   const name = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -8387,7 +8387,7 @@ app.get('/api/vpn/peers/:name/qr', requireAuth, asyncHandler(async (req, res) =>
 }));
 
 // Download a peer's .conf file
-app.get('/api/vpn/peers/:name/conf', requireAuth, asyncHandler(async (req, res) => {
+app.get('/api/vpn/peers/:name/conf', requireAdmin, asyncHandler(async (req, res) => {
   const name = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
   // The file is named after the client ("handy-lukas.conf"); WireGuard apps
   // take the tunnel name from it.
