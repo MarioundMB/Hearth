@@ -7,12 +7,12 @@ if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang
 // Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
 // Adresse (#containers …), damit Zurück und Neu laden funktionieren.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings', 'theme-editor'];
+const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
 const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn'];
 const VIEW_LOADERS = {
   overview:   () => renderOverview(),
   containers: () => { loadContainers(); loadStackGroups(); },
-  store:      () => renderStore(),
+  store:      () => { renderStore(); loadCommunityStacks(); },
   images:     () => loadImages(),
   files:      () => { loadVolumes(); loadFiles(currentPath); },
   proxy:      () => loadProxyAllViews(),
@@ -20,6 +20,7 @@ const VIEW_LOADERS = {
   vpn:        () => loadVpn(),
   settings:   () => openSettings(),
   'theme-editor': () => loadThemeEditor(),
+  community:  () => loadHub(),
 };
 let _currentView = null;
 
@@ -53,7 +54,6 @@ function showView(name, { push = true } = {}) {
   moveNavMarker(nav, nav.querySelector('.nav-item.active'), true);
   const tab = NETWORK_VIEWS.includes(name) ? 'network' : ['overview', 'containers'].includes(name) ? name : 'more';
   document.querySelectorAll('#mtabs [data-mtab]').forEach((b) => b.classList.toggle('active', b.dataset.mtab === tab));
-  closeCommunityHub();
   updateFab(name);
   placeSysbar(name);
   if (push && location.hash !== '#' + name) history.pushState(null, '', '#' + name);
@@ -116,27 +116,8 @@ function updateFab(name) {
   if (target) fab.setAttribute('aria-label', target.textContent.trim());
 }
 
-// ── Community Hub Overlay ────────────────────────────────────────────────────
-document.getElementById('btn-community-nav').addEventListener('click', openCommunityHub);
-
-function openCommunityHub() {
-  document.getElementById('overlay-community').style.display = 'block';
-  document.body.style.overflow = 'hidden';
-  loadCommunityTab();
-}
-
-function closeCommunityHub() {
-  const o = document.getElementById('overlay-community');
-  if (!o || o.style.display === 'none') return;
-  o.style.display = 'none';
-  document.body.style.overflow = '';
-}
-
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && document.getElementById('overlay-community').style.display !== 'none') {
-    closeCommunityHub();
-  }
-});
+// ── Community-Hub ist eine eigene Seite (#community, public/js/community-hub.js)
+function openCommunityHub(tab) { if (tab) window.hubSetTab?.(tab); showView('community'); }
 
 document.getElementById('logout').addEventListener('click', async () => {
   await api('POST', '/api/logout');
@@ -5807,21 +5788,7 @@ document.querySelectorAll('[data-view]').forEach(btn => {
   }
 });
 
-// (Community tab removed from tab row — navigation via #btn-community-nav in topbar)
-
-// ── Community Tab ────────────────────────────────────────────────────────────
-
-let _communityLoaded = false;
-let _communityLoadedLang = null;
-
-async function loadCommunityTab(force = false) {
-  // Grid content is rendered with t() at build time, not live data-i18n —
-  // a language switch between hub opens needs a re-render, not just a cache hit.
-  if (_communityLoaded && !force && _communityLoadedLang === _lang) return;
-  _communityLoaded = true;
-  _communityLoadedLang = _lang;
-  await Promise.all([loadCommunityStacks(force), loadCommunityThemes(force)]);
-}
+// ── Community-Stacks (App-Store › Stacks) ─────────────────────────────────────
 
 async function loadCommunityStacks(force = false) {
   const grid = document.getElementById('community-stacks-grid');
@@ -5888,39 +5855,6 @@ function _themePreviewHtml(theme) {
   return `<div class="theme-preview" aria-hidden="true">${half('dark')}${half('light')}</div>`;
 }
 
-async function loadCommunityThemes(force = false) {
-  const grid = document.getElementById('community-themes-grid');
-  grid.innerHTML = hearthLoading();
-  try {
-    const url = force ? '/api/community/themes?refresh=1' : '/api/community/themes';
-    const [themes, activeTheme] = await Promise.all([
-      api('GET', url),
-      api('GET', '/api/theme').catch(() => null),
-    ]);
-    if (!themes.length) { grid.innerHTML = `<span style="font-size:13px;color:var(--text-faint)">${t('community.noThemes')}</span>`; return; }
-    const activeId = activeTheme?.id;
-    grid.innerHTML = themes.map(theme => `
-      <div style="background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:flex;flex-direction:column;gap:10px">
-        <div style="display:flex;align-items:flex-start;gap:12px">
-          ${_themePreviewHtml(theme)}
-          <div style="min-width:0">
-            <div style="font-size:13px;font-weight:600;margin-bottom:2px">${esc(theme.name)}</div>
-            <div style="font-size:11px;color:var(--text-faint);margin-bottom:6px">${esc(t('community.by', { author: theme.author || 'community' }))}</div>
-            <div style="font-size:12px;color:var(--text-dim);line-height:1.4">${esc(theme.description || '')}</div>
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        ${theme.id && theme.id === activeId
-          ? `<span class="status ok"><span class="dot"></span>${t('community.active')}</span>`
-          : `<button class="btn sm" onclick="applyCommunityTheme(${esc(JSON.stringify(theme))})">${t('community.apply')}</button>`}
-          <button class="btn sm ghost" onclick="openThemeEditor({ from: 'hub', base: ${esc(JSON.stringify(theme))} })">${esc(t('community.customize'))}</button>
-        </div>
-      </div>`).join('');
-  } catch (e) {
-    grid.innerHTML = `<span style="font-size:13px;color:var(--danger,#e74c3c)">${esc(e.message)}</span>`;
-  }
-}
-
 function _applyThemeCss(css) {
   let el = document.getElementById('custom-theme');
   if (!el) {
@@ -5941,13 +5875,10 @@ async function applyCommunityTheme(theme) {
     toast(t('community.themeAppliedToast', { name: theme.name }));
     await _reloadThemeCss();
     loadThemeStatus();
-    if (document.getElementById('community-themes-grid')) loadCommunityThemes();
+    window.hubRefreshThemes?.();
   } catch (e) { toast(e.message, 'error'); }
 }
 
-document.getElementById('community-refresh-btn').addEventListener('click', () => {
-  loadCommunityTab(true);
-});
 
 // ── Contribute Modal ──────────────────────────────────────────────────────────
 

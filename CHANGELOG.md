@@ -27,10 +27,20 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Adresse dafür zu lang, liegt das CSS in der Zwischenablage, und der Dialog sagt, wohin damit. Ohne
   GitHub lässt sich das Theme als Datei exportieren. Hearth merkt sich jede Einreichung mit Name und
   Zeitpunkt.
+- **Community-Hub als eigene Seite** mit den Tabs Themes, Stacks und „Meine Einreichungen“.
+  - Theme-Karten zeigen links den dunklen, rechts den hellen Modus, mit „Nutzen“ und „Anpassen“.
+    Das aktive Theme ist markiert. Die erste Karte heißt „Eigenes Theme bauen“.
+  - „Meine Einreichungen“ holt den Stand über die öffentliche GitHub-API: wird geprüft (Issue
+    offen), veröffentlicht (PR gemergt) oder abgelehnt, dann mit dem Grund aus dem Kommentar der
+    Prüf-Action. Kein Token nötig. Hearth fragt höchstens alle 10 Minuten (von Hand jede Minute),
+    nutzt ETags und hält sich an das Rate-Limit von GitHub.
 - Die Kontrastberechnung ist ein gemeinsames Modul für Server und Browser (`lib/theme-core.js`).
   Was der Editor ohne Problem anzeigt, nimmt der Server an.
 
 ### Changed
+- Community-Stacks stehen jetzt im App-Store unter „Stacks aus der Community“. Der Hub verweist dorthin.
+- Der kleine Ladekreis (Dreieck mit Lauflicht) wurde gefüllt schwarz gezeichnet. Jetzt läuft das
+  Licht an der Kante entlang; mit „Bewegung reduzieren“ steht es still.
 - **Neues Logo „Terminal im Kamin“:** ein Kaminbogen auf der Herdplatte, darin ein Prompt `>_`, auf
   dem Unterstrich eine kleine Flamme. Steht in der Seitenleiste, in der Kopfzeile am Handy, auf
   Login, Einrichtung und Gäste-Ansicht. Es nimmt die Farben des Themes an (Linien Textfarbe,

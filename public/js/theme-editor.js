@@ -214,7 +214,7 @@
   function bind() {
     var root = document.getElementById('te');
     document.getElementById('te-back').addEventListener('click', function () {
-      if (st.from === 'hub') { showView('settings', { push: true }); if (typeof openCommunityHub === 'function') openCommunityHub(); return; }
+      if (st.from === 'hub') { showView('community'); return; }
       showView('settings');
       if (typeof openSettingsCat === 'function') openSettingsCat('appearance');
     });
