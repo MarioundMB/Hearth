@@ -74,7 +74,7 @@ Hearth is a lightweight, self-hosted Docker management panel — a clean, modern
 | 🐳 **Container Management** | Start, stop, restart, delete, view logs, edit ports/volumes/env |
 | 🔀 **Reverse Proxy** | Built-in Nginx — route domains to containers, SSL/Let's Encrypt, WebSocket |
 | 🛡 **Firewall** | UFW-based — rate limiting, rule ordering, live logs, outbound rules |
-| 🔒 **VPN** | WireGuard integration — manage peers, generate QR codes |
+| 🔒 **VPN** | WireGuard integration — manage peers, generate QR codes. Warns when the VPN address sits behind the Cloudflare proxy (no UDP), when the connection has no public IPv4 of its own (DS-Lite/CGNAT), and when your home subnet collides with common Wi-Fi networks |
 | 📁 **File Manager** | Upload, download, rename, copy, move, delete; select several entries and act on all at once (several download as one `.tar.gz`) — locked to a safe directory |
 | 🌐 **Guest View** | Public page showing your running services — no login required |
 | 📦 **App Store** | 1-click install for 20+ popular self-hosted apps |
@@ -182,6 +182,8 @@ Hearth includes a built-in Nginx reverse proxy with full SSL support:
 - Full WebSocket support
 
 **Cloudflare with several domains:** under **Reverse Proxy → Settings → Cloudflare** you add one entry per Cloudflare zone (zone ID plus an API token with *Zone → DNS → Edit*; a default token can serve every zone without its own). For each rule Hearth picks the zone by the longest matching suffix (`ha.example.com` → `example.com`, `*.example.com` → `example.com`) and uses that zone's token for Let's Encrypt DNS-01 and the DNS sync. The rule dialog shows the detected zone. A certificate can only contain domains from one zone; a domain without a zone gets a clear error instead of an acme.sh failure. Tokens are write-only: the panel only shows whether one is stored (`••••abcd`). An existing single-token setup is migrated automatically. One Cloudflare Tunnel token is enough for all zones.
+
+**DynDNS:** in the same dialog, DynDNS keeps every record Hearth created at Cloudflare (proxy hosts with DNS sync, the VPN address) on your current public IP. It checks every 1–60 minutes and only talks to Cloudflare when the IP changed; a change shows up under **Tasks**. It is off by default and cannot be switched on while a fixed public IP is entered.
 
 ---
 

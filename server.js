@@ -46,6 +46,9 @@ const restartLoop = require('./lib/restart-loop');
 const themeLib = require('./lib/theme');
 const themeCore = require('./lib/theme-core');
 const ghSubmissions = require('./lib/gh-submissions');
+const netChecks = require('./lib/net-checks');
+const upnp = require('./lib/upnp');
+const dyndns = require('./lib/dyndns');
 const vpnLib = require('./lib/vpn');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
@@ -266,6 +269,12 @@ if (!Array.isArray(runtimeConfig.ownThemes)) {
 if (!Array.isArray(runtimeConfig.themeSubmissions)) {
   const m = { themeSubmissions: [] };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+// DynDNS and DNS records Hearth created outside proxy rules (1.7.0): off,
+// with nothing tracked yet. Proxy-rule records are picked up from the rules.
+{
+  const m = dyndns.migrate(runtimeConfig);
+  if (m) { if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m); }
 }
 
 // Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
@@ -3037,13 +3046,7 @@ const _cfErr = (r, fallback = 'Cloudflare-Fehler') => cloudflare.redact(r?.error
 
 async function cfGetPublicIp() {
   if (runtimeConfig.serverPublicIp) return runtimeConfig.serverPublicIp;
-  return new Promise((resolve, reject) => {
-    https.get('https://api.ipify.org?format=json', (r) => {
-      let d = '';
-      r.on('data', c => d += c);
-      r.on('end', () => { try { resolve(JSON.parse(d).ip); } catch(e) { reject(e); } });
-    }).on('error', reject).setTimeout(5000, function() { this.destroy(); reject(new Error('timeout')); });
-  });
+  return detectPublicIp(4);
 }
 
 const _RULE_LISTS = ['proxyRules', 'redirectRules', 'notFoundHosts'];
@@ -3132,6 +3135,194 @@ async function resolveCfZoneNames() {
   if (changed) saveConfig({ cfZones: out });
 }
 setTimeout(() => resolveCfZoneNames().catch(() => {}), 500);
+
+// ---------------------------------------------------------------------------
+// Public IP, VPN host checks and DynDNS (M4)
+// ---------------------------------------------------------------------------
+// HEARTH_PUBLIC_IP_URL / HEARTH_PUBLIC_IP6_URL only exist for the tests (a
+// local fake instead of ipify); HEARTH_UPNP=off skips asking the router.
+const PUBLIC_IP_URLS = {
+  4: process.env.HEARTH_PUBLIC_IP_URL || 'https://api.ipify.org?format=json',
+  6: process.env.HEARTH_PUBLIC_IP6_URL || 'https://api6.ipify.org?format=json',
+};
+
+async function detectPublicIp(family = 4) {
+  const r = await fetch(PUBLIC_IP_URLS[family], { signal: AbortSignal.timeout(5000) });
+  const ip = String((await r.json())?.ip || '').trim();
+  if (family === 6 ? !netChecks.isIpv6(ip) : !netChecks.isIpv4(ip)) throw new Error('keine gültige Antwort');
+  return ip;
+}
+
+// Does the connection have its own public IPv4? Asked at most every 10
+// minutes (ipify, api6.ipify and the router), unless refreshed by hand.
+let _wanCache = null;
+async function wanCheck(refresh = false) {
+  if (!refresh && _wanCache && Date.now() - _wanCache.at < 10 * 60e3) return _wanCache.value;
+  const [ip4, ip6, router] = await Promise.all([
+    detectPublicIp(4).catch(() => null),
+    detectPublicIp(6).catch(() => null),
+    process.env.HEARTH_UPNP === 'off' ? null : upnp.routerWanIp().catch(() => null),
+  ]);
+  const local4 = Object.values(os.networkInterfaces()).flat()
+    .filter((a) => a && !a.internal && (a.family === 'IPv4' || a.family === 4)).map((a) => a.address);
+  const value = netChecks.classifyWan({ publicIp4: ip4, routerWanIp: router, localIps4: local4, publicIp6: ip6 });
+  _wanCache = { at: Date.now(), value };
+  return value;
+}
+
+// The zone's DNS records for a host name, or null if the name is an IP or
+// in no configured zone. The token stays in here.
+async function cfRecordsForHost(host) {
+  const name = cloudflare.normalizeDomain(host);
+  if (!name || netChecks.isIp(name)) return null;
+  const zone = cloudflare.zoneForDomain(name, runtimeConfig.cfZones || []);
+  if (!zone) return null;
+  const token = cloudflare.tokenForZone(zone, runtimeConfig);
+  if (!token) return { zone, name, token: '', records: [], error: `Für die Cloudflare-Zone ${zone.name || zone.zoneId} ist kein API-Token hinterlegt.` };
+  const r = await cfFetch(token, `/zones/${zone.zoneId}/dns_records?name=${encodeURIComponent(name)}&per_page=50`);
+  if (!r.success) return { zone, name, token, records: [], error: _cfErr(r) };
+  return { zone, name, token, records: r.result || [] };
+}
+
+function _cfRecordsOrThrow(cf, host) {
+  if (!cf) throw _httpError(`${host} liegt in keiner hinterlegten Cloudflare-Zone.`);
+  if (cf.error) throw _httpError(cf.error);
+  return cf;
+}
+
+// Switches every proxied record of the host to "DNS only" (grey cloud):
+// Cloudflare's proxy forwards HTTP(S) only, never WireGuard's UDP.
+async function cfHostDnsOnly(host) {
+  const cf = _cfRecordsOrThrow(await cfRecordsForHost(host), host);
+  const proxied = cf.records.filter((r) => r.proxied && ['A', 'AAAA', 'CNAME'].includes(r.type));
+  for (const rec of proxied) {
+    const r = await cfFetch(cf.token, `/zones/${cf.zone.zoneId}/dns_records/${rec.id}`, 'PATCH', { proxied: false });
+    if (!r.success) throw _httpError(_cfErr(r));
+  }
+  return { changed: proxied.length, zone: cf.zone.name || cf.zone.zoneId };
+}
+
+function _trackManagedRecord({ zoneId, recordId, name, type, purpose }) {
+  const list = (runtimeConfig.cfManagedRecords || []).filter((m) => !(m.name === name && m.type === type));
+  list.push({ id: crypto.randomBytes(6).toString('hex'), zoneId, recordId, name, type, purpose, createdAt: new Date().toISOString() });
+  saveConfig({ cfManagedRecords: list });
+}
+
+// Creates (or corrects) the host's A or AAAA record: DNS only, current IP.
+// DynDNS keeps it up to date from then on.
+async function cfEnsureHostRecord(host, type = 'A', purpose = 'vpn') {
+  const ip = type === 'AAAA' ? await detectPublicIp(6).catch(() => { throw _httpError('Dieser Server hat keine öffentliche IPv6-Adresse.'); })
+    : await cfGetPublicIp().catch(() => { throw _httpError('Die öffentliche IP konnte nicht ermittelt werden.'); });
+  const cf = _cfRecordsOrThrow(await cfRecordsForHost(host), host);
+  const same = cf.records.find((r) => r.type === type);
+  let recordId;
+  let action;
+  if (same) {
+    const r = await cfFetch(cf.token, `/zones/${cf.zone.zoneId}/dns_records/${same.id}`, 'PATCH', { content: ip, proxied: false });
+    if (!r.success) throw _httpError(_cfErr(r));
+    recordId = same.id;
+    action = 'updated';
+  } else {
+    if (cf.records.some((r) => r.type === 'CNAME')) {
+      throw _httpError(`Für ${cf.name} gibt es bei Cloudflare einen CNAME-Eintrag. Lösch ihn dort, dann kann Hearth den ${type}-Eintrag anlegen.`);
+    }
+    const r = await cfFetch(cf.token, `/zones/${cf.zone.zoneId}/dns_records`, 'POST',
+      { type, name: cf.name, content: ip, ttl: 1, proxied: false, comment: 'Hearth VPN' });
+    if (!r.success) throw _httpError(_cfErr(r));
+    recordId = r.result?.id || null;
+    action = 'created';
+  }
+  _trackManagedRecord({ zoneId: cf.zone.zoneId, recordId, name: cf.name, type, purpose });
+  // The proxied cloud may also sit on the other record type (or a CNAME).
+  if (cf.records.some((r) => r.proxied && r.id !== same?.id)) await cfHostDnsOnly(host).catch(() => {});
+  return { action, ip, type, name: cf.name, zone: cf.zone.name || cf.zone.zoneId };
+}
+
+async function _cfUpdateManaged(rec, ip) {
+  const zone = _cfZoneByZoneId(rec.zoneId);
+  const token = cloudflare.tokenForZone(zone, runtimeConfig);
+  if (!zone || !token) throw new Error('Zone oder Token fehlt');
+  let r = rec.recordId ? await cfFetch(token, `/zones/${rec.zoneId}/dns_records/${rec.recordId}`, 'PATCH', { content: ip }) : null;
+  if (r && r.success) return;
+  if (r && !(r.errors || []).some((e) => e.code === 81044)) throw new Error(_cfErr(r));
+  // Deleted at Cloudflare meanwhile: create it again.
+  r = await cfFetch(token, `/zones/${rec.zoneId}/dns_records`, 'POST',
+    { type: rec.type, name: rec.name, content: ip, ttl: 1, proxied: false, comment: 'Hearth VPN' });
+  if (!r.success) throw new Error(_cfErr(r));
+  saveConfig({ cfManagedRecords: (runtimeConfig.cfManagedRecords || []).map((m) => (m.id === rec.id ? { ...m, recordId: r.result?.id || null } : m)) });
+}
+
+// One DynDNS run. Talks to Cloudflare only when the IP changed, the last
+// run failed, or it was started by hand. A changed IP or a manual run shows
+// up in the task list; quiet runs only update the status line.
+let _dynRun = null;
+function dynDnsRun({ manual = false } = {}) {
+  if (_dynRun) return _dynRun;
+  _dynRun = _dynDnsRun(manual).finally(() => { _dynRun = null; });
+  return _dynRun;
+}
+
+async function _dynDnsRun(manual) {
+  const dyn = dyndns.normalize(runtimeConfig.dynDns);
+  const now = new Date().toISOString();
+  const save = (patch) => saveConfig({ dynDns: { ...dyndns.normalize(runtimeConfig.dynDns), lastRun: now, ...patch } });
+  if (runtimeConfig.serverPublicIp) {
+    save({ lastError: 'Eine feste öffentliche IP ist eingetragen.' });
+    return { changed: false };
+  }
+  const list = dyndns.targets(runtimeConfig);
+  let ip4;
+  try { ip4 = await detectPublicIp(4); } catch (e) {
+    save({ lastError: `Öffentliche IP nicht ermittelbar (${e.message})` });
+    if (manual) await runTask({ kind: 'dyndns', subject: '', steps: ['ip'] }, async () => { throw new Error(`Öffentliche IP nicht ermittelbar (${e.message})`); }).catch(() => {});
+    return { changed: false };
+  }
+  const ip6 = list.some((t) => t.type === 'AAAA') ? await detectPublicIp(6).catch(() => null) : null;
+  const ipChanged = (dyn.lastIp4 && ip4 !== dyn.lastIp4) || (ip6 && dyn.lastIp6 && ip6 !== dyn.lastIp6);
+  if (!list.length || !dyndns.needsUpdate(dyn, { ip4, ip6, manual })) {
+    save({ lastIp4: ip4, lastIp6: ip6 || dyn.lastIp6, lastError: list.length ? dyn.lastError : '', ...(ipChanged ? { lastChange: now } : {}) });
+    return { changed: false, ip4 };
+  }
+
+  const work = async (h) => {
+    h.step?.('dnsUpdate');
+    let ok = 0;
+    const failed = [];
+    for (const t of list) {
+      const ip = t.type === 'AAAA' ? ip6 : ip4;
+      try {
+        if (!ip) throw new Error('keine öffentliche IPv6');
+        if (t.source === 'rule') {
+          const hit = _findRuleAnyList(t.id);
+          if (hit) await cfSyncRule(hit.rule);
+        } else {
+          const rec = (runtimeConfig.cfManagedRecords || []).find((m) => m.id === t.id);
+          if (rec) await _cfUpdateManaged(rec, ip);
+        }
+        ok++;
+        h.log?.(`${t.type} ${t.name} → ${ip}`);
+      } catch (e) {
+        failed.push(`${t.name}: ${e.message}`);
+        h.log?.(`${t.type} ${t.name}: ${e.message}`);
+      }
+    }
+    save({
+      lastIp4: ip4, lastIp6: ip6 || dyn.lastIp6, lastUpdated: ok,
+      lastError: failed.join(' · '), ...(ipChanged || !dyn.lastIp4 ? { lastChange: now } : {}),
+    });
+    if (failed.length) throw new Error(failed.join(' · '));
+    return { changed: true, ip4, updated: ok };
+  };
+  // Silent retries after an error; a task for a manual run or a new IP.
+  if (manual || ipChanged || !dyn.lastIp4) {
+    return runTask({ kind: 'dyndns', subject: ip4, steps: ['dnsUpdate'] }, work).catch(() => ({ changed: true, ip4, error: true }));
+  }
+  return work({}).catch(() => ({ changed: true, ip4, error: true }));
+}
+
+setInterval(() => {
+  if (dyndns.isDue(runtimeConfig.dynDns)) dynDnsRun().catch(() => {});
+}, 60e3).unref();
 
 // Cloudflare – verify a token: a saved zone ({ id }), unsaved input
 // ({ zoneId, apiToken }) or the global token ({}). With a zone, also
@@ -7207,6 +7398,14 @@ app.post('/api/vpn/settings', requireAdmin, asyncHandler(async (req, res) => {
   }
   if (!await vpnAvailable()) return res.status(400).json({ error: 'VPN-Container nicht verfügbar' });
 
+  // Optional: create the host's A record at Cloudflare as DNS only. A
+  // Cloudflare error does not stop saving the address.
+  let dns = null;
+  if (req.body?.cfRecord && !netChecks.isIp(newHost)) {
+    try { dns = { ok: true, ...(await cfEnsureHostRecord(newHost, 'A', 'vpn')) }; }
+    catch (e) { dns = { ok: false, error: e.message }; }
+  }
+
   const info = await docker.getContainer(VPN_CONTAINER).inspect();
   const env = info.Config?.Env || [];
   const envVal = (key, fallback) => env.find(e => e.startsWith(`${key}=`))?.slice(key.length + 1) || fallback;
@@ -7224,7 +7423,7 @@ app.post('/api/vpn/settings', requireAdmin, asyncHandler(async (req, res) => {
   }
 
   saveConfig({ vpnHost: newHost });
-  res.json({ ok: true, host: newHost, port: newPort });
+  res.json({ ok: true, host: newHost, port: newPort, dns });
 }));
 
 // Add a new VPN client by appending its name to $PEERS and recreating the
@@ -7358,6 +7557,106 @@ app.get('/api/vpn/peers/:name/conf', requireAuth, asyncHandler(async (req, res) 
     res.send(conf);
   } catch (e) { res.status(500).json({ error: e.message }); }
 }));
+
+// VPN host, WAN and LAN checks (M4). `host` defaults to the saved server
+// address; the settings dialog asks about the address being typed.
+async function currentVpnHost() {
+  if (runtimeConfig.vpnHost) return runtimeConfig.vpnHost;
+  try {
+    const env = (await docker.getContainer(VPN_CONTAINER).inspect()).Config?.Env || [];
+    const url = env.find((e) => e.startsWith('SERVERURL='))?.slice('SERVERURL='.length);
+    return url && url !== 'auto' ? url : '';
+  } catch (_) { return ''; }
+}
+
+async function vpnAllowedIps() {
+  try {
+    const env = (await docker.getContainer(VPN_CONTAINER).inspect()).Config?.Env || [];
+    return env.find((e) => e.startsWith('ALLOWEDIPS='))?.slice('ALLOWEDIPS='.length) || '';
+  } catch (_) { return ''; }
+}
+
+app.get('/api/vpn/checks', requireAuth, asyncHandler(async (req, res) => {
+  const asked = typeof req.query.host === 'string' ? req.query.host.trim().slice(0, 253) : null;
+  const host = asked !== null ? asked : await currentVpnHost();
+  const refresh = req.query.refresh === '1';
+  const name = cloudflare.normalizeDomain(host);
+  const hostKind = !name ? 'none' : netChecks.isIp(name) ? 'ip' : 'domain';
+  const [wan, cf, allowed] = await Promise.all([
+    asked !== null ? Promise.resolve(null) : wanCheck(refresh).catch(() => null),
+    hostKind === 'domain' ? cfRecordsForHost(name).catch((e) => ({ records: [], error: e.message })) : null,
+    vpnAllowedIps(),
+  ]);
+  const subnets = netChecks.lanSubnets(os.networkInterfaces());
+  let ip4 = wan?.publicIp4 || null;
+  if (!ip4 && cf && !cf.error) ip4 = await cfGetPublicIp().catch(() => null);
+  res.json({
+    host: name,
+    hostKind,
+    wan,
+    cf: cf ? {
+      zone: cf.zone ? (cf.zone.name || cf.zone.zoneId) : '',
+      error: cf.error || '',
+      publicIp4: ip4,
+      managed: (runtimeConfig.cfManagedRecords || []).filter((m) => m.name === name).map((m) => m.type),
+      ...netChecks.dnsVerdict(cf.records, ip4),
+    } : null,
+    lan: { subnets: subnets.map((s) => s.cidr), clashes: netChecks.subnetClashes(subnets, allowed) },
+    dyndns: { enabled: dyndns.normalize(runtimeConfig.dynDns).enabled, fixedIp: !!runtimeConfig.serverPublicIp },
+  });
+}));
+
+const _vpnHostArg = async (req) => {
+  const h = typeof req.body?.host === 'string' && req.body.host.trim() ? req.body.host.trim() : await currentVpnHost();
+  if (!h) throw _httpError('Keine Server-Adresse eingetragen.');
+  return h;
+};
+
+// Orange cloud → grey cloud for the VPN host.
+app.post('/api/vpn/dns-only', requireAdmin, asyncHandler(async (req, res) => {
+  res.json({ ok: true, ...(await cfHostDnsOnly(await _vpnHostArg(req))) });
+}));
+
+// Create (or correct) the VPN host's A/AAAA record, DNS only.
+app.post('/api/vpn/dns-record', requireAdmin, asyncHandler(async (req, res) => {
+  const type = req.body?.type === 'AAAA' ? 'AAAA' : 'A';
+  res.json({ ok: true, ...(await cfEnsureHostRecord(await _vpnHostArg(req), type, 'vpn')) });
+}));
+
+// DynDNS settings and state.
+app.get('/api/dyndns', requireAdmin, (req, res) => {
+  res.json(dyndns.publicState(runtimeConfig));
+});
+
+app.post('/api/dyndns', requireAdmin, asyncHandler(async (req, res) => {
+  const cur = dyndns.normalize(runtimeConfig.dynDns);
+  const next = { ...cur };
+  if (req.body?.enabled !== undefined) next.enabled = !!req.body.enabled;
+  if (req.body?.intervalMin !== undefined) {
+    const n = Number(req.body.intervalMin);
+    if (!dyndns.INTERVALS.includes(n)) throw _httpError('Ungültiges Intervall');
+    next.intervalMin = n;
+  }
+  if (next.enabled && runtimeConfig.serverPublicIp) {
+    throw _httpError('Du hast eine feste öffentliche IP eingetragen. Leere das Feld, damit DynDNS die IP selbst erkennt.');
+  }
+  saveConfig({ dynDns: next });
+  if (next.enabled && !cur.enabled) dynDnsRun().catch(() => {});
+  res.json(dyndns.publicState(runtimeConfig));
+}));
+
+app.post('/api/dyndns/run', requireAdmin, asyncHandler(async (req, res) => {
+  const r = await dynDnsRun({ manual: true });
+  res.json({ ...dyndns.publicState(runtimeConfig), result: r || null });
+}));
+
+// Stop keeping a record up to date. The record itself stays at Cloudflare.
+app.delete('/api/dyndns/records/:id', requireAdmin, (req, res) => {
+  const list = runtimeConfig.cfManagedRecords || [];
+  if (!list.some((m) => m.id === req.params.id)) return res.status(404).json({ error: 'Eintrag nicht gefunden' });
+  saveConfig({ cfManagedRecords: list.filter((m) => m.id !== req.params.id) });
+  res.json(dyndns.publicState(runtimeConfig));
+});
 
 // Setup-Wizard-Seite
 app.get('/setup', (req, res) => {

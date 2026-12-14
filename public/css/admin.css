@@ -1127,6 +1127,39 @@ pre.logs {
 .vpn-facts > div:first-child { border-left: 0; }
 .vpn-facts .k { font-size: 12px; color: var(--faint); }
 .vpn-facts .v { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* VPN-Prüfungen (Cloudflare, DS-Lite, Heimnetz) und DynDNS */
+.vpn-checks { display: flex; flex-direction: column; gap: 10px; }
+.vpn-checks:not(:empty) { margin-bottom: var(--space-6); }
+.vpn-check-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.vpn-check-list { margin: 8px 0 0; padding-left: 18px; }
+.vpn-check-list li + li { margin-top: 4px; }
+.vpn-host-tag { margin-left: 6px; font-size: 12px; font-family: var(--font-sans); }
+.vpn-host-tag.ok { color: var(--ok); }
+.vpn-host-tag.warn { color: var(--warn); }
+.vpn-set-cf { margin-top: 10px; }
+.vpn-set-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 19px; cursor: pointer; }
+.vpn-set-check input[type="checkbox"] { width: auto; margin: 2px 0 0; flex: none; }
+.vpn-set-cf .s-sub { margin: 4px 0 0 24px; }
+.vpn-set-cf-msg { font-size: 12px; }
+.vpn-set-cf-msg.ok { color: var(--ok); }
+.vpn-set-cf-msg.warn { color: var(--warn); }
+.vpn-set-lan:empty { display: none; }
+.vpn-set-lan, .vpn-set-restart { margin-top: 12px; }
+.dyndns-box { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.dyndns-box:empty { display: none; }
+.dyndns-row { display: flex; align-items: center; gap: 12px; }
+.dyndns-main { flex: 1; min-width: 0; font-size: 13px; }
+select.input.dyndns-select { width: auto; min-width: 150px; }
+.dyndns-status { font-size: 12px; color: var(--muted); }
+.dyndns-empty { margin: 0; font-size: 12px; line-height: 17px; color: var(--muted); }
+.vpn-facts #vpn-server { white-space: normal; overflow-wrap: anywhere; }
+.dyndns-status.warn { color: var(--warn); }
+.dyndns-records-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 500; }
+.dyndns-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.dyndns-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 28px; }
+@media (max-width: 640px) {
+  .vpn-check { flex-direction: column; }
+}
 @media (max-width: 1023px) {
   .vpn-facts { grid-template-columns: 1fr 1fr; }
   .vpn-facts > div:nth-child(3) { border-left: 0; }

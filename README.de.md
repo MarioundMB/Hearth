@@ -74,7 +74,7 @@ Hearth ist ein leichtgewichtiges, selbst gehostetes Docker-Management-Panel — 
 | 🐳 **Container-Verwaltung** | Starten, Stoppen, Neustart, Löschen, Logs, Ports/Volumes/Env bearbeiten |
 | 🔀 **Reverse Proxy** | Eingebautes Nginx — Domains auf Container routen, SSL/Let's Encrypt, WebSocket |
 | 🛡 **Firewall** | UFW-basiert — Rate Limiting, Regel-Reihenfolge, Live-Logs, Outbound-Regeln |
-| 🔒 **VPN** | WireGuard-Integration — Peers verwalten, QR-Codes generieren |
+| 🔒 **VPN** | WireGuard-Integration — Peers verwalten, QR-Codes generieren. Warnt, wenn die VPN-Adresse hinter dem Cloudflare-Proxy liegt (kein UDP), wenn der Anschluss keine eigene öffentliche IPv4 hat (DS-Lite/CGNAT) und wenn das Heimnetz mit häufigen WLAN-Netzen kollidiert |
 | 📁 **Dateimanager** | Upload, Download, Umbenennen, Kopieren, Verschieben, Löschen; mehrere Einträge auswählen und gemeinsam bearbeiten (mehrere laden als ein `.tar.gz`) — auf ein sicheres Verzeichnis begrenzt |
 | 🌐 **Gäste-Ansicht** | Öffentliche Seite mit laufenden Diensten — kein Login nötig |
 | 📦 **App-Store** | 1-Klick-Installation für 20+ beliebte Self-Hosted-Apps |
@@ -182,6 +182,8 @@ Hearth enthält einen eingebauten Nginx-Reverse-Proxy mit vollständiger SSL-Unt
 - Vollständige WebSocket-Unterstützung
 
 **Cloudflare mit mehreren Domains:** Unter **Reverse Proxy → Einstellungen → Cloudflare** legst du pro Cloudflare-Zone einen Eintrag an (Zone-ID plus API-Token mit *Zone → DNS → Bearbeiten*; ein Standard-Token kann alle Zonen ohne eigenes Token bedienen). Für jede Regel wählt Hearth die Zone über die längste passende Endung (`ha.example.de` → `example.de`, `*.example.de` → `example.de`) und nutzt deren Token für Let's Encrypt per DNS-01 und den DNS-Sync. Der Regel-Dialog zeigt die erkannte Zone. Ein Zertifikat kann nur Domains aus einer Zone enthalten; für eine Domain ohne Zone gibt es eine klare Fehlermeldung statt eines acme.sh-Fehlers. Tokens lassen sich nur schreiben: Das Panel zeigt nur, ob eins gespeichert ist (`••••abcd`). Ein bestehendes Setup mit einem Token wird automatisch übernommen. Ein Cloudflare-Tunnel-Token reicht für alle Zonen.
+
+**DynDNS:** Im selben Dialog hält DynDNS alle Einträge, die Hearth bei Cloudflare angelegt hat (Proxy-Hosts mit DNS-Sync, die VPN-Adresse), auf deiner aktuellen öffentlichen IP. Es prüft alle 1–60 Minuten und spricht nur mit Cloudflare, wenn sich die IP geändert hat; eine Änderung steht unter **Aufgaben**. Es ist anfangs aus und lässt sich nicht einschalten, solange eine feste öffentliche IP eingetragen ist.
 
 ---
 

@@ -3372,6 +3372,7 @@ async function openProxySettingsModal() {
     cfZoneFormClose();
   } catch (e) { toast(e.message, 'error'); }
   openModal('modal-proxy-settings');
+  window.dynDnsLoad?.();
 }
 
 // ── Cloudflare zones ──────────────────────────────────────────────────────
@@ -4609,10 +4610,10 @@ async function cfDetectPublicIp(btn) {
   btn.disabled = true; btn.textContent = '…';
   try {
     const r = await api('GET', '/api/system/public-ip');
-    if (r.ok) { document.getElementById('s-cf-ip').value = r.ip; toast(`Public IP: ${r.ip}`); }
+    if (r.ok) { document.getElementById('s-cf-ip').value = r.ip; toast(t('cf.publicIpFound', { ip: r.ip })); }
     else toast(r.error, 'error');
   } catch(e) { toast(e.message, 'error'); }
-  finally { btn.disabled = false; btn.textContent = 'Detect'; }
+  finally { btn.disabled = false; btn.textContent = t('cf.detect'); }
 }
 
 // ---------- Firewall ----------
@@ -5183,6 +5184,7 @@ async function loadVpn() {
   document.getElementById('vpn-host-missing').hidden = !!data.host;
   document.getElementById('vpn-port').textContent = data.port || '–';
   document.getElementById('vpn-peer-count').textContent = String(peers.length);
+  window.vpnLoadChecks?.(data);
 
   const list = document.getElementById('vpn-peers-list');
   if (!peers.length) {
@@ -5292,6 +5294,7 @@ document.getElementById('vpn-settings-btn')?.addEventListener('click', () => {
   document.getElementById('vpn-settings-host').value = _vpnLastStatus?.host || '';
   document.getElementById('vpn-settings-port').value = _vpnLastStatus?.port || 51820;
   openModal('modal-vpn-settings');
+  window.vpnSettingsOpened?.();
 });
 
 document.getElementById('vpn-settings-save-btn')?.addEventListener('click', async function () {
@@ -5304,8 +5307,10 @@ document.getElementById('vpn-settings-save-btn')?.addEventListener('click', asyn
   btn.disabled = true;
   btn.textContent = t('vpn.restarting');
   try {
-    await api('POST', '/api/vpn/settings', { host, port });
-    toast('Gespeichert — VPN wurde neu gestartet');
+    const r = await api('POST', '/api/vpn/settings', { host, port, ...(window.vpnSettingsExtra?.() || {}) });
+    if (r.dns && !r.dns.ok) toast(t('vpn.set.cfFailed', { error: r.dns.error }), 'error');
+    else if (r.dns) toast(t(r.dns.action === 'created' ? 'vpn.cf.recordCreated' : 'vpn.cf.recordUpdated', { type: 'A', host: r.dns.name, ip: r.dns.ip }));
+    toast(t('vpn.set.saved'));
     closeModal('modal-vpn-settings');
     await loadVpn();
   } catch (e) {
@@ -6956,6 +6961,7 @@ document.querySelector('.prl-tab[data-tab="cert"]')?.addEventListener('click', (
 document.getElementById('prl-cert-add-zone')?.addEventListener('click', (e) => {
   e.preventDefault();
   openModal('modal-proxy-settings');
+  window.dynDnsLoad?.();
   if (typeof cfZoneFormOpen === 'function') cfZoneFormOpen();
 });
 document.getElementById('prl-cert-use-btn')?.addEventListener('click', async () => {
