@@ -151,6 +151,14 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   „Laufwerke“ und zeigt die Wurzel plus jedes echte eingehängte Dateisystem darunter, je Gerät
   einmal, mit eigenem Füllstand. Boot-Partitionen, Docker-, Snap- und Systemdateisysteme bleiben
   draußen; ein hängender Netzwerk-Mount blockiert die Liste nicht.
+- Self-Update: Bei gleicher Versionsnummer, aber anderem Code (z. B. Wechsel des Update-Branches
+  von `main` auf einen anderen Branch) holte der Updater den Code, meldete dann „aktuell“ und
+  startete nicht neu. Auf der Platte lag der neue Code, laufen tat der alte. Jetzt entscheidet
+  der Commit, der gerade läuft, gegen den Commit des Branches; die Versionsnummer nur, wenn der
+  laufende Commit unbekannt ist. Der Updater gibt den Commit beim Bauen mit (`GIT_SHA`), die
+  Prüfung nach dem Neustart vergleicht ebenfalls den Commit, und Einstellungen › Updates zeigt
+  bei gleicher Version die beiden Commits. Die Version in den Einstellungen nennt den laufenden
+  Commit mit.
 
 ### Security
 - Nur noch für Admins: QR-Code und `.conf` eines VPN-Clients (enthalten den privaten Schlüssel),
