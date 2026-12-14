@@ -1,0 +1,96 @@
+name: Release
+
+# Legt fehlende GitHub-Releases an. Hearth zeigt sie unter Einstellungen › Neuigkeiten.
+#
+# - Die Version aus package.json bekommt ein Release auf dem aktuellen Commit von main.
+#   Text: .github/release-notes/v<version>.md, sonst der Abschnitt aus CHANGELOG.md.
+# - Ältere Versionen lassen sich nachtragen: eine Datei in .github/release-notes/ anlegen,
+#   deren erste Zeile den Commit nennt: <!-- target: <sha> -->
+# - Vorhandene Releases werden nie verändert.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - CHANGELOG.md
+      - .github/release-notes/**
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fehlende Releases anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current="$(node -p "require('./package.json').version")"
+          echo "Version in package.json: $current"
+
+          versions="$current"
+          for f in .github/release-notes/v*.md; do
+            [ -e "$f" ] || continue
+            v="$(basename "$f" .md)"; v="${v#v}"
+            versions="$versions"$'\n'"$v"
+          done
+
+          for v in $(printf '%s\n' $versions | sort -uV); do
+            tag="v$v"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "$tag: Release gibt es schon"
+              continue
+            fi
+
+            notes_file=".github/release-notes/$tag.md"
+            body="$(mktemp)"
+            target=""
+            if [ -f "$notes_file" ]; then
+              target="$(head -n1 "$notes_file" | sed -n 's/^<!-- *target: *\([0-9a-f]\{7,40\}\) *-->$/\1/p')"
+              if [ -n "$target" ]; then tail -n +2 "$notes_file" > "$body"; else cp "$notes_file" "$body"; fi
+            else
+              awk -v v="$v" '
+                index($0, "## [" v "]") == 1 { on = 1; next }
+                on && /^## \[/ { exit }
+                on { print }
+              ' CHANGELOG.md > "$body"
+            fi
+
+            if [ -z "$target" ]; then
+              if [ "$v" != "$current" ]; then
+                echo "$tag: kein Commit angegeben und nicht die aktuelle Version, übersprungen"
+                continue
+              fi
+              target="$GITHUB_SHA"
+            fi
+
+            if ! grep -q '[^[:space:]]' "$body"; then
+              echo "$tag: kein Text gefunden, übersprungen"
+              continue
+            fi
+
+            latest=false
+            [ "$v" = "$current" ] && latest=true
+            prerelease=""
+            case "$v" in *-*) prerelease="--prerelease"; latest=false ;; esac
+
+            echo "$tag: lege Release auf $target an"
+            gh release create "$tag" \
+              --target "$target" \
+              --title "Hearth $v" \
+              --notes-file "$body" \
+              --latest="$latest" \
+              $prerelease
+          done
