@@ -5610,16 +5610,6 @@ app.get('/api/raid/status', requireAuth, asyncHandler(async (req, res) => {
   });
 }));
 
-app.get('/api/raid/disks', requireAuth, asyncHandler(async (req, res) => {
-  const { stdout } = await raidExec('lsblk -J -b -o NAME,SIZE,TYPE,MOUNTPOINT,MODEL 2>/dev/null || echo "{}"');
-  let disks = [];
-  try {
-    const parsed = JSON.parse(stdout || '{}');
-    disks = (parsed.blockdevices || []).filter(d => d.type === 'disk');
-  } catch (_) {}
-  res.json({ disks });
-}));
-
 // Anlegen: Prüfen und mdadm --create in der Anfrage (Fehler kommen direkt
 // zurück), danach als Aufgabe: mdadm.conf, initramfs, formatieren,
 // einhängen, Erstsynchronisation. Die Laufwerkssperre hält bis zum Einhängen.
@@ -5753,35 +5743,24 @@ if (!process.env.HEARTH_DISK_FAKE || process.env.HEARTH_RAID_CLEAN_NOW) {
   setTimeout(() => _raidCleanConfOnce().catch(() => {}), Number(process.env.HEARTH_RAID_CLEAN_DELAY_MS) || 30_000).unref?.();
 }
 
-app.post('/api/raid/array/:dev/stop', requireAdmin, asyncHandler(async (req, res) => {
+// Array verwalten: stoppen, Laufwerk hinzufügen, als defekt markieren,
+// entfernen. Gleiche Regeln wie beim Anlegen (lib/raid.js planManage): frisch
+// gelesene Laufwerke, keine Systemplatte, nichts in Benutzung, eine Aktion
+// zur Zeit. mdadm-Fehler kommen als Fehler zurück, nicht als „ok“.
+const _RAID_ACTIONS = { stop: 'stop', 'add-disk': 'add', 'fail-disk': 'fail', 'remove-disk': 'remove' };
+app.post('/api/raid/array/:dev/:action(stop|add-disk|fail-disk|remove-disk)', requireAdmin, asyncHandler(async (req, res) => {
   const path = _validMd(req.params.dev);
   if (!path) return res.status(400).json({ error: 'Ungültiger Array-Name' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm --stop ${path} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
-}));
-
-app.post('/api/raid/array/:dev/add-disk', requireAdmin, asyncHandler(async (req, res) => {
-  const path = _validMd(req.params.dev);
-  const disk = _validDev(req.body.disk);
-  if (!path || !disk) return res.status(400).json({ error: 'Ungültige Parameter' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm ${path} --add ${disk} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
-}));
-
-app.post('/api/raid/array/:dev/fail-disk', requireAdmin, asyncHandler(async (req, res) => {
-  const path = _validMd(req.params.dev);
-  const disk = _validDev(req.body.disk);
-  if (!path || !disk) return res.status(400).json({ error: 'Ungültige Parameter' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm ${path} --fail ${disk} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
-}));
-
-app.post('/api/raid/array/:dev/remove-disk', requireAdmin, asyncHandler(async (req, res) => {
-  const path = _validMd(req.params.dev);
-  const disk = _validDev(req.body.disk);
-  if (!path || !disk) return res.status(400).json({ error: 'Ungültige Parameter' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm ${path} --remove ${disk} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
+  const name = path.slice(5);
+  const action = _RAID_ACTIONS[req.params.action];
+  await _diskLocked(`RAID ${name}: ${action}`, async () => {
+    const [model, status] = await Promise.all([_diskModel(), _raidStatus()]);
+    const arr = status.arrays.find((a) => a.name === name);
+    const plan = raidLib.planManage(action, arr, req.body && req.body.disk, { model });
+    for (const st of plan.steps) await _diskRun(st);
+    _diskAudit(req, `RAID ${path}: ${action}${req.body && req.body.disk ? ' ' + req.body.disk : ''}`);
+  });
+  res.json({ ok: true });
 }));
 
 // Löschen: aushängen, eigene fstab-Zeile und ARRAY-Zeile entfernen, stoppen,

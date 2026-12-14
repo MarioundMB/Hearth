@@ -6552,7 +6552,7 @@ function _renderRaidArrays(arrays) {
       const isSpare  = d.state.includes('spare');
       const dotColor = isFaulty ? 'var(--danger)' : isSpare ? 'var(--warn)' : 'var(--ok)';
       const faultBtn = !isFaulty && !isSpare
-        ? `<button class="btn ghost sm" onclick="raidFailDisk('${esc(arr.name)}','${esc(d.path)}')">Fault</button>` : '';
+        ? `<button class="btn ghost sm" onclick="raidFailDisk('${esc(arr.name)}','${esc(d.path)}')" aria-label="${esc(t('raid.failDiskAria', { disk: d.path }))}">${esc(t('raid.failDisk'))}</button>` : '';
       const removeBtn = isFaulty
         ? `<button class="btn ghost sm" onclick="raidRemoveDisk('${esc(arr.name)}','${esc(d.path)}')">${esc(t('raid.removeDisk'))}</button>` : '';
       return `
@@ -6575,7 +6575,7 @@ function _renderRaidArrays(arrays) {
             <span class="muted raid-size">${arr.size ? fmtBytes(arr.size) : ''}${arr.statusStr ? ` · [${esc(arr.statusStr)}]` : ''}</span>
           </div>
           <div class="raid-card-acts">
-            <button class="btn ghost sm" onclick="raidAddDiskShow('${esc(arr.name)}')">+ Disk</button>
+            <button class="btn ghost sm" onclick="raidAddDiskShow('${esc(arr.name)}')">${esc(t('raid.addDiskBtn'))}</button>
             <button class="btn ghost sm" onclick="raidStop('${esc(arr.name)}')">${esc(t('raid.stop'))}</button>
             <button class="btn ghost sm danger" onclick="raidDestroy('${esc(arr.name)}')">${esc(t('raid.delete'))}</button>
           </div>
@@ -6694,12 +6694,12 @@ async function raidCreate() {
 }
 
 async function raidStop(name) {
-  if (!await hearthConfirm({ title: `/dev/${name} stoppen?\nDas Array wird deaktiviert, Daten bleiben erhalten.`, confirm: t('confirm.stop') })) return;
+  if (!await hearthConfirm({ title: t('raid.stopTitle', { name }), text: t('raid.stopText'), confirm: t('confirm.stop') })) return;
   try {
-    await api('POST', `/api/raid/array/${name}/stop`);
-    toast(`/dev/${name} gestoppt.`);
+    await api('POST', `/api/raid/array/${encodeURIComponent(name)}/stop`);
+    toast(t('raid.stopped', { name }));
     loadRaidStatus();
-  } catch (e) { toast('Fehler: ' + e.message, 'error'); }
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function raidDestroy(name) {
@@ -6719,11 +6719,12 @@ async function raidAddDiskShow(name) {
   const showing = panel.style.display !== 'none';
   panel.style.display = showing ? 'none' : '';
   if (!showing) {
-    const data = await api('GET', '/api/raid/disks').catch(() => ({ disks: [] }));
+    // Nur Laufwerke, die auch beim Anlegen wählbar wären
+    const data = await api('GET', '/api/disks').catch(() => ({ disks: [] }));
     const sel  = document.getElementById(`raid-add-dev-${name}`);
-    sel.innerHTML = (data.disks || []).filter(d => !d.mountpoint)
-      .map(d => `<option value="/dev/${d.name}">/dev/${d.name} · ${(parseInt(d.size||0)/1e9).toFixed(1)} GB</option>`)
-      .join('') || '<option disabled>Keine freien Geräte</option>';
+    const free = (data.disks || []).filter((d) => !d.system && !d.inUse && d.canNewTable && (d.kind !== 'loop' || d.size > 0));
+    sel.innerHTML = free.map((d) => `<option value="${esc(d.path)}">${esc(d.path)} · ${fmtBytes(d.size)}${d.model ? ' · ' + esc(d.model) : ''}</option>`).join('')
+      || `<option value="" disabled selected>${esc(t('raid.noFreeDisks'))}</option>`;
   }
 }
 
@@ -6731,29 +6732,29 @@ async function raidAddDisk(name) {
   const disk = document.getElementById(`raid-add-dev-${name}`).value;
   if (!disk) return;
   try {
-    await api('POST', `/api/raid/array/${name}/add-disk`, { disk });
-    toast(`${disk} zu /dev/${name} hinzugefügt.`);
+    await api('POST', `/api/raid/array/${encodeURIComponent(name)}/add-disk`, { disk });
+    toast(t('raid.diskAdded', { disk, name }));
     document.getElementById(`raid-add-disk-${name}`).style.display = 'none';
     loadRaidStatus();
-  } catch (e) { toast('Fehler: ' + e.message, 'error'); }
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function raidFailDisk(name, disk) {
-  if (!await hearthConfirm({ title: `${disk} als fehlerhaft markieren?\nDas Array kann danach mit einer Ersatzfestplatte wiederhergestellt werden.`, confirm: t('confirm.markFailed') })) return;
+  if (!await hearthConfirm({ title: t('raid.failTitle', { disk }), text: t('raid.failText'), confirm: t('confirm.markFailed') })) return;
   try {
-    await api('POST', `/api/raid/array/${name}/fail-disk`, { disk });
-    toast(`${disk} als fehlerhaft markiert.`);
+    await api('POST', `/api/raid/array/${encodeURIComponent(name)}/fail-disk`, { disk });
+    toast(t('raid.diskFailed', { disk }));
     loadRaidStatus();
-  } catch (e) { toast('Fehler: ' + e.message, 'error'); }
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function raidRemoveDisk(name, disk) {
-  if (!await hearthConfirm({ title: `${disk} aus /dev/${name} entfernen?`, confirm: t('confirm.delete') })) return;
+  if (!await hearthConfirm({ title: t('raid.removeTitle', { disk, name }), text: t('raid.removeText'), confirm: t('raid.removeDisk') })) return;
   try {
-    await api('POST', `/api/raid/array/${name}/remove-disk`, { disk });
-    toast(`${disk} entfernt.`);
+    await api('POST', `/api/raid/array/${encodeURIComponent(name)}/remove-disk`, { disk });
+    toast(t('raid.diskRemoved', { disk }));
     loadRaidStatus();
-  } catch (e) { toast('Fehler: ' + e.message, 'error'); }
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 // ═══ Aufgaben (task center) ════════════════════════════════════════════════
