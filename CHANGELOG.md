@@ -5,6 +5,22 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- **Theme-Editor:** eigene Seite unter Einstellungen › Erscheinungsbild › „Eigenes bauen“ und im
+  Community-Hub. Links die Farben, rechts eine Live-Vorschau (Seitenleiste, Knöpfe, Systemleiste,
+  Tabelle mit Status, Warnung, Schalter, Dialog). Ausgangspunkt ist Hearth oder ein Hub-Theme.
+  - „Einfach“: Hintergrund, Text, Akzent und Rahmen wählen, den Rest leitet Hearth ab.
+    „Alle 26“: jedes Token mit Farbwähler und Hex-Wert.
+  - Neben jeder Textfarbe steht das Kontrastverhältnis. Die Prüfliste zeigt jedes Problem mit
+    „Beheben“. Dunkel und Hell zeigen je einen Fehlerzähler.
+  - „Hellen/Dunklen Modus hieraus ableiten“ baut den anderen Modus mit passendem Akzent.
+  - „Speichern und nutzen“ aktiviert das Theme und merkt es sich unter den eigenen Themes
+    (bearbeiten und löschen in den Einstellungen). Exportieren lädt das Theme als `.json`.
+    Veröffentlichen geht erst, wenn beide Modi fehlerfrei sind.
+  - Hub-Themes und eigene Themes haben „Anpassen“: Sie öffnen sich im Editor.
+- Die Kontrastberechnung ist ein gemeinsames Modul für Server und Browser (`lib/theme-core.js`).
+  Was der Editor ohne Problem anzeigt, nimmt der Server an.
+
 ### Changed
 - **Neues Logo „Terminal im Kamin“:** ein Kaminbogen auf der Herdplatte, darin ein Prompt `>_`, auf
   dem Unterstrich eine kleine Flamme. Steht in der Seitenleiste, in der Kopfzeile am Handy, auf

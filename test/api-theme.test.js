@@ -75,3 +75,49 @@ test('themes need both modes and readable text', async (t) => {
   r = await srv.request('POST', '/api/theme', { name: 'Aus CSS', css: theme.themeToCss(theme.DEFAULT_THEME) });
   assert.equal(r.status, 200, r.text);
 });
+
+// Theme-Editor: gespeicherte eigene Themes bleiben in ownThemes, auch wenn
+// danach ein anderes Theme genutzt wird. Was der Editor baut, nimmt der
+// Server an.
+test('own themes from the editor are kept and can be removed', async (t) => {
+  const core = require('../lib/theme-core');
+  const srv = await startServer();
+  t.after(() => srv.stop());
+  assert.deepEqual(srv.readConfig().ownThemes, [], 'migration adds an empty list');
+  const dark = core.deriveSimple({ ...core.DEFAULT_MODES.dark, accent: '#58a6ff' }, 'dark');
+  const built = core.buildTheme('Mein Ozean', { dark, light: core.deriveOther(dark, 'light') });
+  let r = await srv.request('POST', '/api/theme', { ...built, own: true });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.id, 'own-mein-ozean');
+  r = await srv.request('GET', '/api/themes/own');
+  assert.equal(r.body.length, 1);
+  assert.equal(r.body[0].name, 'Mein Ozean');
+  assert.equal(Object.keys(r.body[0].modes.light).length, core.TOKENS.length);
+  // ein anderes Theme nutzen: das eigene bleibt in der Liste
+  r = await srv.request('DELETE', '/api/theme');
+  assert.equal(srv.readConfig().customTheme, null);
+  assert.equal((await srv.request('GET', '/api/themes/own')).body.length, 1);
+  // gleicher Name: ersetzt, statt doppelt
+  await srv.request('POST', '/api/theme', { ...built, own: true });
+  assert.equal((await srv.request('GET', '/api/themes/own')).body.length, 1);
+  r = await srv.request('DELETE', '/api/themes/own/own-mein-ozean');
+  assert.equal(r.status, 200);
+  assert.equal((await srv.request('GET', '/api/themes/own')).body.length, 0);
+  r = await srv.request('DELETE', '/api/themes/own/own-gibt-es-nicht');
+  assert.equal(r.status, 404);
+  // das gemeinsame Modul ist für den Browser erreichbar
+  const js = await fetch(srv.base + '/js/theme-core.js');
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get('content-type'), /javascript/);
+  assert.match(await js.text(), /HearthThemeCore/);
+});
+
+test('an own theme from before (pasted CSS) is taken over into ownThemes', async (t) => {
+  const own = { ...clone(theme.DEFAULT_THEME), id: 'custom', name: 'Eigenes Theme' };
+  const srv = await startServer({ config: { customTheme: own } });
+  t.after(() => srv.stop());
+  const cfg = srv.readConfig();
+  assert.equal(cfg.ownThemes.length, 1);
+  assert.equal(cfg.ownThemes[0].id, 'custom');
+  assert.equal(cfg.customTheme.id, 'custom', 'still active');
+});

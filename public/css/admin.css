@@ -1090,6 +1090,7 @@ pre.logs {
 .theme-item:last-child { border-bottom: 0; }
 .theme-item-main { flex: 1; min-width: 0; }
 .theme-item-name { font-weight: 500; }
+.theme-item-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .theme-preview { width: 84px; height: 46px; flex: none; display: flex; border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--border); }
 #theme-legacy-note { margin-bottom: 16px; }
 .theme-own .caption code { font-size: 11.5px; }
@@ -1185,4 +1186,120 @@ pre.logs {
   .t.cards.kv td[data-label] > * { min-width: 0; overflow-wrap: anywhere; }
   .t.cards.kv tbody th { padding-bottom: 6px; }
   .t.cards.kv .actions { justify-content: flex-end; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+}
+
+/* ── Theme-Editor (#theme-editor) ─────────────────────────────────────────
+   Eigene Seite über dem Panel: links Bedienung (380 px), rechts Live-Vorschau.
+   Die Tokens des bearbeiteten Themes gelten nur in .te-pv (inline gesetzt).
+   Handy: Farben und Vorschau als Umschalter, Fuß bleibt unten. */
+.te-view.active { display: block; }
+.te { position: fixed; inset: 0; z-index: 150; display: grid; grid-template-columns: 380px minmax(0, 1fr); background: var(--bg); color: var(--ink); }
+body.te-open { overflow: hidden; }
+.te-panel { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
+.te-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+.te-head h1 { margin: 0; flex: 1; font-size: 16px; font-weight: 600; }
+.te-state { font-size: 12px; color: var(--faint); }
+.te-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; }
+.te-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.te-grid2 .field { margin: 0; }
+.te-grid2 .input, .te-grid2 select { width: 100%; min-width: 0; }
+.te-block { display: flex; flex-direction: column; gap: 8px; }
+.te-block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.te-label { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.te-tabs { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.te-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; border: 0; border-radius: var(--radius-md); background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.te-tabs button:hover { color: var(--ink); }
+.te-tabs button[aria-selected="true"] { background: var(--surface-hover); color: var(--ink); font-weight: 500; }
+.te-badge { min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.te-badge.bad { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); }
+.te-badge.good { color: var(--ok-text); }
+.te-derive { align-self: flex-start; border-style: dashed; }
+.te-rows { display: flex; flex-direction: column; }
+.te-group { padding: 12px 0 2px; font-size: 12px; color: var(--faint); }
+.te-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.te-row:last-child { border-bottom: 0; }
+.te-swatch { flex: none; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: none; cursor: pointer; }
+.te-swatch::-webkit-color-swatch-wrapper { padding: 2px; }
+.te-swatch::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.te-swatch::-moz-color-swatch { border: 0; border-radius: 4px; }
+.te-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.te-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.te-row-label { font-size: 13px; }
+.te-row-tok { font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.te-row .te-hex { width: 84px; flex: none; min-height: 32px; padding: 0 8px; font-family: var(--font-mono); font-size: 12px; }
+.te-row .te-hex[aria-invalid="true"] { border-color: var(--danger); }
+.te-ct { flex: none; min-width: 52px; padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono); font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.te-ct.good { color: var(--ok-text); background: var(--ok-bg); }
+.te-ct.bad { color: var(--danger); background: var(--danger-bg); }
+.te-ct.none { visibility: hidden; }
+.te-issues { display: flex; flex-direction: column; gap: 6px; }
+.te-issue { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--danger-border); border-radius: var(--radius-md); background: var(--danger-bg); font-size: 13px; }
+.te-issue span { flex: 1; min-width: 0; color: var(--danger); }
+.te-sum { font-size: 12px; }
+.te-sum.good { color: var(--ok-text); }
+.te-sum.bad { color: var(--danger); }
+.te-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--surface); }
+.te-foot .btn { padding: 0 9px; font-size: 13px; }
+.te-foot .spacer { flex: 1; }
+.te-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 20px 28px; overflow: auto; }
+.te-main-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.te-main-head h2 { margin: 0; flex: 1; font-size: 15px; font-weight: 600; }
+.te-mswitch { display: none; }
+
+/* Vorschau: ein kleines Hearth mit den Tokens des Themes */
+.te-pv { flex: 1; min-height: 540px; display: flex; border: 1px solid var(--border); border-radius: var(--radius-xl); overflow: hidden; background: var(--bg); color: var(--ink); font-size: 14px; }
+.te-pv, .te-pv * { transition: background-color .25s, color .25s, border-color .25s; }
+.te-pv-side { width: 190px; flex: none; display: flex; flex-direction: column; gap: 14px; padding: 16px 10px; border-right: 1px solid var(--line); }
+.te-pv-brand { display: flex; align-items: center; gap: 8px; padding: 0 6px; font-weight: 600; }
+.te-pv-brand .logo-mark { width: 24px; height: 24px; }
+.te-pv-nav { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.te-pv-nav span { padding: 7px 10px; border-radius: var(--radius-md); color: var(--muted); }
+.te-pv-nav .grp { padding: 8px 10px 2px; font-size: 11px; color: var(--faint); }
+.te-pv-nav .on { background: var(--surface-hover); color: var(--ink); box-shadow: inset 2px 0 0 var(--accent); }
+.te-pv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 22px 26px; }
+.te-pv-body > * { flex: none; }
+.te-pv-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.te-pv-title { font-size: 22px; font-weight: 600; }
+.te-pv-sub { font-size: 13px; color: var(--muted); }
+.te-pv-actions { display: flex; gap: 8px; }
+.te-pv-sys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
+.te-pv-sys > div { padding: 10px 14px; border-right: 1px solid var(--line); }
+.te-pv-sys > div:last-child { border-right: 0; }
+.te-pv-sys .k { font-size: 12px; color: var(--faint); }
+.te-pv-sys .v { font-size: 18px; font-weight: 500; }
+.te-pv .t td { font-size: 13px; padding: 10px 14px; }
+.te-pv .t thead th { padding: 9px 14px; }
+.te-pv-link { color: var(--accent-text); }
+.te-pv-row2 { display: flex; gap: 16px; flex-wrap: wrap; }
+.te-pv-row2 > * { flex: 1 1 200px; }
+.te-pv-sw { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-size: 13px; }
+.te-pv-dlg { align-self: flex-end; width: 340px; max-width: 100%; border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--surface-raised); overflow: hidden; font-size: 13px; }
+.te-pv-dlg .h { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; font-size: 15px; }
+.te-pv-dlg .b { padding: 12px 16px; color: var(--muted); }
+.te-pv-dlg .f { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); background: var(--surface); }
+@media (prefers-reduced-motion: reduce) { .te-pv, .te-pv * { transition: none; } }
+
+@media (max-width: 1023px) {
+  /* Kopf, Umschalter, Inhalt (Farben oder Vorschau), Fuß unten */
+  .te { display: flex; flex-direction: column; background: var(--surface); }
+  .te-panel { display: contents; }
+  .te-head { order: 1; }
+  .te-mswitch { order: 2; display: flex; margin: 12px 16px 0; }
+  .te-mswitch button { flex: 1; }
+  .te-scroll { order: 3; }
+  .te-main { order: 4; flex: 1; background: var(--bg); }
+  .te-foot { order: 5; }
+  .te[data-pane="colors"] .te-main { display: none; }
+  .te[data-pane="preview"] .te-scroll { display: none; }
+  .te-main { padding: 12px 16px 16px; }
+  .te-main-head { display: none; }
+  .te-pv { min-height: 0; }
+  .te-pv-side { display: none; }
+  .te-pv-body { padding: 16px; gap: 12px; }
+  .te-pv-sys > div { padding: 8px 10px; }
+  .te-pv-sys .v { font-size: 15px; }
+  .te-pv .t th:nth-child(3), .te-pv .t td:nth-child(3) { display: none; }
+  .te-pv-dlg { align-self: stretch; width: auto; }
+  .te-foot { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .te-row .te-hex { width: 76px; }
 }

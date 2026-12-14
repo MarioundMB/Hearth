@@ -257,9 +257,10 @@ input[type=checkbox], input[type=radio] { width: auto; min-height: 0; accent-col
 /* Logo „Terminal im Kamin“ (public/icons/README.md): Linien --ink, Prompt und
    Flamme --accent, Unterstrich eine Stufe heller (dunkel) bzw. dunkler (hell).
    Die Farben hängen am Element, damit eine Theme-Vorschau mit eigenen Tokens
-   (Theme-Editor) das Zeichen mitfärbt. */
-.logo-mark { --lm-glow: color-mix(in oklch, var(--accent) 70%, #fff); display: block; width: 26px; height: 26px; flex: none; }
-[data-mode="light"] .logo-mark { --lm-glow: color-mix(in oklch, var(--accent) 80%, #000); }
+   (Theme-Editor) das Zeichen mitfärbt; der nächste data-mode gilt. */
+:root, [data-mode="dark"] { --lm-to: #fff; --lm-amt: 70%; }
+[data-mode="light"] { --lm-to: #000; --lm-amt: 80%; }
+.logo-mark { --lm-glow: color-mix(in oklch, var(--accent) var(--lm-amt), var(--lm-to)); display: block; width: 26px; height: 26px; flex: none; }
 .logo-mark .lm-ink, .logo-mark .lm-acc { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .logo-mark .lm-ink { stroke: var(--ink); stroke-width: 4; }
 .logo-mark .lm-acc { stroke: var(--accent); stroke-width: 3.8; }

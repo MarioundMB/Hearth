@@ -929,6 +929,17 @@
             <div class="s-group-title" data-i18n="theme.title">Theme</div>
             <div class="theme-list" id="theme-list"><div class="hearth-loading"></div></div>
             <div class="s-group-title" data-i18n="theme.ownTitle">Eigenes Theme</div>
+            <div class="s-group">
+              <div class="s-row">
+                <div class="s-row-l">
+                  <div>
+                    <div class="s-label" data-i18n="theme.build">Eigenes bauen</div>
+                    <div class="s-sub" data-i18n="theme.buildSub">Farben wählen, Kontrast live prüfen, hell und dunkel.</div>
+                  </div>
+                </div>
+                <button class="btn primary" type="button" id="theme-build-btn" onclick="openThemeEditor({ from: 'settings' })" data-i18n="theme.build">Eigenes bauen</button>
+              </div>
+            </div>
             <div class="s-group theme-own">
               <p class="caption" style="padding-top:12px" data-i18n-html="theme.ownHint">Ein Theme braucht einen hellen und einen dunklen Modus: je einen Block <code>:root[data-mode="light"]</code> und <code>:root[data-mode="dark"]</code>. Text muss in beiden Modi 4,5:1 Kontrast haben.</p>
               <textarea class="input mono" id="theme-css-input" rows="7" spellcheck="false" placeholder=':root[data-mode="dark"] { --bg: #0f1012; … }
@@ -1213,6 +1224,11 @@
                 </div>
               </div>
             </div>
+          </section>
+
+          <!-- Theme-Editor: eigene Seite (public/js/theme-editor.js) -->
+          <section class="view te-view" id="view-theme-editor" aria-labelledby="te-title">
+            <div class="te" id="te" data-pane="colors"></div>
           </section>
 
      </div><!-- /.main-inner -->
@@ -2617,6 +2633,7 @@
             <div class="store-category-title" style="font-size:14px;margin-bottom:14px">
               <span data-i18n="community.themesTitle">Community Themes</span>
               <span style="font-size:12px;font-weight:400;color:var(--text-faint);margin-left:8px" data-i18n="community.themesDesc">CSS-Themes für Hearth direkt anwenden</span>
+              <button class="btn sm" type="button" style="margin-left:auto" onclick="openThemeEditor({ from: 'hub' })" data-i18n="community.buildTheme">Eigenes Theme bauen</button>
             </div>
             <div id="community-themes-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">
               <span style="font-size:13px;color:var(--text-faint)" data-i18n="misc.loading">Lädt…</span>
@@ -2743,6 +2760,8 @@
       </div>
     </div>
     <script src="/js/common.js"></script>
+    <script src="/js/theme-core.js"></script>
+    <script src="/js/theme-editor.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
