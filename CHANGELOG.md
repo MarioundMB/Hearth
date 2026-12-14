@@ -120,6 +120,14 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
     Partitionen, die eingehängt, Swap, Teil eines RAID oder LVM sind oder von Hand in `/etc/fstab`
     stehen. Löschen, Formatieren und Neu-Partitionieren brauchen den Gerätenamen als Bestätigung.
 
+- **Seerr im Media-Stack** (Anfragen für Filme und Serien, Nachfolger von Overseerr und
+  Jellyseerr). Ein laufendes Overseerr oder Jellyseerr wird als vorhanden erkannt.
+- Stacks bekommen ein eigenes Docker-Netz (`hearth-<stack>`); die Dienste erreichen sich dort
+  unter ihrem Namen (`http://prometheus:9090`, `mqtt://mosquitto:1883`). Früher von Hearth
+  installierte Dienste desselben Stacks werden beim nächsten Installieren mit angeschlossen.
+- Monitoring: Grafana hat Prometheus schon als Datenquelle, Prometheus fragt cAdvisor und den
+  Node Exporter ab.
+
 ### Changed
 - Die automatische Port-Wahl beim Anlegen (App-Store, neuer Container) zählt jetzt auch Ports
   gestoppter Container und Ports, auf denen auf dem Server schon etwas hört. Mehrere Ports in einem
@@ -159,6 +167,27 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Prüfung nach dem Neustart vergleicht ebenfalls den Commit, und Einstellungen › Updates zeigt
   bei gleicher Version die beiden Commits. Die Version in den Einstellungen nennt den laufenden
   Commit mit.
+- **Stacks**, die nach der Installation nicht liefen oder sich nicht fanden:
+  - Stacks mit Datenbank (Nextcloud, Immich, Paperless) erreichten ihre Datenbank nie: im
+    Standard-Netz von Docker lösen Containernamen nicht auf.
+  - Grafana, Prometheus, Node-RED und Seerr laufen nicht als root und konnten in den von Docker
+    angelegten Ordner nicht schreiben. Hearth legt die Ordner jetzt mit dem passenden Besitzer an
+    (nur neue oder leere Ordner).
+  - Prometheus startete ohne `prometheus.yml` nicht, Mosquitto hörte ohne `mosquitto.conf` nur
+    innerhalb des Containers. Beide Dateien legt Hearth an, wenn sie fehlen.
+  - Ports, die belegt sind (z. B. Grafana auf 3000 neben Hearths Gäste-Ansicht, SABnzbd auf 8080),
+    wandern auf den nächsten freien; die Oberfläche sagt, wohin.
+  - Node Exporter maß ohne `--path.*` den eigenen Container statt des Hosts; jetzt mit `pid: host`.
+    Hearths Firewall bekommt eine Regel für Port 9100, nur aus dem Netz des Monitoring-Stacks.
+  - cAdvisor kommt von `ghcr.io/google/cadvisor` (gcr.io bekommt keine neuen Versionen mehr).
+  - Immich (Community): Port 2283 statt 3001, Uploads unter `/data`, Datenbank-Image mit
+    VectorChord und Valkey wie in der offiziellen Compose-Datei; Redis ist nicht mehr optional.
+  - Nextcloud (Community): Redis ist Pflicht, wenn `REDIS_HOST` gesetzt ist; MariaDB mit den von
+    Nextcloud verlangten Optionen.
+  - Ein Redis oder Postgres eines Stacks galt als „installiert“ für alle anderen Stacks. Datenbank
+    und Cache werden nur noch über ihren Namen erkannt.
+  - „Fehlende installieren“ installiert Datenbank, Redis und MQTT vor der App.
+  - Die Texte im Stack-Dialog standen fest auf Deutsch; jetzt in allen Sprachen.
 
 ### Security
 - Nur noch für Admins: QR-Code und `.conf` eines VPN-Clients (enthalten den privaten Schlüssel),
@@ -168,7 +197,18 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   http(s)-Adresse oder ein Pfad auf Hearth ist.
 - Übernommen aus dem Branch `feature/async-stack-deploy`, der nie gemergt wurde.
 
+- Stacks: keine festen Passwörter mehr (`changeme`, `postgres`, `paperless`). Grafana, LLDAP,
+  Mosquitto, Nextcloud, Immich und Paperless bekommen beim Installieren zufällige Passwörter.
+  Nach der Installation sagt Hearth, wo das Passwort steht (beim Container unter
+  Umgebungsvariablen).
+- Authelia ist aus dem Stack „Security“ entfernt: ohne eigene Konfiguration (Domain, Schlüssel,
+  Benutzer) startete es nicht und lief in einer Neustart-Schleife.
+
 ### Migration
+- Neues Feld `stackSecrets: {}` (erzeugte Passwörter je Stack). Vorhandene Container bleiben
+  unverändert; die Änderungen greifen bei der nächsten Installation eines Dienstes.
+- Die Community-Stacks werden aus `main` geladen; ihre Korrekturen kommen erst nach dem Merge an.
+  Schon als eigener Stack importierte Kopien behalten ihre alte Definition.
 - Partitionsmanager: keine neuen Config-Felder. Vor jeder Änderung an `/etc/fstab` legt Hearth
   `/etc/fstab.hearth-bak` an und ändert nur Zeilen mit dem Kommentar `# hearth`.
 - Neue Felder `notify` (Ereignisse, Ruhezeiten, Kanäle, Wächter), `pushSubs: []` und

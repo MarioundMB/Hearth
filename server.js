@@ -56,6 +56,7 @@ const { createContainerWatch } = require('./lib/container-watch');
 const portsLib = require('./lib/ports');
 const disksLib = require('./lib/disks');
 const mountsLib = require('./lib/mounts');
+const stacksLib = require('./lib/stacks');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -297,6 +298,12 @@ if (!runtimeConfig.vpnClients || typeof runtimeConfig.vpnClients !== 'object' ||
   const m = { vpnClients: {} };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
+// Passwörter, die Hearth für Stacks erzeugt (1.7.0): noch keine. Vorhandene
+// Container behalten ihre Werte; erst neue Installationen nutzen sie.
+if (!runtimeConfig.stackSecrets || typeof runtimeConfig.stackSecrets !== 'object' || Array.isArray(runtimeConfig.stackSecrets)) {
+  const m = { stackSecrets: {} };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
 // Notifications outside the panel (1.7.0): which events, quiet hours,
 // channels (all off), push devices and known login devices (none yet).
 {
@@ -310,7 +317,7 @@ if (!runtimeConfig.vpnClients || typeof runtimeConfig.vpnClients !== 'object' ||
 // Task list ("Aufgaben"). Tasks still running when Hearth stopped come back
 // as failed; a few kinds are settled further down once we know more (a
 // Hearth update that restarted us, a Linux run in its own host unit).
-const _tasks = createTaskStore({ file: TASKS_PATH, redact: (t) => cloudflare.redact(t, runtimeConfig) });
+const _tasks = createTaskStore({ file: TASKS_PATH, redact: (t) => stacksLib.redactSecrets(cloudflare.redact(t, runtimeConfig), runtimeConfig.stackSecrets) });
 const _interruptedTasks = _tasks.load();
 
 // A certificate that was still being requested when Hearth stopped will
@@ -4539,22 +4546,82 @@ app.patch('/api/users/:username', requireAuth, asyncHandler(async (req, res) => 
 // Stacks – Preset-Definitionen + API
 // ---------------------------------------------------------------------------
 
+// Mitgelieferte Stacks. Eigenheiten, die beim Installieren zählen:
+//  - Dienste eines Stacks teilen sich das Netz hearth-<id> und erreichen
+//    sich unter ihrem Schlüssel (http://prometheus:9090, mqtt://mosquitto).
+//  - `{secret:name}` wird einmal pro Stack zufällig erzeugt (lib/stacks.js).
+//  - `prepare` legt leere Ordner mit dem Besitzer an, unter dem das Image
+//    läuft, und schreibt fehlende Startdateien. Nur hier, nie bei eigenen
+//    oder Community-Stacks.
+//  - `note`: i18n-Schlüssel für den Hinweis nach der Installation.
+const _GRAFANA_DATASOURCE = `# Von Hearth angelegt: Prometheus aus demselben Stack als Datenquelle.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+`;
+const _PROMETHEUS_YML = `# Von Hearth angelegt. Ziele im Stack-Netz hearth-monitoring; Node Exporter
+# läuft im Host-Netz und ist über host.docker.internal erreichbar.
+global:
+  scrape_interval: 30s
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+  - job_name: cadvisor
+    static_configs:
+      - targets: ['cadvisor:8080']
+  - job_name: node
+    static_configs:
+      - targets: ['host.docker.internal:9100']
+`;
+const _MOSQUITTO_CONF = `# Von Hearth angelegt. Anmelden mit Benutzer „hearth“; das Passwort steht
+# beim Container „mosquitto“ in der Umgebungsvariable HEARTH_MQTT_PASSWORD.
+listener 1883
+listener 9001
+protocol websockets
+allow_anonymous false
+password_file /mosquitto/config/passwd
+persistence true
+persistence_location /mosquitto/data/
+log_dest stdout
+`;
+const _TZ = { key: 'TZ', value: 'Europe/Berlin' };
+const _LSIO_ENV = [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, _TZ];
+
 const STACK_PRESETS = [
   {
     id: 'media',
     name: 'Media Stack',
     icon: '🎬',
-    description: 'Complete media server: Jellyfin for streaming, Sonarr for TV shows, Radarr for movies, SABnzbd for downloads, and Prowlarr as indexer manager.',
+    description: 'Complete media server: Jellyfin for streaming, Seerr for requests, Sonarr for TV shows, Radarr for movies, SABnzbd for downloads, and Prowlarr as indexer manager.',
     services: [
       {
         key: 'jellyfin', name: 'Jellyfin', description: 'Open-source media server',
-        image: 'jellyfin/jellyfin', matchImages: ['jellyfin/jellyfin'], matchNames: ['jellyfin'],
+        image: 'jellyfin/jellyfin', matchImages: ['jellyfin/jellyfin', 'linuxserver/jellyfin'], matchNames: ['jellyfin'],
         ports: [{ host: '8096', container: '8096' }],
         volumes: [
           { host: '{config}/jellyfin', container: '/config' },
+          { host: '{config}/jellyfin-cache', container: '/cache' },
           { host: '{media}', container: '/media' },
         ],
-        env: [{ key: 'TZ', value: 'Europe/Berlin' }],
+        env: [_TZ],
+      },
+      {
+        key: 'seerr', name: 'Seerr', description: 'Requests for movies and shows (successor of Overseerr/Jellyseerr)',
+        image: 'ghcr.io/seerr-team/seerr:latest',
+        matchImages: ['seerr-team/seerr', 'seerr/seerr', 'fallenbagel/jellyseerr', 'sctx/overseerr', 'linuxserver/overseerr'],
+        matchNames: ['seerr', 'jellyseerr', 'overseerr'],
+        ports: [{ host: '5055', container: '5055' }],
+        volumes: [{ host: '{config}/seerr', container: '/app/config' }],
+        env: [_TZ, { key: 'LOG_LEVEL', value: 'info' }],
+        // Läuft als node (UID 1000) und braucht --init.
+        extra: { init: true },
+        prepare: { dirs: [{ path: '{config}/seerr', owner: '1000:1000' }] },
+        note: 'stack.note.seerr',
       },
       {
         key: 'sonarr', name: 'Sonarr', description: 'Automatic TV show downloader',
@@ -4565,7 +4632,7 @@ const STACK_PRESETS = [
           { host: '{media}/tv', container: '/tv' },
           { host: '{downloads}', container: '/downloads' },
         ],
-        env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
+        env: _LSIO_ENV,
       },
       {
         key: 'radarr', name: 'Radarr', description: 'Automatic movie downloader',
@@ -4576,7 +4643,7 @@ const STACK_PRESETS = [
           { host: '{media}/movies', container: '/movies' },
           { host: '{downloads}', container: '/downloads' },
         ],
-        env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
+        env: _LSIO_ENV,
       },
       {
         key: 'sabnzbd', name: 'SABnzbd', description: 'Usenet downloader',
@@ -4586,14 +4653,14 @@ const STACK_PRESETS = [
           { host: '{config}/sabnzbd', container: '/config' },
           { host: '{downloads}', container: '/downloads' },
         ],
-        env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
+        env: _LSIO_ENV,
       },
       {
         key: 'prowlarr', name: 'Prowlarr', description: 'Indexer manager for Sonarr & Radarr',
         image: 'linuxserver/prowlarr', matchImages: ['linuxserver/prowlarr'], matchNames: ['prowlarr'],
         ports: [{ host: '9696', container: '9696' }],
         volumes: [{ host: '{config}/prowlarr', container: '/config' }],
-        env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
+        env: _LSIO_ENV,
         optional: true,
       },
       {
@@ -4605,7 +4672,7 @@ const STACK_PRESETS = [
           { host: '{media}/tv', container: '/tv' },
           { host: '{media}/movies', container: '/movies' },
         ],
-        env: [{ key: 'PUID', value: '1000' }, { key: 'PGID', value: '1000' }, { key: 'TZ', value: 'Europe/Berlin' }],
+        env: _LSIO_ENV,
         optional: true,
       },
     ],
@@ -4627,8 +4694,11 @@ const STACK_PRESETS = [
         matchImages: ['home-assistant/home-assistant', 'homeassistant/home-assistant'],
         matchNames: ['homeassistant', 'home-assistant', 'hass'],
         ports: [{ host: '8123', container: '8123' }],
-        volumes: [{ host: '{config}/homeassistant', container: '/config' }],
-        env: [{ key: 'TZ', value: 'Europe/Berlin' }],
+        volumes: [
+          { host: '{config}/homeassistant', container: '/config' },
+          { host: '/run/dbus', container: '/run/dbus', extra: ':ro' },
+        ],
+        env: [_TZ],
         extra: { privileged: true, network: 'host' },
       },
       {
@@ -4640,14 +4710,29 @@ const STACK_PRESETS = [
           { host: '{config}/mosquitto/data', container: '/mosquitto/data' },
           { host: '{config}/mosquitto/log', container: '/mosquitto/log' },
         ],
-        env: [],
+        // Ohne mosquitto.conf hört Mosquitto 2 nur auf localhost im Container.
+        // Zugang nur mit Passwort; es steht hier, damit Admins es finden.
+        env: [{ key: 'HEARTH_MQTT_USER', value: 'hearth' }, { key: 'HEARTH_MQTT_PASSWORD', value: '{secret:mqtt}' }],
+        prepare: {
+          dirs: [
+            { path: '{config}/mosquitto/data', owner: '1883:1883' },
+            { path: '{config}/mosquitto/log', owner: '1883:1883' },
+          ],
+          files: [
+            { path: '{config}/mosquitto/config/mosquitto.conf', content: _MOSQUITTO_CONF },
+            { path: '{config}/mosquitto/config/passwd', mode: '600', owner: '1883:1883', content: ({ secrets }) => stacksLib.mosquittoPasswd('hearth', secrets.mqtt) },
+          ],
+        },
+        note: 'stack.note.mosquitto',
       },
       {
         key: 'nodered', name: 'Node-RED', description: 'Visual automation editor',
         image: 'nodered/node-red', matchImages: ['nodered/node-red'], matchNames: ['nodered', 'node-red'],
         ports: [{ host: '1880', container: '1880' }],
         volumes: [{ host: '{config}/nodered', container: '/data' }],
-        env: [{ key: 'TZ', value: 'Europe/Berlin' }],
+        env: [_TZ],
+        // Läuft als UID 1000; ein von Docker als root angelegter Ordner ist nicht beschreibbar.
+        prepare: { dirs: [{ path: '{config}/nodered', owner: '1000:1000' }] },
       },
       {
         key: 'zigbee2mqtt', name: 'Zigbee2MQTT', description: 'Zigbee devices without a vendor bridge',
@@ -4655,10 +4740,16 @@ const STACK_PRESETS = [
         ports: [{ host: '8088', container: '8080' }],
         volumes: [
           { host: '{config}/zigbee2mqtt', container: '/app/data' },
-          { host: '/run/udev', container: '/run/udev' },
+          { host: '/run/udev', container: '/run/udev', extra: ':ro' },
         ],
-        env: [{ key: 'TZ', value: 'Europe/Berlin' }],
+        env: [
+          _TZ,
+          { key: 'ZIGBEE2MQTT_CONFIG_MQTT_SERVER', value: 'mqtt://mosquitto:1883' },
+          { key: 'ZIGBEE2MQTT_CONFIG_MQTT_USER', value: 'hearth' },
+          { key: 'ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD', value: '{secret:mqtt}' },
+        ],
         optional: true,
+        note: 'stack.note.zigbee2mqtt',
       },
     ],
     paths: {
@@ -4675,8 +4766,22 @@ const STACK_PRESETS = [
         key: 'grafana', name: 'Grafana', description: 'Metrics dashboards',
         image: 'grafana/grafana', matchImages: ['grafana/grafana'], matchNames: ['grafana'],
         ports: [{ host: '3000', container: '3000' }],
-        volumes: [{ host: '{config}/grafana', container: '/var/lib/grafana' }],
-        env: [{ key: 'GF_SECURITY_ADMIN_PASSWORD', value: 'changeme' }],
+        volumes: [
+          { host: '{config}/grafana', container: '/var/lib/grafana' },
+          { host: '{config}/grafana-provisioning', container: '/etc/grafana/provisioning' },
+        ],
+        env: [{ key: 'GF_SECURITY_ADMIN_PASSWORD', value: '{secret:grafana-admin}' }],
+        // Grafana läuft als UID 472.
+        prepare: {
+          dirs: [
+            { path: '{config}/grafana', owner: '472:0' },
+            { path: '{config}/grafana-provisioning/dashboards', owner: '472:0' },
+            { path: '{config}/grafana-provisioning/plugins', owner: '472:0' },
+            { path: '{config}/grafana-provisioning/alerting', owner: '472:0' },
+          ],
+          files: [{ path: '{config}/grafana-provisioning/datasources/hearth-prometheus.yml', content: _GRAFANA_DATASOURCE, owner: '472:0' }],
+        },
+        note: 'stack.note.grafana',
       },
       {
         key: 'prometheus', name: 'Prometheus', description: 'Metrics database',
@@ -4687,18 +4792,25 @@ const STACK_PRESETS = [
           { host: '{config}/prometheus-data', container: '/prometheus' },
         ],
         env: [],
+        extra: { extraHosts: ['host.docker.internal:host-gateway'] },
+        // Ohne prometheus.yml startet Prometheus nicht; Daten schreibt es als nobody.
+        prepare: {
+          dirs: [{ path: '{config}/prometheus-data', owner: '65534:65534' }],
+          files: [{ path: '{config}/prometheus/prometheus.yml', content: _PROMETHEUS_YML }],
+        },
       },
       {
         key: 'cadvisor', name: 'cAdvisor', description: 'Live container resource usage',
-        image: 'gcr.io/cadvisor/cadvisor:latest',
-        matchImages: ['cadvisor/cadvisor', 'gcr.io/cadvisor'],
+        image: 'ghcr.io/google/cadvisor:latest',
+        matchImages: ['google/cadvisor', 'cadvisor/cadvisor', 'gcr.io/cadvisor'],
         matchNames: ['cadvisor'],
         ports: [{ host: '8888', container: '8080' }],
         volumes: [
-          { host: '//', container: '/rootfs', extra: ':ro' },
+          { host: '/', container: '/rootfs', extra: ':ro' },
           { host: '/var/run', container: '/var/run', extra: ':ro' },
           { host: '/sys', container: '/sys', extra: ':ro' },
           { host: '/var/lib/docker/', container: '/var/lib/docker', extra: ':ro' },
+          { host: '/dev/disk/', container: '/dev/disk', extra: ':ro' },
         ],
         env: [],
         extra: { privileged: true },
@@ -4712,8 +4824,13 @@ const STACK_PRESETS = [
           { host: '/sys', container: '/host/sys', extra: ':ro' },
           { host: '/', container: '/rootfs', extra: ':ro' },
         ],
+        // Ohne diese Pfade misst Node Exporter den eigenen Container statt des Hosts.
+        cmd: ['--path.procfs=/host/proc', '--path.sysfs=/host/sys', '--path.rootfs=/rootfs'],
         env: [],
-        extra: { network: 'host' },
+        extra: { network: 'host', pid: 'host' },
+        // Läuft im Host-Netz; Prometheus kommt aus dem Stack-Netz. Hearths
+        // Firewall (ufw, eingehend gesperrt) ließe das nicht durch.
+        firewall: [{ port: '9100', proto: 'tcp', comment: 'Prometheus → Node Exporter' }],
         optional: true,
       },
     ],
@@ -4725,34 +4842,30 @@ const STACK_PRESETS = [
     id: 'security',
     name: 'Security & Passwords',
     icon: '🔐',
-    description: 'Password management and access control: Vaultwarden as a Bitwarden-compatible password manager and LLDAP as a lightweight LDAP server.',
+    description: 'Password management and user directory: Vaultwarden as a Bitwarden-compatible password manager and LLDAP as a lightweight LDAP server.',
     services: [
       {
         key: 'vaultwarden', name: 'Vaultwarden', description: 'Bitwarden-compatible password manager',
         image: 'vaultwarden/server', matchImages: ['vaultwarden/server'], matchNames: ['vaultwarden', 'bitwarden'],
         ports: [{ host: '3012', container: '80' }],
         volumes: [{ host: '{config}/vaultwarden', container: '/data' }],
-        env: [{ key: 'WEBSOCKET_ENABLED', value: 'true' }],
+        env: [],
+        note: 'stack.note.vaultwarden',
       },
       {
         key: 'lldap', name: 'LLDAP', description: 'Lightweight LDAP server',
-        image: 'lldap/lldap', matchImages: ['lldap/lldap'], matchNames: ['lldap'],
+        image: 'lldap/lldap:stable', matchImages: ['lldap/lldap', 'nitnelave/lldap'], matchNames: ['lldap'],
         ports: [{ host: '17170', container: '17170' }, { host: '3890', container: '3890' }],
         volumes: [{ host: '{config}/lldap', container: '/data' }],
         env: [
-          { key: 'LLDAP_JWT_SECRET', value: 'CHANGE_ME_RANDOM' },
-          { key: 'LLDAP_LDAP_USER_PASS', value: 'changeme' },
+          _TZ,
+          { key: 'LLDAP_JWT_SECRET', value: '{secret:lldap-jwt}' },
+          { key: 'LLDAP_KEY_SEED', value: '{secret:lldap-seed}' },
+          { key: 'LLDAP_LDAP_USER_PASS', value: '{secret:lldap-admin}' },
           { key: 'LLDAP_LDAP_BASE_DN', value: 'dc=hearth,dc=local' },
         ],
         optional: true,
-      },
-      {
-        key: 'authelia', name: 'Authelia', description: 'Single sign-on & 2FA gateway',
-        image: 'authelia/authelia', matchImages: ['authelia/authelia'], matchNames: ['authelia'],
-        ports: [{ host: '9091', container: '9091' }],
-        volumes: [{ host: '{config}/authelia', container: '/config' }],
-        env: [],
-        optional: true,
+        note: 'stack.note.lldap',
       },
     ],
     paths: {
@@ -4761,10 +4874,12 @@ const STACK_PRESETS = [
   },
 ];
 
-function _matchService(service, rawContainers) {
+function _matchService(service, rawContainers, stackId) {
+  // Von Hearth installiert: Dienst und Stack müssen passen (zwei Stacks
+  // dürfen einen Dienst gleichen Namens haben).
   for (const c of rawContainers) {
     const labels = c.Labels || {};
-    if (labels['hearth.stack.service'] === service.key) return { c, type: 'labeled' };
+    if (labels['hearth.stack.service'] === service.key && (!labels['hearth.stack'] || !stackId || labels['hearth.stack'] === stackId)) return { c, type: 'labeled' };
   }
   for (const c of rawContainers) {
     const img  = (c.Image || '').toLowerCase();
@@ -4778,7 +4893,7 @@ function _matchService(service, rawContainers) {
 function _enrichPreset(preset, rawContainers) {
   let detectedCount = 0;
   const services = (preset.services || []).map(svc => {
-    const match = _matchService(svc, rawContainers);
+    const match = _matchService(svc, rawContainers, preset.id);
     if (match) detectedCount++;
     const state = match ? match.c.State : 'missing';
     const pub = (match?.c.Ports || []).find(p => String(p.PrivatePort) === String(svc.ports?.[0]?.container));
@@ -4799,6 +4914,7 @@ function _enrichPreset(preset, rawContainers) {
     id: preset.id, name: preset.name, icon: preset.icon || '📦', description: preset.description || '',
     paths: preset.paths || {},
     services,
+    installOrder: stacksLib.installOrder(preset.services || []),
     custom: !!preset._custom,
     detected: detectedCount > 0,
     runningCount,
@@ -4890,18 +5006,88 @@ app.delete('/api/stacks/custom/:id', requireAdmin, (req, res) => {
 
 // ── Stack Deploy ─────────────────────────────────────────────────────────────
 
+// Eigenes Netz pro Stack, damit sich die Dienste über ihren Namen finden.
+async function _ensureStackNetwork(stackId) {
+  const name = stacksLib.networkName(stackId);
+  const list = await docker.listNetworks({ filters: { name: [name] } }).catch(() => []);
+  if (!list.some((n) => n.Name === name)) {
+    await docker.createNetwork({ Name: name, Driver: 'bridge', Labels: { 'hearth.stack': stackId } });
+  }
+  // Dienste, die Hearth früher (noch im Standard-Netz) für diesen Stack
+  // installiert hat, kommen dazu – sonst fände z. B. ein neues Seerr das
+  // alte Jellyfin nicht unter seinem Namen. Nur ein zusätzlicher Anschluss.
+  const mine = await docker.listContainers({ all: true, filters: { label: [`hearth.stack=${stackId}`] } }).catch(() => []);
+  for (const c of mine) {
+    const nets = Object.keys(c.NetworkSettings?.Networks || {});
+    if (nets.includes(name) || c.HostConfig?.NetworkMode === 'host' || nets.includes('host')) continue;
+    const alias = c.Labels?.['hearth.stack.service'];
+    await docker.getNetwork(name).connect({ Container: c.Id, EndpointConfig: alias ? { Aliases: [alias] } : {} }).catch(() => {});
+  }
+  return name;
+}
+
+// Port in Hearths Firewall freigeben, aber nur aus dem Netz des Stacks
+// (nur mitgelieferte Stacks). Als normale Regel gespeichert, also in der
+// Firewall-Ansicht sichtbar und löschbar. Ohne Firewall-Container: nichts.
+async function _allowFromStackNetwork(network, rules) {
+  if (!rules?.length || !await fwAvailable().catch(() => false)) return [];
+  const info = await docker.getNetwork(network).inspect().catch(() => null);
+  const subnet = info?.IPAM?.Config?.[0]?.Subnet;
+  if (!subnet || !isValidEndpoint(subnet)) return [];
+  const added = [];
+  let all = runtimeConfig.firewallRules || [];
+  for (const r of rules) {
+    if (all.some((x) => x.from === subnet && String(x.port) === String(r.port) && x.action === 'allow')) continue;
+    const rule = { id: Date.now().toString(36) + added.length, action: 'allow', port: String(r.port), proto: r.proto || 'tcp', from: subnet, to: 'any', direction: 'in', iface: '', comment: `Hearth: ${r.comment || network}`, enabled: true };
+    all = [...all, rule];
+    saveConfig({ firewallRules: all });
+    for (const cmd of buildUfwCmds(rule, runtimeConfig.firewallAliases || [])) await fwExec(cmd);
+    added.push({ port: rule.port, from: subnet });
+  }
+  return added;
+}
+
+// Host vorbereiten (nur mitgelieferte Stacks): ein Hilfscontainer mit dem
+// Host unter /host legt Ordner und fehlende Startdateien an.
+async function _prepareStackHost(plan) {
+  if (!plan.dirs.length && !plan.files.length) return;
+  const c = await docker.createContainer({
+    Image: _hearthImage,
+    Cmd: ['sh', '-c', stacksLib.prepareScript(plan)],
+    Labels: { 'hearth.hide': 'true', 'hearth.ephemeral': 'true' },
+    HostConfig: { Binds: ['/:/host'] },
+  });
+  try {
+    await c.start();
+    const r = await c.wait();
+    if (r.StatusCode !== 0) {
+      const logs = String(await c.logs({ stdout: true, stderr: true }).catch(() => '')).replace(/[\x00-\x08]/g, '').trim();
+      throw new Error(`Vorbereitung fehlgeschlagen (${r.StatusCode}): ${logs.slice(-300)}`);
+    }
+  } finally {
+    await c.remove({ force: true }).catch(() => {});
+  }
+}
+
 app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyncHandler(async (req, res) => {
   const customStacks = runtimeConfig.customStacks || [];
   const preset = [...STACK_PRESETS, ...customStacks].find(p => p.id === req.params.presetId);
   if (!preset) return res.status(404).json({ error: 'Stack not found' });
   const service = preset.services.find(s => s.key === req.params.serviceKey);
   if (!service) return res.status(404).json({ error: 'Service not found' });
-
+  const builtin = STACK_PRESETS.includes(preset);
   const pathVars = req.body?.paths || {};
 
-  function resolvePath(p) {
-    return p.replace(/\{(\w+)\}/g, (_, k) => pathVars[k] || preset.paths[k]?.default || `/${k}`);
-  }
+  // Passwörter des Stacks: einmal erzeugt, für alle Dienste gleich.
+  const allSecrets = runtimeConfig.stackSecrets || {};
+  const { secrets, changed } = stacksLib.ensureSecrets(allSecrets[preset.id], stacksLib.secretNames(service));
+  if (changed) saveConfig({ stackSecrets: { ...allSecrets, [preset.id]: secrets } });
+
+  const hostNet = service.extra?.network === 'host';
+  // Belegte Ports (andere Container, Hearth selbst, Dienste auf dem Host)
+  // werden auf den nächsten freien verschoben – im Host-Netz geht das nicht.
+  const ports = hostNet ? (service.ports || []) : await resolvePortConflicts((service.ports || []).map((p) => ({ ...p })));
+  const moved = ports.filter((p) => p._autoAssigned).map((p) => ({ container: p.container, from: (service.ports || []).find((o) => o.container === p.container)?.host, to: p.host }));
 
   const newC = await runTask({
     kind: 'stack-install', subject: `${preset.name}: ${service.name}`, steps: ['pull', 'create', 'start'],
@@ -4909,45 +5095,21 @@ app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyn
   }, async (h) => {
     await pullImage(service.image, (pct) => h.progress(pct));
     h.step('create');
-
-    const portBindings = {}, exposedPorts = {};
-    (service.ports || []).forEach(p => {
-      const key = `${p.container}/tcp`;
-      exposedPorts[key] = {};
-      portBindings[key] = [{ HostPort: String(p.host || '') }];
-    });
-
-    const binds = (service.volumes || [])
-      .filter(v => v.host && v.container)
-      .map(v => `${resolvePath(v.host)}:${v.container}${v.extra || ''}`);
-
-    const envArr = (service.env || []).map(e => `${e.key}=${e.value ?? ''}`);
-
-    const labels = {
-      'hearth.stack':         preset.id,
-      'hearth.stack.service': service.key,
-    };
-
-    const extra = service.extra || {};
-    const newC = await docker.createContainer({
-      Image: service.image,
-      name:  service.key,
-      Env:   envArr,
-      Labels: labels,
-      ExposedPorts: exposedPorts,
-      HostConfig: {
-        PortBindings: portBindings,
-        Binds: binds,
-        RestartPolicy: { Name: 'unless-stopped' },
-        Privileged: !!extra.privileged,
-        NetworkMode: extra.network || 'bridge',
-      },
-    });
+    if (builtin && service.prepare) {
+      await _prepareStackHost(stacksLib.preparePlan(service, { pathVars, presetPaths: preset.paths, secrets }));
+    }
+    const network = hostNet ? null : await _ensureStackNetwork(preset.id);
+    if (builtin && service.firewall) {
+      const net = network || await _ensureStackNetwork(preset.id);
+      for (const a of await _allowFromStackNetwork(net, service.firewall)) h.log(`Firewall: Port ${a.port} aus ${a.from} freigegeben`);
+    }
+    for (const m of moved) h.log(`Port ${m.from} ist belegt, nehme ${m.to}`);
+    const c = await docker.createContainer(stacksLib.containerSpec({ preset, service, pathVars, secrets, ports, network }));
     h.step('start');
-    await newC.start();
-    return newC;
+    await c.start();
+    return c;
   });
-  res.json({ ok: true, id: newC.id });
+  res.json({ ok: true, id: newC.id, moved, note: service.note || null });
 }));
 
 // ── Stack Export ─────────────────────────────────────────────────────────────
@@ -4958,6 +5120,9 @@ app.get('/api/stacks/:presetId/export', requireAuth, (req, res) => {
   if (!preset) return res.status(404).json({ error: 'Stack not found' });
   const exportable = { ...preset };
   delete exportable._custom;
+  // prepare/note/firewall gibt es nur bei mitgelieferten Stacks; ein Import als
+  // eigener Stack würde sie ablehnen.
+  exportable.services = (preset.services || []).map(({ prepare, note, firewall, ...svc }) => svc);
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Content-Disposition', `attachment; filename="${preset.id}.stack.json"`);
   res.send(JSON.stringify(exportable, null, 2));
