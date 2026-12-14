@@ -1584,7 +1584,7 @@ function openSettingsCat(cat) {
   if (cat === 'appearance')      { loadThemeStatus(); loadSettingsThemePicker(); }
   if (cat === 'news')            loadChangelog();
   if (cat === 'notifications')   loadNotifSettings();
-  if (cat === 'storage')         loadRaidStatus();
+  if (cat === 'storage')         { window.loadDiskManager?.(); loadRaidStatus(); }
   if (cat === 'containerUpdates') loadContainerAutoUpdateSettings();
 }
 

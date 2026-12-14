@@ -651,7 +651,7 @@
 
             <div class="s-nav-item" onclick="openSettingsCat('storage')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-hdd"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.storage">Speicher</div><div class="s-sub" data-i18n="settings.nav.storageSub">Software-RAID · mdadm</div></div>
+              <div><div class="s-label" data-i18n="settings.storage">Speicher</div><div class="s-sub" data-i18n="settings.nav.storageSub">Laufwerke, Partitionen, RAID</div></div>
               <span class="s-chevron">›</span>
             </div>
 
@@ -1173,6 +1173,9 @@
           <div class="s-detail" id="s-cat-storage" style="display:none">
             <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.storage">Speicher</div>
+
+            <!-- Partitionsmanager (public/js/disk-manager.js) -->
+            <div id="pm-root"></div>
 
             <!-- mdadm nicht verfügbar -->
             <div id="raid-unavailable" style="display:none">
@@ -2782,6 +2785,7 @@
     <script src="/js/vpn-client.js"></script>
     <script src="/js/notify-settings.js"></script>
     <script src="/js/port-find.js"></script>
+    <script src="/js/disk-manager.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>

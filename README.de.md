@@ -79,6 +79,7 @@ Hearth ist ein leichtgewichtiges, selbst gehostetes Docker-Management-Panel — 
 | 🌐 **Gäste-Ansicht** | Öffentliche Seite mit laufenden Diensten — kein Login nötig |
 | 📦 **App-Store** | 1-Klick-Installation für 20+ beliebte Self-Hosted-Apps |
 | 📊 **Monitoring** | Live CPU, RAM, Netzwerk, Speicher, Temperaturen |
+| 💽 **Partitionsmanager** | Jedes Laufwerk mit Partitionen und freiem Platz; Partitionen anlegen, formatieren, einhängen und löschen, beim Start einhängen. Systemplatte und alles, was in Benutzung ist, bleiben unberührt |
 | 🔁 **Selbst-Update** | Eingebauter Updater mit Live-Log — jeder Schritt wird angezeigt |
 | 🔔 **Benachrichtigungen** | Push aufs Handy und an den PC (als App installierbar), dazu ntfy, Telegram und Webhooks. Ereignisse und Wichtigkeit wählbar, Ruhezeiten sammeln Unwichtiges bis morgens, Wiederholungen werden zusammengefasst, Tippen öffnet die betroffene Stelle. Ein Wächter-Ping von außen merkt, wenn Hearth selbst ausfällt. Alles bleibt auch im Archiv |
 | 🌓 **Hell & Dunkel** | Jedes Theme hell und dunkel — pro Konto, oder wie das System |
