@@ -316,6 +316,13 @@ if (typeof runtimeConfig.raidConfCleaned !== 'boolean') {
   const m = { raidConfCleaned: false };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
+// Entwicklermodus (1.7.0): Nur damit lässt sich ein anderer Update-Branch
+// als main wählen. Wer schon einen anderen Branch nutzt, behält ihn und
+// bekommt den Entwicklermodus gleich mit.
+if (typeof runtimeConfig.devMode !== 'boolean') {
+  const m = { devMode: !!(runtimeConfig.updateBranch && runtimeConfig.updateBranch !== 'main') };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
 // Backup (1.7.0): aus, kein Server, täglich 03:00, Hearth-Einstellungen,
 // 7 Sicherungen behalten. Ergänzt, was einer älteren Fassung fehlt.
 {
@@ -3838,6 +3845,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
     refreshInterval:  runtimeConfig.refreshInterval ?? 15,
     autoUpdate:   runtimeConfig.autoUpdate ?? { enabled: true, hour: 0, minute: 0 },
     updateBranch: runtimeConfig.updateBranch || 'main',
+    devMode:      isAdmin && !!runtimeConfig.devMode,
     port:        PORT,
     guestPort:   GUEST_PORT,
     configPort:      runtimeConfig.configPort      || PORT,
@@ -3909,6 +3917,11 @@ app.post(
     }
     if (updateBranch && typeof updateBranch === 'string') {
       updates.updateBranch = updateBranch.trim().replace(/[^a-zA-Z0-9/_.-]/g, '') || 'main';
+      // Andere Branches als main nur im Entwicklermodus
+      if (updates.updateBranch !== 'main' && !runtimeConfig.devMode) {
+        res.status(403);
+        throw new Error('Einen anderen Update-Branch kannst du nur im Entwicklermodus wählen.');
+      }
     }
     if (configPort !== undefined) {
       const p = parseInt(configPort, 10);
@@ -4064,6 +4077,26 @@ app.post('/api/setup', asyncHandler(async (req, res) => {
 // ---------------------------------------------------------------------------
 // Auth-Routen
 // ---------------------------------------------------------------------------
+
+// Entwicklermodus: einschalten nur mit dem eigenen Passwort (gleiche Sperre
+// gegen Durchprobieren wie die Anmeldung), ausschalten setzt den
+// Update-Branch auf main zurück.
+app.post('/api/devmode', requireAdmin, asyncHandler(async (req, res) => {
+  const on = !!req.body?.on;
+  if (!on) {
+    saveConfig({ devMode: false, updateBranch: 'main' });
+    return res.json({ ok: true, devMode: false, updateBranch: 'main' });
+  }
+  if (_isRateLimited(req.ip)) return res.status(429).json({ error: 'Zu viele Versuche. Warte ein paar Minuten.' });
+  const user = (runtimeConfig.users || []).find((u) => u.username === req.session.user);
+  const ok = !!user && await bcrypt.compare(String(req.body?.password || ''), user.password);
+  if (!ok) { _registerFailedAttempt(req.ip); return res.status(401).json({ error: 'Falsches Passwort' }); }
+  _clearRateLimit(req.ip);
+  console.log(`[devmode] ${req.session.user}: Entwicklermodus eingeschaltet`);
+  saveConfig({ devMode: true });
+  res.json({ ok: true, devMode: true, updateBranch: runtimeConfig.updateBranch || 'main' });
+}));
+
 app.post('/api/login', asyncHandler(async (req, res) => {
   if (_isRateLimited(req.ip)) {
     return res.status(429).json({ error: 'Too many attempts — try again in a few minutes' });
@@ -6763,7 +6796,8 @@ app.get(
     // Hearth-Version + Commit-SHA gegen GitHub prüfen
     let hearthUpdate = null;
     try {
-      const _branch = await resolveUpdateBranch((req.query.branch || runtimeConfig.updateBranch || 'main').trim().replace(/[^a-zA-Z0-9/_.-]/g, ''));
+      const _wanted = (runtimeConfig.devMode && req.query.branch) || runtimeConfig.updateBranch || 'main';
+      const _branch = await resolveUpdateBranch(String(_wanted).trim().replace(/[^a-zA-Z0-9/_.-]/g, ''));
       const rawUrl = `https://raw.githubusercontent.com/MarioundMB/Hearth/${_branch}/package.json?_=${Date.now()}`;
       const pkgRes = await fetch(rawUrl, { headers: { 'User-Agent': 'Hearth-Panel' }, signal: AbortSignal.timeout(6000) });
       if (pkgRes.ok) {
@@ -6823,6 +6857,8 @@ app.get(
 // List available remote branches for the update branch selector
 app.get('/api/updates/branches', requireAuth, asyncHandler(async (req, res) => {
   const CACHE_TTL = 5 * 60 * 1000;
+  // Ohne Entwicklermodus gibt es nur main.
+  if (!runtimeConfig.devMode || req.session?.role !== 'admin') return res.json({ branches: ['main'] });
 
   function _parseBranches(raw) {
     return raw.split('\n')

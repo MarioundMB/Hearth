@@ -927,7 +927,7 @@
             <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
             <div class="s-cat-title" data-i18n="settings.checkUpdates">Updates</div>
             <div class="s-group">
-              <div class="s-row">
+              <div class="s-row" id="s-branch-row" hidden>
                 <div class="s-row-l">
                   <span class="s-icon"><svg class="icon icon-md"><use href="#icon-activity"/></svg></span>
                   <div>
@@ -1195,7 +1195,17 @@
                   <span class="s-icon"><svg class="icon icon-md"><use href="#icon-info"/></svg></span>
                   <div><div class="s-label" data-i18n="settings.version">Version</div></div>
                 </div>
-                <span class="s-badge" id="s-version">—</span>
+                <button class="s-badge s-version-btn" type="button" id="s-version">—</button>
+              </div>
+              <div class="s-row" id="s-devmode-row" hidden>
+                <div class="s-row-l">
+                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-zap"/></svg></span>
+                  <div>
+                    <div class="s-label" data-i18n="devmode.label">Entwicklermodus</div>
+                    <div class="s-sub s-wrap" data-i18n="devmode.sub">Unter Updates lässt sich ein anderer Branch als main wählen.</div>
+                  </div>
+                </div>
+                <button class="btn sm ghost" type="button" id="s-devmode-off" data-i18n="devmode.off">Ausschalten</button>
               </div>
             </div>
             <div class="s-cat-title" data-i18n="settings.hearthProcess">Hearth-Prozess</div>

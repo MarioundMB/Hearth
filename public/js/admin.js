@@ -1368,14 +1368,14 @@ function hearthConfirm(opts) {
     const [first, ...rest] = String(opts.title).split('\n');
     opts = { ...opts, title: first, text: rest.join('\n').trim() };
   }
-  const { title, text = '', confirm: label = t('confirm.continue'), danger = true, typeToConfirm = '' } = opts;
+  const { title, text = '', confirm: label = t('confirm.continue'), danger = true, typeToConfirm = '', password = '' } = opts;
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     const bd = document.createElement('div');
     bd.className = 'modal-backdrop open hc-backdrop';
     bd.innerHTML = `<div class="modal hc-dialog" role="alertdialog" aria-modal="true" aria-labelledby="hc-title">
       <div class="modal-head"><h3 id="hc-title"></h3><button class="iconbtn" type="button" data-hc="cancel" aria-label="${esc(t('misc.close'))}">${ico('x')}</button></div>
-      ${text || typeToConfirm ? `<div class="modal-body"><p class="hc-text"></p>${typeToConfirm ? `<label class="field"><span class="hc-type-label"></span><input class="input mono" autocomplete="off" spellcheck="false"></label>` : ''}</div>` : ''}
+      ${text || typeToConfirm || password ? `<div class="modal-body"><p class="hc-text"></p>${typeToConfirm ? `<label class="field"><span class="hc-type-label"></span><input class="input mono" autocomplete="off" spellcheck="false"></label>` : ''}${password ? `<label class="field"><span class="hc-type-label"></span><input class="input" type="password" autocomplete="current-password"></label>` : ''}</div>` : ''}
       <div class="modal-foot"><button class="btn" type="button" data-hc="cancel"></button><button class="btn ${danger ? 'danger solid' : 'primary'}" type="button" data-hc="ok"></button></div>
     </div>`;
     bd.querySelector('#hc-title').textContent = title;
@@ -1385,13 +1385,19 @@ function hearthConfirm(opts) {
     const ok = bd.querySelector('[data-hc="ok"]');
     ok.textContent = label;
     const input = bd.querySelector('.hc-dialog input');
-    if (input) {
+    if (input && password) {
+      // Passwort abfragen: aufgelöst wird mit dem eingegebenen Wert
+      bd.querySelector('.hc-type-label').textContent = password;
+      ok.disabled = true;
+      input.addEventListener('input', () => { ok.disabled = !input.value; });
+    } else if (input) {
       bd.querySelector('.hc-type-label').textContent = t('confirm.typeName', { name: typeToConfirm });
       input.placeholder = typeToConfirm;
       ok.disabled = true;
       input.addEventListener('input', () => { ok.disabled = input.value.trim() !== typeToConfirm; });
     }
     const done = (val) => {
+      if (val === true && password) val = input.value;
       document.removeEventListener('keydown', onKey, true);
       bd.remove();
       try { prevFocus?.focus(); } catch (_) {}
@@ -1430,6 +1436,53 @@ document.querySelectorAll('.modal-backdrop').forEach((m) =>
   })
 );
 
+
+// ── Entwicklermodus ─────────────────────────────────────────────────────
+// Einschalten: 7× auf die Versionsnummer (Einstellungen › System) tippen,
+// dann mit dem eigenen Passwort bestätigen. Erst dann gibt es die Auswahl
+// des Update-Branches. Ausschalten setzt den Branch auf main zurück.
+let _devMode = false;
+const DEV_TAPS = 7;
+let _devTaps = 0, _devTapTimer = null;
+function applyDevMode(on) {
+  _devMode = on;
+  const row = document.getElementById('s-branch-row');
+  if (row) row.hidden = !on;
+  const dev = document.getElementById('s-devmode-row');
+  if (dev) dev.hidden = !on;
+  const v = document.getElementById('s-version');
+  if (v) v.setAttribute('aria-label', `${t('settings.version')} ${v.textContent}` + (on ? ` · ${t('devmode.label')}` : ''));
+  if (!on) {
+    const sel = document.getElementById('s-update-branch');
+    if (sel) sel.innerHTML = '<option value="main" selected>main</option>';
+  }
+}
+document.getElementById('s-version')?.addEventListener('click', async () => {
+  if (_currentRole && _currentRole !== 'admin') return;
+  if (_devMode) { toast(t('devmode.already')); return; }
+  clearTimeout(_devTapTimer);
+  _devTapTimer = setTimeout(() => { _devTaps = 0; }, 3000);
+  _devTaps++;
+  const left = DEV_TAPS - _devTaps;
+  if (left > 0) { if (left <= 3) toast(t(left === 1 ? 'devmode.left1' : 'devmode.left', { n: left })); return; }
+  _devTaps = 0;
+  const pw = await hearthConfirm({ title: t('devmode.title'), text: t('devmode.text'), password: t('devmode.password'), confirm: t('devmode.on'), danger: false });
+  if (!pw) return;
+  try {
+    await api('POST', '/api/devmode', { on: true, password: pw });
+    toast(t('devmode.onToast'));
+    loadSettings();
+  } catch (e) { toast(e.message, 'error'); }
+});
+document.getElementById('s-devmode-off')?.addEventListener('click', async () => {
+  if (!await hearthConfirm({ title: t('devmode.offTitle'), text: t('devmode.offText'), confirm: t('devmode.off'), danger: false })) return;
+  try {
+    await api('POST', '/api/devmode', { on: false });
+    applyDevMode(false);
+    toast(t('devmode.offToast'));
+    setUpdateRowState(null);
+  } catch (e) { toast(e.message, 'error'); }
+});
 
 // Branch-Wechsel → Update-Zeile auf "Jetzt prüfen" zurücksetzen
 document.getElementById('s-update-branch').addEventListener('change', () => setUpdateRowState(null));
@@ -1622,6 +1675,7 @@ async function loadSettings() {
     document.getElementById('s-filesroot').textContent  = s.filesRoot;
     document.getElementById('s-filesroot-full').checked = !!s.filesRootFull;
     document.getElementById('s-version').textContent    = `v${s.version}` + (s.sha ? ` · ${s.sha}` : '');
+    applyDevMode(!!s.devMode);
 
     const au = s.autoUpdate ?? { enabled: true, hour: 0, minute: 0 };
     document.getElementById('s-autoupdate-enabled').checked = !!au.enabled;
