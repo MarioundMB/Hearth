@@ -1,243 +1,209 @@
 <div align="center">
-  <img src="docs/banner.svg" alt="Hearth — Selbst gehostetes Docker-Management-Panel" width="100%"/>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/banner-light.svg">
+  <img src="docs/banner-dark.svg" alt="Hearth – ein ruhiges Bedienpanel für deinen Home-Server" width="100%">
+</picture>
+
+<br>
+
+[![Release](https://img.shields.io/github/v/release/MarioundMB/Hearth?style=flat-square&color=f0883e&label=release)](https://github.com/MarioundMB/Hearth/releases)
+[![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-f0883e?style=flat-square)](LICENSE)
+[![Docker](https://img.shields.io/badge/l%C3%A4uft%20auf-Docker-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
+[![Kein Build-Schritt](https://img.shields.io/badge/Frontend-kein%20Build--Schritt-4cc38a?style=flat-square)](#technik)
+
+[English](README.md) · **Deutsch**
+
 </div>
 
-<div align="center">
+Hearth ist der eine Ort für alles auf deinem Home-Server: Container, Domains mit HTTPS, Firewall, VPN, Laufwerke und Backups. Kein extra Proxy-Manager, keine Firewall-Skripte, kein VPN-Container, um den du dich kümmern musst. Ein Befehl zum Installieren, im Browser öffnen, fertig.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-c4f042.svg?style=flat-square)](LICENSE)
-[![Node.js](https://img.shields.io/badge/Node.js-20-339933.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
-[![Docker](https://img.shields.io/badge/Docker-required-2496ED.svg?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
+Gebaut für einen einzelnen Home-Server oder einen kleinen VPS. Am Handy genauso bedienbar wie am PC, und es hält sich zurück, solange nichts deine Aufmerksamkeit braucht.
 
-**Lesen in:** &nbsp; [🇬🇧 English](README.md) &nbsp;|&nbsp; 🇩🇪 Deutsch
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/overview-light.png">
+  <img src="docs/screenshots/overview-dark.png" alt="Hearth-Übersicht mit Systemlast, Hinweisen, erreichbaren Diensten und Systeminfos">
+</picture>
 
-</div>
-
----
-
-Hearth ist ein leichtgewichtiges, selbst gehostetes Docker-Management-Panel — eine saubere, moderne Alternative zu CasaOS oder Portainer für Home-Server und kleine VPS-Umgebungen. Container verwalten, Domains über einen eingebauten Reverse Proxy mit SSL routen, die Firewall steuern und per WireGuard-VPN verbinden — alles aus einem Dashboard, ohne mehrere Einzeltools zu kombinieren.
-
-## 📸 Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/containers.png" alt="Hearth Container-Dashboard mit laufenden Containern, Stacks und Live-Systemmonitoring" width="92%"/>
-  <br/><em>Container-Dashboard — Stacks, 1-Klick-Updates und Live-Systemmonitoring</em>
-</p>
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/app-store.png" alt="App-Store mit kuratierten Stacks, Kategorien und Suche"/>
-      <p align="center"><em>App-Store — 1-Klick-Installation &amp; kuratierte Stacks</em></p>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/reverse-proxy.png" alt="Reverse-Proxy-Tab mit Domain-zu-Container-Routing und Let's-Encrypt-SSL"/>
-      <p align="center"><em>Reverse Proxy — Domains, SSL, WebSocket</em></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/firewall.png" alt="Firewall-Tab mit UFW-Regeln, Quick-Presets und externen Regeln"/>
-      <p align="center"><em>Firewall — UFW-Regeln mit Quick-Presets</em></p>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/vpn.png" alt="VPN-Tab mit WireGuard-Serverstatus und Client-Verwaltung"/>
-      <p align="center"><em>VPN — WireGuard-Clients &amp; QR-Codes</em></p>
-    </td>
-  </tr>
-</table>
-
-<p align="center">
-  <img src="docs/screenshots/guest-view.png" alt="Öffentliche Gäste-Ansicht mit Online-Diensten ohne Login" width="92%"/>
-  <br/><em>Gäste-Ansicht — öffentliche Statusseite deiner Dienste, ganz ohne Login</em>
-</p>
-
-### Inhalt
-
-- [Screenshots](#-screenshots)
-- [Features](#-features)
-- [Hearth vs. Portainer vs. CasaOS](#-hearth-vs-portainer-vs-casaos)
-- [Installation](#-installation)
-- [Erste Schritte (Tutorial)](docs/getting-started.md)
-- [Konfiguration](#️-konfiguration)
-- [Reverse Proxy](#-reverse-proxy)
-- [Firewall](#-firewall)
-- [Selbst-Update](#-selbst-update)
-- [Gäste-Ansicht Labels](#️-gäste-ansicht-labels)
-- [Sicherheitshinweise](#-sicherheitshinweise)
-- [Tech Stack](#️-tech-stack)
-- [Mitwirken](#-mitwirken)
-
-## ✨ Features
-
-| | |
-|---|---|
-| 🐳 **Container-Verwaltung** | Starten, Stoppen, Neustart, Löschen, Logs, Ports/Volumes/Env bearbeiten; nächsten freien Port finden (prüft auch gestoppte Container und den Server) |
-| 🔀 **Reverse Proxy** | Eingebautes Nginx — Domains auf Container routen, SSL/Let's Encrypt, WebSocket |
-| 🛡 **Firewall** | UFW-basiert — Rate Limiting, Regel-Reihenfolge, Live-Logs, Outbound-Regeln |
-| 🔒 **VPN** | WireGuard-Integration — ein Dialog pro Client: umbenennen, ohne die Verbindung zu trennen, QR-Code per Klick aufdecken, Konfiguration herunterladen oder kopieren, Schlüssel neu erzeugen. Markiert Clients, die 14 Tage nicht online waren. Warnt, wenn die VPN-Adresse hinter dem Cloudflare-Proxy liegt (kein UDP), wenn der Anschluss keine eigene öffentliche IPv4 hat (DS-Lite/CGNAT) und wenn das Heimnetz mit häufigen WLAN-Netzen kollidiert |
-| 📁 **Dateimanager** | Upload, Download, Umbenennen, Kopieren, Verschieben, Löschen; mehrere Einträge auswählen und gemeinsam bearbeiten (mehrere laden als ein `.tar.gz`); die Seitenleiste zeigt die echten Laufwerke mit Füllstand — auf ein sicheres Verzeichnis begrenzt |
-| 🌐 **Gäste-Ansicht** | Öffentliche Seite mit laufenden Diensten — kein Login nötig |
-| 📦 **App-Store** | 1-Klick-Installation für 20+ beliebte Self-Hosted-Apps |
-| 📊 **Monitoring** | Live CPU, RAM, Netzwerk, Speicher, Temperaturen |
-| 💽 **Partitionsmanager** | Jedes Laufwerk mit Partitionen und freiem Platz; Partitionen anlegen, formatieren, einhängen und löschen, beim Start einhängen. Systemplatte und alles, was in Benutzung ist, bleiben unberührt. Software-RAID (mdadm): Array anlegen, gleich formatieren und einhängen, heißt nach dem Neustart weiter gleich, Synchronisation mit Fortschritt unter Aufgaben |
-| 💾 **Backup** | Hearths Einstellungen und ausgewählte Ordner auf Google Drive, iCloud Drive, SFTP, WebDAV/Nextcloud, SMB, S3 oder jedes rclone-Ziel sichern — täglich, wöchentlich oder monatlich zur gewählten Uhrzeit, immer verschlüsselt (AES-256, mit `openssl` zu öffnen), die neuesten N bleiben |
-| 🔁 **Selbst-Update** | Eingebauter Updater mit Live-Log — jeder Schritt wird angezeigt |
-| 🔔 **Benachrichtigungen** | Push aufs Handy und an den PC (als App installierbar), dazu ntfy, Telegram und Webhooks. Ereignisse und Wichtigkeit wählbar, Ruhezeiten sammeln Unwichtiges bis morgens, Wiederholungen werden zusammengefasst, Tippen öffnet die betroffene Stelle. Ein Wächter-Ping von außen merkt, wenn Hearth selbst ausfällt. Alles bleibt auch im Archiv |
-| 🌓 **Hell & Dunkel** | Jedes Theme hell und dunkel — pro Konto, oder wie das System |
-| 🧭 **Community-Hub** | Community-Themes mit Vorschau dunkel/hell: 60 Sekunden auf dem ganzen Panel ausprobieren, nutzen oder im Editor anpassen. „Meine Einreichungen“ zeigt, ob ein eingereichtes Theme geprüft, veröffentlicht oder abgelehnt wurde (mit Grund) |
-| 🎨 **Theme-Editor** | Eigenes Theme mit Live-Vorschau bauen: vier Grundfarben oder alle 26 Tokens, Kontrast wird laufend geprüft, den anderen Modus leitet ein Klick ab, Akzent und Grund schlägt ein Bild vor (wird nur lokal gelesen, nie hochgeladen). Teilen per Link, ganz ohne GitHub |
-| 🔎 **Schnellsuche** | Strg K springt zu jedem Container, Proxy-Host, jeder App und Seite |
-| 🌍 **9 Sprachen** | DE · EN · RO · FR · ES · IT · PL · NL · PT |
-
----
-
-## 🆚 Hearth vs. Portainer vs. CasaOS
-
-Portainer und CasaOS sind großartige Projekte — Hearth zieht die Grenze nur anders: Netzwerk-Funktionen (Reverse Proxy, Firewall, VPN) sind eingebaut statt ein eigener Extra-Stack.
-
-| | **Hearth** | Portainer CE | CasaOS |
-|---|:---:|:---:|:---:|
-| Container-Verwaltung | ✅ | ✅ | ✅ |
-| Eingebauter Reverse Proxy + SSL | ✅ | ❌ | ❌ |
-| Eingebaute Firewall (UFW) | ✅ | ❌ | ❌ |
-| Eingebautes WireGuard-VPN | ✅ | ❌ | ❌ |
-| Öffentliche Gäste-Ansicht (kein Login) | ✅ | ❌ | ❌ |
-| 1-Klick-App-Store | ✅ (20+ Apps) | ➖ (Templates) | ✅ |
-| Mehrsprachige UI | ✅ (9 Sprachen) | ➖ | ➖ |
-| Frontend | Vanilla JS, kein Build-Schritt | Vue, Build-Schritt | Vue, Build-Schritt |
-| Lizenz | MIT | Zlib | Apache-2.0 |
-
-Kein Ersatz für große Multi-Node-Kubernetes/Swarm-Cluster — Hearth ist für einen einzelnen Home-Server oder kleinen VPS gebaut.
-
----
-
-## 🚀 Installation
-
-### Ein-Zeilen-Install (Empfohlen)
+## Schnellstart
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MarioundMB/Hearth/main/install.sh | bash
 ```
 
-> **Alternative — wget:**
-> ```bash
-> wget -O - https://raw.githubusercontent.com/MarioundMB/Hearth/main/install.sh | bash
-> ```
->
-> **Alternative — falls deine Shell dem Skript kein echtes Terminal für Eingaben gibt (z. B. manche `ssh host '...'`-Aufrufe):**
-> ```bash
-> bash -c "$(curl -fsSL https://raw.githubusercontent.com/MarioundMB/Hearth/main/install.sh)"
-> ```
+Dann **`http://<server-ip>:4500`** öffnen. Ein kurzer Einrichtungsassistent legt dein Admin-Konto an. Das war's.
 
-Das Installationsskript übernimmt automatisch:
-- Installation von **Docker**, **Docker Compose** und **Git** falls nicht vorhanden
-- Generierung eines sicheren Session-Secrets
-- Erstellen der Datenverzeichnisse
-- Build und Start von Hearth
+Der Installer richtet Docker, Docker Compose und Git ein, falls sie fehlen, erzeugt ein Session-Secret und startet Hearth. Derselbe Befehl aktualisiert eine bestehende Installation, ohne deine `.env` anzufassen. Eine Schritt-für-Schritt-Anleitung vom frischen Server bis zur ersten App steht unter **[Erste Schritte](docs/getting-started.md)** (Englisch).
 
-Nach der Installation **`http://<server-ip>:4500`** im Browser öffnen — ein Setup-Wizard führt durch die Erstkonfiguration.
+<details>
+<summary>Andere Installationswege</summary>
 
-> ℹ️ Derselbe Befehl **aktualisiert** auch eine bestehende Installation, ohne die `.env` zu verändern.
+<br>
 
-### Manuelle Installation
+**Mit wget:**
+
+```bash
+wget -O - https://raw.githubusercontent.com/MarioundMB/Hearth/main/install.sh | bash
+```
+
+**Wenn deine Shell dem Skript kein echtes Terminal für Rückfragen gibt** (manche `ssh host '...'`-Aufrufe):
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/MarioundMB/Hearth/main/install.sh)"
+```
+
+**Von Hand:**
 
 ```bash
 git clone https://github.com/MarioundMB/Hearth.git
 cd Hearth
-cp .env.example .env
-# .env bearbeiten und SESSION_SECRET setzen (generieren mit: openssl rand -hex 32)
+cp .env.example .env          # SESSION_SECRET setzen: openssl rand -hex 32
 docker compose up -d --build
 ```
 
----
+</details>
 
-## ⚙️ Konfiguration
+## Was drin ist
 
-Alle Einstellungen werden in `.env` gespeichert (vom Installer automatisch erstellt):
+### Container und Stacks
 
-| Variable | Standard | Beschreibung |
+Container starten, stoppen, neu starten und aktualisieren, Logs lesen, Ports, Volumes und Umgebungsvariablen ändern. Container werden nach Stack gruppiert, und Hearth sagt dir, wenn einem Stack etwas fehlt. Diese Hinweise kannst du ausblenden, und Hearth merkt sich das auch nach einem Neustart. Du brauchst einen Port? Hearth findet den nächsten freien, auch unter Berücksichtigung gestoppter Container und des Hosts.
+
+<img src="docs/screenshots/containers.png" alt="Container-Liste nach Stack gruppiert, mit Ports, Status und Schnellaktionen">
+
+### App-Store
+
+Installation mit einem Klick für über 20 selbst gehostete Apps, dazu fertige Stacks: Medien (Jellyfin, Seerr, Sonarr, Radarr, SABnzbd, Prowlarr, Bazarr), Hausautomation, Monitoring und Sicherheit. Jeder Stack bekommt ein eigenes Docker-Netz, zufällige Passwörter statt `changeme`, und belegte Ports rücken auf den nächsten freien.
+
+<img src="docs/screenshots/app-store.png" alt="App-Store mit Stacks und Apps nach Kategorie">
+
+### Netzwerk: Proxy, Firewall, VPN
+
+| | |
+|---|---|
+| **Reverse Proxy** | Domains per eingebautem Nginx auf Container leiten. Ein vorhandenes Zertifikat wiederverwenden (passende Wildcard- oder SAN-Zertifikate werden vorgeschlagen), eins von Let's Encrypt holen (HTTP-01 oder Cloudflare DNS-01), ein eigenes hochladen oder selbst signieren. Während ein Zertifikat ausgestellt wird, siehst du den Fortschritt direkt in der Liste. Basic Auth, IP-Erlauben- und -Sperrlisten, Sicherheits-Header, WebSockets, Zugriffslogs. |
+| **Cloudflare** | Mehrere Zonen, jede mit eigenem Token. Hearth wählt für jede Domain die richtige Zone. Optionales DynDNS hält deine Einträge auf deiner aktuellen öffentlichen IP. |
+| **Firewall** | UFW-Regeln mit Vorlagen, Rate-Limiting, Reihenfolge per Drag-and-drop, ausgehende Regeln und ein Live-Log blockierter und erlaubter Verbindungen. |
+| **VPN** | WireGuard mit einem Dialog pro Client: umbenennen, QR-Code zeigen, Konfiguration laden oder kopieren, Schlüssel erneuern. Hearth warnt, wenn etwas nicht funktionieren kann, etwa wenn die VPN-Adresse hinter dem Cloudflare-Proxy liegt oder dein Anschluss keine eigene öffentliche IPv4 hat (DS-Lite/CGNAT). |
+| **Docker-Netze** | Alle Netze mit Subnetz und Containern sehen, Bridge- oder Macvlan-Netze anlegen, Container mit Alias oder fester IP verbinden. |
+
+<img src="docs/screenshots/networks.png" alt="Docker-Netze mit Typ, Subnetz und verbundenen Containern">
+
+### Laufwerke, Dateien und Backups
+
+- **Dateimanager:** hochladen, herunterladen, verschieben, umbenennen, mehrere Dateien auf einmal löschen (mehrere Downloads kommen als ein `.tar.gz`). Die Seitenleiste zeigt deine echten Laufwerke und wie voll sie sind. Der Zugriff ist auf ein sicheres Verzeichnis beschränkt.
+- **Partitionen und RAID:** jedes Laufwerk mit seinen Partitionen sehen, Partitionen anlegen, formatieren, einhängen und beim Start einhängen lassen. Software-RAID (mdadm) wird in einem Schritt angelegt, formatiert und eingehängt und behält seinen Namen über Neustarts. Systemplatte und alles, was gerade benutzt wird, bleiben unangetastet.
+- **Backup:** Hearths Einstellungen und die Ordner deiner Wahl gehen zu Google Drive, iCloud Drive, SFTP, WebDAV/Nextcloud, SMB, S3 oder jedem rclone-Ziel. Täglich, wöchentlich oder monatlich, immer verschlüsselt (AES-256, lässt sich mit einfachem `openssl` öffnen), die neuesten N bleiben erhalten.
+
+### Mach es zu deinem
+
+Jedes Theme gibt es in Hell und Dunkel. Wähl pro Konto oder folge dem System. Im **Theme-Editor** baust du dein eigenes: vier Grundfarben oder alle 26 Tokens, Kontrastprüfung beim Bearbeiten, den anderen Modus mit einem Klick abgeleitet, Farben aus einem Bild vorgeschlagen (lokal gelesen, nie hochgeladen). Teil ein Theme als Link oder veröffentliche es im **Community-Hub**, wo du jedes Theme 60 Sekunden lang auf dem ganzen Panel ausprobieren kannst.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/theme-editor.png" alt="Theme-Editor mit Farb-Tokens und Live-Vorschau"></td>
+    <td width="50%"><img src="docs/screenshots/community-hub.png" alt="Community-Hub mit Themes in Hell und Dunkel"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Theme-Editor mit Live-Vorschau</sub></td>
+    <td align="center"><sub>Community-Hub</sub></td>
+  </tr>
+</table>
+
+### Am Handy
+
+Hearth lässt sich auf Android und iOS als App installieren, mit einem Icon, das sich dem Design deines Handys anpasst. Push-Benachrichtigungen kommen auf Handy und PC, zusätzlich auch an ntfy, Telegram oder Webhooks. Du wählst, welche Ereignisse zählen, legst Ruhezeiten fest, in denen Unwichtiges bis morgens gesammelt wird, und ein Tipp auf die Benachrichtigung bringt dich direkt zur betroffenen Stelle. Ein externer Watchdog-Ping merkt, wenn Hearth selbst ausfällt.
+
+<p align="center"><img src="docs/screenshots/mobile.png" alt="Hearth am Handy: Übersicht und Container" width="560"></p>
+
+### Außerdem
+
+- **Gäste-Ansicht:** eine öffentliche Seite mit deinen laufenden Diensten, ohne Anmeldung. Sicher erreichbar zu machen: Admin-Routen sind auf ihrem Port gesperrt.
+- **Aufgaben:** Zertifikate, Image-Downloads, Updates und Stack-Installationen zeigen ihre Schritte und ihren Fortschritt. Fehlgeschlagene Aufgaben behalten Grund und Log und lassen sich wiederholen.
+- **Schnellsuche:** <kbd>Strg</kbd> <kbd>K</kbd> springt zu jedem Container, Proxy-Host, jeder App oder Seite.
+- **Updates auf Autopilot:** Hearth, Linux-Pakete und Container aktualisieren sich nach deinem Zeitplan. Docker-Pakete werden zurückgehalten, damit deine Container nicht unerwartet neu starten, und ein unterbrochenes Paket-Update bekommt einen **Reparieren**-Knopf.
+- **9 Sprachen:** Deutsch, Englisch, Rumänisch, Französisch, Spanisch, Italienisch, Polnisch, Niederländisch, Portugiesisch.
+
+## Hearth, Portainer oder CasaOS?
+
+Alle drei verwalten Container gut. Der Unterschied bei Hearth: Netzwerk (Proxy, Firewall, VPN) und Speicher sind eingebaut, du brauchst also kein zweites und drittes Tool daneben.
+
+| | **Hearth** | Portainer CE | CasaOS |
+|---|:---:|:---:|:---:|
+| Container verwalten | ✅ | ✅ | ✅ |
+| Reverse Proxy mit SSL | ✅ | ❌ | ❌ |
+| Firewall (UFW) | ✅ | ❌ | ❌ |
+| WireGuard-VPN | ✅ | ❌ | ❌ |
+| Partitionen, RAID, verschlüsseltes Backup | ✅ | ❌ | ➖ |
+| Öffentliche Gäste-Ansicht | ✅ | ❌ | ❌ |
+| App-Store | ✅ 20+ Apps und Stacks | ➖ Vorlagen | ✅ |
+| Themes in Hell und Dunkel | ✅ Editor und Community | ❌ | ➖ |
+| Lizenz | MIT | Zlib | Apache-2.0 |
+
+Für Kubernetes- oder Swarm-Cluster mit mehreren Knoten ist Hearth nicht gedacht.
+
+## Konfiguration
+
+Die Grundeinstellungen stehen in der `.env`, die der Installer für dich anlegt:
+
+| Variable | Standard | Wofür |
 |---|---|---|
-| `PORT` | `4500` | Admin-UI Port |
-| `GUEST_PORT` | `3000` | Port der öffentlichen Gäste-Ansicht |
-| `PROXY_PORT` | `443` | HTTPS-Port des Reverse Proxy |
-| `DATA_DIR` | `/srv/hearth-data` | Wurzelverzeichnis des Dateimanagers |
-| `SESSION_SECRET` | — | Erforderlich — zufälliger String für sichere Sessions |
+| `PORT` | `4500` | Admin-Panel |
+| `GUEST_PORT` | `3000` | Öffentliche Gäste-Ansicht |
+| `PROXY_PORT` | `443` | Reverse Proxy (HTTPS) |
+| `DATA_DIR` | `/srv/hearth-data` | Stammordner des Dateimanagers |
+| `SESSION_SECRET` | – | Pflicht. Eine lange Zufallszeichenkette für Sitzungen |
 
-Weitere Einstellungen (Server-Name, Sprache, Auto-Refresh, Cloudflare, nächtliches Auto-Update usw.) sind im Admin-Panel unter **⚙ Einstellungen** verfügbar.
+Alles andere (Servername, Sprache, Cloudflare, Updates, Benachrichtigungen, Backup) stellst du im Panel unter **Einstellungen** ein.
 
-Geplante Updates (Hearth, Linux-Pakete, Container) laufen zur eingestellten Uhrzeit in der **Zeitzone des Servers** (aus `/etc/timezone` bzw. `/etc/localtime` des Hosts). Das Linux-Update läuft immer zuerst, danach Hearth, nie beide gleichzeitig. War der Server zur geplanten Zeit aus, wird der Lauf nachgeholt, wenn er innerhalb von 2 Stunden wieder läuft. Fehlgeschlagene Läufe erscheinen als Benachrichtigung.
+<details>
+<summary><b>Updates im Detail</b></summary>
 
-**Linux-Updates** laufen auf dem Host als eigenes systemd-Unit (`hearth-apt-upgrade`). Ein Docker-Neustart während des Updates kann sie deshalb nicht mehr abbrechen. Die Docker-Pakete selbst (`docker-ce`, `docker-ce-cli`, `containerd.io`) werden standardmäßig übersprungen, weil ihr Update Docker und alle Container neu startet. Ist dafür ein Update da, bietet **⚙ Einstellungen → Updates** einen eigenen Knopf **Docker aktualisieren**. Vor jedem Lauf prüft Hearth `dpkg --audit`. Wurde ein früherer Lauf unterbrochen, kommt eine Benachrichtigung mit dem Knopf **Reparieren** (`dpkg --configure -a`, ohne Dienste neu zu starten). Das vollständige Protokoll jedes Laufs steht dort unter **Protokoll**, auf dem Host mit `journalctl -u hearth-apt-upgrade`.
+<br>
 
----
+Geplante Updates für Hearth, Linux-Pakete und Container laufen zur eingestellten Uhrzeit in der **Zeitzone des Servers**. Das Linux-Update läuft immer zuerst, danach Hearth, nie beides gleichzeitig. Ein Lauf, der verpasst wurde, weil der Server aus war, wird nachgeholt, wenn er innerhalb von 2 Stunden wieder läuft. Fehlgeschlagene Läufe erscheinen als Benachrichtigung.
 
-## 🔀 Reverse Proxy
+**Linux-Updates** laufen auf dem Host als eigene systemd-Unit (`hearth-apt-upgrade`), ein Docker-Neustart kann sie also nicht unterbrechen. `docker-ce`, `docker-ce-cli` und `containerd.io` werden standardmäßig übersprungen, weil ihr Update alle Container neu startet. Gibt es dafür ein Update, bietet **Einstellungen › Updates** einen eigenen Knopf **Docker aktualisieren**. Vor jedem Lauf prüft Hearth `dpkg --audit`; nach einem unterbrochenen Lauf bekommst du eine Benachrichtigung und einen **Reparieren**-Knopf (`dpkg --configure -a`). Die Logs findest du unter **Log** an derselben Stelle oder mit `journalctl -u hearth-apt-upgrade` auf dem Host.
 
-Hearth enthält einen eingebauten Nginx-Reverse-Proxy mit vollständiger SSL-Unterstützung:
+**Hearth selbst aktualisieren:** unter **Einstellungen › System** auf **Aktualisieren** klicken und jeden Schritt live verfolgen. Hearth holt den neuesten Code, baut neu und startet neu, danach lädt die Seite von selbst.
 
-- Domains über den Tab **Reverse Proxy** auf Container weiterleiten
-- **SSL-Zertifikate** — ein vorhandenes weiterverwenden (passende Wildcard- oder SAN-Zertifikate werden vorgeschlagen), Let's Encrypt (HTTP-01 oder Cloudflare DNS-01), eigene hochladen, selbstsigniert oder kein HTTPS
-- **Stacks** — Media (Jellyfin, Seerr, Sonarr, Radarr, SABnzbd, Prowlarr, Bazarr), Hausautomation, Monitoring und Sicherheit mit einem Klick: jeder Stack bekommt ein eigenes Docker-Netz, damit sich die Dienste über ihren Namen finden, zufällige Passwörter statt `changeme`, belegte Ports wandern auf den nächsten freien
-- **Docker-Netze** — alle Netze mit Subnetz und Containern, Bridge-Netze anlegen (auf Wunsch ohne Internet) oder Macvlan-Netze mit eigener Adresse im Heimnetz, Container mit Alias oder fester IP verbinden und trennen, ungenutzte Netze löschen; beim Anlegen und Bearbeiten eines Containers bridge, host, none oder eines deiner Netze als Netzwerk-Modus wählen
-- **Aufgaben** — Zertifikate, Image-Pulls, Updates und Stack-Installationen erscheinen oben unter **Aufgaben** mit Schritten und Fortschritt; fehlgeschlagene behalten Grund und Protokoll und lassen sich wiederholen
-- **Passwortschutz** und **IP-Erlaubnisliste/-Sperrliste** pro Regel
-- **Security-Header**, statisches Asset-Caching, eigene nginx-Snippets
-- **Traffic-Logs** mit Statuscode-Aufschlüsselung — werden nach 7 Tagen automatisch gelöscht (einstellbar, sie enthalten IP-Adressen)
-- Vollständige WebSocket-Unterstützung
+**Entwicklermodus:** Updates kommen von `main`. Um einen anderen Branch zu testen, tippst du unter **Einstellungen › System** 7-mal auf die Versionsnummer und bestätigst mit deinem Passwort. Schaltest du den Entwicklermodus aus, steht der Branch wieder auf `main`.
 
-**Cloudflare mit mehreren Domains:** Unter **Reverse Proxy → Einstellungen → Cloudflare** legst du pro Cloudflare-Zone einen Eintrag an (Zone-ID plus API-Token mit *Zone → DNS → Bearbeiten*; ein Standard-Token kann alle Zonen ohne eigenes Token bedienen). Für jede Regel wählt Hearth die Zone über die längste passende Endung (`ha.example.de` → `example.de`, `*.example.de` → `example.de`) und nutzt deren Token für Let's Encrypt per DNS-01 und den DNS-Sync. Der Regel-Dialog zeigt die erkannte Zone. Ein Zertifikat kann nur Domains aus einer Zone enthalten; für eine Domain ohne Zone gibt es eine klare Fehlermeldung statt eines acme.sh-Fehlers. Tokens lassen sich nur schreiben: Das Panel zeigt nur, ob eins gespeichert ist (`••••abcd`). Ein bestehendes Setup mit einem Token wird automatisch übernommen. Ein Cloudflare-Tunnel-Token reicht für alle Zonen.
+**Wenn das Panel nicht erreichbar ist:**
 
-**DynDNS:** Im selben Dialog hält DynDNS alle Einträge, die Hearth bei Cloudflare angelegt hat (Proxy-Hosts mit DNS-Sync, die VPN-Adresse), auf deiner aktuellen öffentlichen IP. Es prüft alle 1–60 Minuten und spricht nur mit Cloudflare, wenn sich die IP geändert hat; eine Änderung steht unter **Aufgaben**. Es ist anfangs aus und lässt sich nicht einschalten, solange eine feste öffentliche IP eingetragen ist.
-
----
-
-## 🛡 Firewall
-
-UFW-Regeln direkt aus dem Admin-Panel verwalten:
-
-- **Rate Limiting** — Brute-Force mit `ufw limit` blockieren (>6 Verbindungen/30s)
-- **Drag & Drop** Reihenfolge — First-Match-Wins, vollständig steuerbar
-- **Live-Log-Stream** — geblockte/erlaubte Verbindungen in Echtzeit sehen
-- Outbound-Regeln und Interface-Binding (z.B. `wg0` für VPN-only-Regeln)
-
-> Benötigt den `hearth-firewall` Hilfs-Container (in `docker-compose.yml` enthalten).
-
----
-
-## 🔁 Selbst-Update
-
-Über **Update** in ⚙ Einstellungen aktualisiert sich Hearth selbst. Ein Live-Log-Modal zeigt dabei jeden Schritt:
-
-1. Branch-Validierung — wechselt automatisch zu `main` falls der konfigurierte Branch nicht mehr existiert
-2. `git fetch` + Code-Reset auf den neuesten Commit
-3. Docker-Rebuild und Container-Neustart
-4. Seite lädt automatisch neu sobald die neue Version läuft
-
-Build-Cache und veraltete Images werden nach jedem Update automatisch bereinigt.
-
-**Entwicklermodus:** Updates kommen aus `main`. Einen anderen Branch (z. B. zum Testen) wählst du nur im Entwicklermodus: 7-mal auf die Versionsnummer unter Einstellungen › System tippen und mit deinem Passwort bestätigen. Ausschalten setzt den Branch zurück auf `main`.
-
-**Manuelles Update** (z.B. wenn das Panel selbst nicht erreichbar ist):
 ```bash
 cd ~/hearth && git fetch origin && git reset --hard origin/main && docker compose up -d --build hearth
 ```
 
----
+</details>
 
-## 🏷️ Gäste-Ansicht Labels
+<details>
+<summary><b>Cloudflare mit mehreren Domains</b></summary>
 
-Steuern, wie Container auf der öffentlichen Gäste-Seite erscheinen:
+<br>
 
-| Label | Effekt |
+Unter **Reverse Proxy › Einstellungen › Cloudflare** legst du pro Zone einen Eintrag an (Zonen-ID und API-Token mit *Zone → DNS → Bearbeiten*). Ein Standard-Token kann jede Zone ohne eigenes Token bedienen. Für jede Regel wählt Hearth die Zone mit der längsten passenden Endung (`ha.example.com` → `example.com`) und nutzt deren Token für Let's Encrypt DNS-01 und den DNS-Abgleich. Ein Zertifikat kann nur Domains aus einer Zone enthalten. Tokens lassen sich nur schreiben: Das Panel zeigt nur, ob eins gespeichert ist (`••••abcd`). Ein Cloudflare-Tunnel-Token reicht für alle Zonen.
+
+**DynDNS** hält jeden Eintrag, den Hearth bei Cloudflare angelegt hat, auf deiner aktuellen öffentlichen IP. Es prüft alle 1 bis 60 Minuten und meldet sich nur bei Cloudflare, wenn sich die IP geändert hat. Standardmäßig ist es aus.
+
+</details>
+
+<details>
+<summary><b>Labels für die Gäste-Ansicht</b></summary>
+
+<br>
+
+So steuerst du, wie ein Container auf der öffentlichen Gäste-Seite erscheint:
+
+| Label | Wirkung |
 |---|---|
 | `hearth.name` | Anzeigename |
 | `hearth.icon` | Emoji oder Bild-URL |
-| `hearth.port` | Welcher Port die Web-UI ist |
+| `hearth.port` | Port der Weboberfläche |
 | `hearth.scheme` | `http` (Standard) oder `https` |
-| `hearth.url` | Automatisch ermittelte URL überschreiben |
-| `hearth.hide=true` | Aus Gäste- **und** Admin-Ansicht ausblenden |
+| `hearth.url` | Erkannte Adresse überschreiben |
+| `hearth.hide=true` | In Gäste- **und** Admin-Ansicht ausblenden |
 
-**Beispiel:**
 ```yaml
 labels:
   - "hearth.name=Jellyfin"
@@ -245,60 +211,50 @@ labels:
   - "hearth.port=8096"
 ```
 
----
+</details>
 
-## 🔒 Sicherheitshinweise
+<details>
+<summary><b>Starten, stoppen, neu starten</b></summary>
 
-- Der **Setup-Wizard** verhindert den Betrieb mit Standard-Zugangsdaten
-- Docker-Socket-Zugriff gewährt root-äquivalente Rechte auf dem Host — nur in vertrauenswürdigen Netzwerken verwenden
-- Für den Zugriff aus dem Internet: Hearth hinter einem Reverse Proxy mit HTTPS betreiben (oder den eingebauten Proxy mit einer echten Domain nutzen)
-- Der **Dateimanager** ist auf `DATA_DIR` begrenzt — Path Traversal wird serverseitig blockiert
+<br>
 
----
+```bash
+cd ~/hearth && docker compose down     # stoppen
+cd ~/hearth && docker compose up -d    # starten
+```
 
-## 🏗️ Tech Stack
+</details>
 
-- **Backend:** Node.js · Express · Dockerode · Nginx
-- **Frontend:** Vanilla HTML / CSS / JS — kein Build-Schritt, keine Frameworks
-- **Auth:** Session-Cookies (`express-session`) · bcrypt Passwort-Hashing
+## Sicherheit
+
+- Der Einrichtungsassistent lässt dich nicht mit Standard-Zugangsdaten loslegen. Passkeys und Zwei-Faktor-Anmeldung werden unterstützt.
+- Zugriff auf den Docker-Socket entspricht Root-Rechten. Nutze Hearth in Netzen, denen du vertraust, und stell es hinter HTTPS, bevor du es ins Internet stellst (der eingebaute Proxy mit einer echten Domain erledigt das).
+- Der Dateimanager ist auf `DATA_DIR` beschränkt; Pfad-Ausbrüche werden auf dem Server blockiert.
+- Push-Benachrichtigungen brauchen HTTPS mit gültigem Zertifikat.
+- Eine Sicherheitslücke gefunden? Bitte nach [SECURITY.md](SECURITY.md) vorgehen statt ein öffentliches Issue zu öffnen.
+
+## Technik
+
+- **Backend:** Node.js, Express, Dockerode, Nginx
+- **Frontend:** reines HTML, CSS und JavaScript. Kein Framework, kein Build-Schritt.
+- **Aussehen:** IBM Plex Sans und Mono, ein gemeinsamer Satz Design-Tokens für jedes Theme
 
 ```
 hearth/
-├── server.js              # Backend — alle API-Routen
-├── Dockerfile
+├── server.js            alle API-Routen
+├── lib/                 Themes, Prüfungen, Hilfsfunktionen
+├── public/              Admin-Panel, Gäste-Ansicht, Login, Einrichtung, Icons
+├── community/           Community-Themes
+├── nginx/               Proxy-Grundkonfiguration
 ├── docker-compose.yml
-├── nginx/nginx.conf       # Nginx-Basiskonfiguration
-├── install.sh             # Ein-Zeilen-Installer
-└── public/
-    ├── admin.html         # Admin-Panel
-    ├── index.html         # Gäste-Ansicht
-    ├── login.html / setup.html
-    ├── css/style.css
-    └── js/
-        ├── admin.js · guest.js · common.js
-        └── i18n.js        # 9 Sprachen
+└── install.sh           Installer mit einem Befehl
 ```
 
----
+## Mitmachen
 
-## 🔄 Stoppen / Neustarten
-
-```bash
-# Stoppen
-cd ~/hearth && docker compose down
-
-# Neustarten
-cd ~/hearth && docker compose up -d
-```
-
----
-
-## 🤝 Mitwirken
-
-Bug-Reports, Feature-Ideen und Pull Requests sind willkommen — siehe [CONTRIBUTING.md](CONTRIBUTING.md) für die lokale Dev-Umgebung (`docker-compose.local.yml`) und was ein PR enthalten sollte. Sicherheitslücke gefunden? Bitte [SECURITY.md](SECURITY.md) statt eines öffentlichen Issues nutzen.
-
----
+Fehlerberichte, Ideen und Pull Requests sind willkommen. [CONTRIBUTING.md](CONTRIBUTING.md) erklärt die lokale Entwicklungsumgebung (`docker-compose.local.yml`) und was in einen guten PR gehört. Ein Theme gebaut, das dir gefällt? Veröffentliche es aus dem Theme-Editor, nach der Prüfung erscheint es im Community-Hub.
 
 <div align="center">
-  <sub>Mit ❤️ für Home-Server gebaut · <a href="https://github.com/MarioundMB/Hearth/issues">Problem melden</a> · Wenn dir Hearth nützt, freuen wir uns über einen ⭐</sub>
+<br>
+<sub>Gemacht für Home-Server · <a href="https://github.com/MarioundMB/Hearth/issues">Problem melden</a> · Wenn dir Hearth hilft, freut sich das Projekt über einen ⭐</sub>
 </div>

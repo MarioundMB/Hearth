@@ -55,21 +55,15 @@ Hearth serves a public, login-free status page on port **3000**:
 
 <p align="center"><img src="screenshots/guest-view.png" alt="Public guest view showing online services" width="92%"/></p>
 
-Open **`http://<server-ip>:3000`** — everyone in your network can see which services are online and open them with one click. Which containers appear here is controlled via labels (see [Guest View Labels](../README.md#-guest-view-labels)).
+Open **`http://<server-ip>:3000`** — everyone in your network can see which services are online and open them with one click. Which containers appear here is controlled via labels (see [Guest View Labels](../README.md#configuration) › *Guest view labels*).
 
 ## 6. Where to go next
 
 - **Reverse Proxy** — route real domains to your containers with Let's Encrypt SSL, right from the **Reverse Proxy** tab.
 
-  <p align="center"><img src="screenshots/reverse-proxy.png" alt="Reverse proxy tab with domain routing and SSL" width="92%"/></p>
-
 - **Firewall** — manage UFW rules with quick presets for common services on the **Firewall** tab.
 
-  <p align="center"><img src="screenshots/firewall.png" alt="Firewall tab with UFW rules and quick presets" width="92%"/></p>
-
 - **VPN** — add WireGuard clients and scan the QR code with your phone on the **VPN** tab.
-
-  <p align="center"><img src="screenshots/vpn.png" alt="VPN tab with WireGuard client management" width="92%"/></p>
 
 - **Self-Update** — keep Hearth current with one click under **⚙ Settings → Updates** (or enable nightly auto-updates).
 
