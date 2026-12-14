@@ -44,6 +44,7 @@ const certsLib = require('./lib/certs');
 const { createTaskStore } = require('./lib/tasks');
 const restartLoop = require('./lib/restart-loop');
 const themeLib = require('./lib/theme');
+const themeCore = require('./lib/theme-core');
 const vpnLib = require('./lib/vpn');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
@@ -257,6 +258,12 @@ if (!Array.isArray(runtimeConfig.ownThemes)) {
   const cur = runtimeConfig.customTheme;
   const mine = cur?.modes && (cur.id === 'custom' || String(cur.id).startsWith('own-'));
   const m = { ownThemes: mine ? [{ ...themeLib.cleanTheme(cur), savedAt: new Date().toISOString() }] : [] };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+// Theme submissions (1.7.0): what was sent to the Community Hub from this
+// Hearth, so "Meine Einreichungen" can show its state. Starts empty.
+if (!Array.isArray(runtimeConfig.themeSubmissions)) {
+  const m = { themeSubmissions: [] };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
 
@@ -4788,6 +4795,43 @@ app.delete('/api/themes/own/:id', requireAdmin, (req, res) => {
   const list = runtimeConfig.ownThemes || [];
   if (!list.some((x) => x.id === req.params.id)) return res.status(404).json({ error: 'Theme nicht gefunden.' });
   saveConfig({ ownThemes: list.filter((x) => x.id !== req.params.id) });
+  res.json({ ok: true });
+});
+
+// Submitted themes: name, time and the issue number once it is known (the
+// issue is opened by the user on GitHub, Hearth only prepares it).
+const THEME_SUBMISSIONS_MAX = 50;
+const _submissionOut = (x) => ({
+  id: x.id, name: x.name, themeId: x.themeId, author: x.author || '', description: x.description || '',
+  submittedAt: x.submittedAt, issue: x.issue || null, modes: x.modes,
+});
+
+app.get('/api/themes/submissions', requireAuth, (req, res) => {
+  res.json((runtimeConfig.themeSubmissions || []).map(_submissionOut));
+});
+
+app.post('/api/themes/submissions', requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const name = themeCore.cleanName(b.name);
+  const author = String(b.author || '').trim().replace(/^@/, '');
+  const description = String(b.description || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!name) return res.status(400).json({ error: 'Der Name fehlt.' });
+  if (author && !themeCore.GH_USER_RE.test(author)) return res.status(400).json({ error: 'Das ist kein gültiger GitHub-Name.' });
+  const candidate = { id: themeCore.slug(name), name, modes: b.modes };
+  const errors = themeLib.validateTheme(candidate);
+  if (errors.length) return res.status(400).json({ error: errors[0], errors });
+  const entry = {
+    id: crypto.randomBytes(6).toString('hex'), name, themeId: candidate.id, author, description,
+    submittedAt: new Date().toISOString(), issue: null, modes: themeLib.cleanTheme(candidate).modes,
+  };
+  saveConfig({ themeSubmissions: [entry, ...(runtimeConfig.themeSubmissions || [])].slice(0, THEME_SUBMISSIONS_MAX) });
+  res.json(_submissionOut(entry));
+});
+
+app.delete('/api/themes/submissions/:id', requireAdmin, (req, res) => {
+  const list = runtimeConfig.themeSubmissions || [];
+  if (!list.some((x) => x.id === req.params.id)) return res.status(404).json({ error: 'Einreichung nicht gefunden.' });
+  saveConfig({ themeSubmissions: list.filter((x) => x.id !== req.params.id) });
   res.json({ ok: true });
 });
 

@@ -75,6 +75,7 @@ test('the theme editor gets the shared colour module before admin.js', () => {
   const core = html.indexOf('src="/js/theme-core.js"');
   const editor = html.indexOf('src="/js/theme-editor.js"');
   const admin = html.indexOf('src="/js/admin.js"');
-  assert.ok(core > 0 && core < editor && editor < admin, 'theme-core.js, theme-editor.js, admin.js');
+  const publish = html.indexOf('src="/js/theme-publish.js"');
+  assert.ok(core > 0 && core < editor && editor < publish && publish < admin, 'theme-core.js, theme-editor.js, theme-publish.js, admin.js');
   assert.match(html, /id="view-theme-editor"/);
 });

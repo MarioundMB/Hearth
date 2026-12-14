@@ -121,3 +121,32 @@ test('an own theme from before (pasted CSS) is taken over into ownThemes', async
   assert.equal(cfg.ownThemes[0].id, 'custom');
   assert.equal(cfg.customTheme.id, 'custom', 'still active');
 });
+
+// Veröffentlichen: Hearth merkt sich, was eingereicht wurde (für „Meine
+// Einreichungen“). Nur geprüfte Themes, GitHub-Name optional.
+test('theme submissions are remembered', async (t) => {
+  const core = require('../lib/theme-core');
+  const srv = await startServer();
+  t.after(() => srv.stop());
+  assert.deepEqual(srv.readConfig().themeSubmissions, [], 'migration adds an empty list');
+  const built = core.buildTheme('Wald', {});
+  let r = await srv.request('POST', '/api/themes/submissions', { name: 'Wald', author: '@octocat', description: '  Grün,\n ruhig ', modes: built.modes });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.name, 'Wald');
+  assert.equal(r.body.author, 'octocat');
+  assert.equal(r.body.description, 'Grün, ruhig');
+  assert.equal(r.body.issue, null);
+  assert.ok(Date.parse(r.body.submittedAt));
+  const id = r.body.id;
+  r = await srv.request('GET', '/api/themes/submissions');
+  assert.equal(r.body.length, 1);
+  assert.equal(r.body[0].themeId, 'own-wald');
+  // ungültig: schlechter Kontrast, falscher GitHub-Name, kein Name
+  const bad = clone(built.modes); bad.dark.faint = bad.dark.bg;
+  assert.equal((await srv.request('POST', '/api/themes/submissions', { name: 'X', modes: bad })).status, 400);
+  assert.equal((await srv.request('POST', '/api/themes/submissions', { name: 'X', author: 'no way', modes: built.modes })).status, 400);
+  assert.equal((await srv.request('POST', '/api/themes/submissions', { name: '<>', modes: built.modes })).status, 400);
+  r = await srv.request('DELETE', '/api/themes/submissions/' + id);
+  assert.equal(r.status, 200);
+  assert.equal((await srv.request('GET', '/api/themes/submissions')).body.length, 0);
+});

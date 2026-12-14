@@ -18,6 +18,15 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
     (bearbeiten und löschen in den Einstellungen). Exportieren lädt das Theme als `.json`.
     Veröffentlichen geht erst, wenn beide Modi fehlerfrei sind.
   - Hub-Themes und eigene Themes haben „Anpassen“: Sie öffnen sich im Editor.
+- **Theme veröffentlichen:** Der Dialog aus dem Theme-Editor zeigt:
+  - die Vorschau dunkel und hell
+  - die bestandenen Prüfungen, auch ob der Name im Hub noch frei ist
+  - die Felder Name, GitHub-Name (optional) und Beschreibung
+
+  „Auf GitHub einreichen“ öffnet das Issue-Formular mit allen Feldern, das CSS eingeschlossen. Ist die
+  Adresse dafür zu lang, liegt das CSS in der Zwischenablage, und der Dialog sagt, wohin damit. Ohne
+  GitHub lässt sich das Theme als Datei exportieren. Hearth merkt sich jede Einreichung mit Name und
+  Zeitpunkt.
 - Die Kontrastberechnung ist ein gemeinsames Modul für Server und Browser (`lib/theme-core.js`).
   Was der Editor ohne Problem anzeigt, nimmt der Server an.
 
