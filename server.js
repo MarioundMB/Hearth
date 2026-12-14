@@ -23,6 +23,7 @@ const fsp = require('fs/promises');
 const { PassThrough, Readable, Transform } = require('stream');
 const { pipeline: streamPipeline } = require('stream/promises');
 const zlib = require('zlib');
+const readline = require('readline');
 const crypto = require('crypto');
 const os = require('os');
 const { exec, execFile, spawn } = require('child_process');
@@ -314,6 +315,13 @@ if (!runtimeConfig.stackSecrets || typeof runtimeConfig.stackSecrets !== 'object
 // einmal nach dem Start auf (mit Sicherung). false = noch nicht geschehen.
 if (typeof runtimeConfig.raidConfCleaned !== 'boolean') {
   const m = { raidConfCleaned: false };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+// Entwicklermodus (1.7.0): Nur damit lässt sich ein anderer Update-Branch
+// als main wählen. Wer schon einen anderen Branch nutzt, behält ihn und
+// bekommt den Entwicklermodus gleich mit.
+if (typeof runtimeConfig.devMode !== 'boolean') {
+  const m = { devMode: !!(runtimeConfig.updateBranch && runtimeConfig.updateBranch !== 'main') };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
 // Backup (1.7.0): aus, kein Server, täglich 03:00, Hearth-Einstellungen,
@@ -2163,15 +2171,40 @@ app.get(
 // ---------------------------------------------------------------------------
 // Monitor-Endpoint (Admin)
 // ---------------------------------------------------------------------------
+// Die Übersicht fragt alle 2 s. `df` (eigener Prozess) und docker.info() (der
+// teuerste Docker-Aufruf, hier nur für die Versionsnummer) laufen deshalb nicht
+// jedes Mal: Belegung höchstens alle 12 s, Docker-Version einmal pro Stunde
+// (nach einem Fehler wieder nach einer Minute).
+const DISK_INFO_CACHE_MS = 12_000;
+let _diskInfoCache = { data: null, ts: 0, pending: null };
+function getDiskInfoCached() {
+  const now = Date.now();
+  if (_diskInfoCache.data && now - _diskInfoCache.ts < DISK_INFO_CACHE_MS) return Promise.resolve(_diskInfoCache.data);
+  if (!_diskInfoCache.pending) {
+    _diskInfoCache.pending = getDiskInfo()
+      .then((data) => { _diskInfoCache = { data, ts: Date.now(), pending: null }; return data; })
+      .catch((e) => { _diskInfoCache.pending = null; throw e; });
+  }
+  return _diskInfoCache.pending;
+}
+let _dockerVersion = { value: null, ts: 0 };
+async function getDockerVersionCached() {
+  const age = Date.now() - _dockerVersion.ts;
+  if (_dockerVersion.ts && age < (_dockerVersion.value ? 60 * 60e3 : 60e3)) return _dockerVersion.value;
+  _dockerVersion.ts = Date.now();
+  try { _dockerVersion.value = (await docker.info()).ServerVersion || null; } catch (_) { _dockerVersion.value = null; }
+  return _dockerVersion.value;
+}
+
 app.get(
   '/api/monitor',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const [disks, allContainers] = await Promise.all([
-      getDiskInfo(),
+    const [disks, allContainers, dockerVersion] = await Promise.all([
+      getDiskInfoCached(),
       docker.listContainers({ all: true }).catch(() => []),
+      getDockerVersionCached(),
     ]);
-    const dockerInfo = await docker.info().catch(() => ({}));
     // Interne Hearth-Container aus der Zählung ausschließen
     const userContainers = allContainers.filter(
       (c) => String((c.Labels || {})['hearth.self']).toLowerCase() !== 'true'
@@ -2189,7 +2222,7 @@ app.get(
         loadavg: os.loadavg(),
         containers: userContainers.length,
         running: userContainers.filter((c) => c.State === 'running').length,
-        dockerVersion: dockerInfo.ServerVersion || null,
+        dockerVersion,
         platform: os.platform(),
       },
       ts: Date.now(),
@@ -2859,12 +2892,30 @@ app.delete('/api/proxy/streams/:id', requireAdmin, asyncHandler(async (req, res)
 // ---------------------------------------------------------------------------
 // Proxy – Traffic Logs
 // ---------------------------------------------------------------------------
+// Nur das Ende einer Logdatei lesen (die Anzeige braucht die letzten 200
+// Zeilen); eine große Access-Log komplett und synchron zu lesen blockierte
+// den ganzen Server. Die erste, angeschnittene Zeile fällt weg.
+async function readLogTail(file, maxBytes = 256 * 1024) {
+  const fh = await fsp.open(file, 'r');
+  try {
+    const { size } = await fh.stat();
+    const start = Math.max(0, size - maxBytes);
+    const buf = Buffer.alloc(size - start);
+    if (buf.length) await fh.read(buf, 0, buf.length, start);
+    let text = buf.toString('utf8');
+    if (start > 0) { const nl = text.indexOf('\n'); text = nl < 0 ? '' : text.slice(nl + 1); }
+    return text.split('\n').filter(Boolean);
+  } finally {
+    await fh.close().catch(() => {});
+  }
+}
+
 app.get('/api/proxy/rules/:id/logs', requireAuth, asyncHandler(async (req, res) => {
   const rule = (runtimeConfig.proxyRules || []).find(r => r.id === req.params.id);
   if (!rule) return res.status(404).json({ ok: false });
   const logFile = path.join(NGINX_LOG_DIR, `hearth-${rule.id}.log`);
-  if (!fs.existsSync(logFile)) return res.json({ ok: true, entries: [] });
-  const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).slice(-200).reverse();
+  let lines;
+  try { lines = (await readLogTail(logFile)).slice(-200).reverse(); } catch (_) { return res.json({ ok: true, entries: [] }); }
   const entries = lines.map(l => {
     const [time, status, method, uri, bytes, ip, ua] = l.split('|');
     return { time, status: parseInt(status) || 0, method, uri, bytes: parseInt(bytes) || 0, ip, ua };
@@ -2877,16 +2928,22 @@ app.get('/api/proxy/rules/:id/stats', requireAuth, asyncHandler(async (req, res)
   if (!rule) return res.status(404).json({ ok: false });
   const logFile = path.join(NGINX_LOG_DIR, `hearth-${rule.id}.log`);
   if (!fs.existsSync(logFile)) return res.json({ ok: true, total: 0, s2xx: 0, s3xx: 0, s4xx: 0, s5xx: 0 });
-  const lines = fs.readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean);
-  let s2xx = 0, s3xx = 0, s4xx = 0, s5xx = 0;
-  lines.forEach(l => {
-    const status = parseInt(l.split('|')[1]) || 0;
-    if (status >= 200 && status < 300) s2xx++;
-    else if (status >= 300 && status < 400) s3xx++;
-    else if (status >= 400 && status < 500) s4xx++;
-    else if (status >= 500) s5xx++;
-  });
-  res.json({ ok: true, total: lines.length, s2xx, s3xx, s4xx, s5xx });
+  // Die Zahlen brauchen die ganze Datei: Zeile für Zeile lesen statt alles
+  // auf einmal und synchron.
+  let s2xx = 0, s3xx = 0, s4xx = 0, s5xx = 0, total = 0;
+  const rl = readline.createInterface({ input: fs.createReadStream(logFile, { encoding: 'utf8' }), crlfDelay: Infinity });
+  try {
+    for await (const l of rl) {
+      if (!l) continue;
+      total++;
+      const status = parseInt(l.split('|')[1]) || 0;
+      if (status >= 200 && status < 300) s2xx++;
+      else if (status >= 300 && status < 400) s3xx++;
+      else if (status >= 400 && status < 500) s4xx++;
+      else if (status >= 500) s5xx++;
+    }
+  } catch (_) { /* Datei weg: bisherige Zahlen */ }
+  res.json({ ok: true, total, s2xx, s3xx, s4xx, s5xx });
 }));
 
 // Traffic-Logs aufräumen: Jede Zeile enthält IP-Adresse und User-Agent (personenbezogen),
@@ -3838,6 +3895,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
     refreshInterval:  runtimeConfig.refreshInterval ?? 15,
     autoUpdate:   runtimeConfig.autoUpdate ?? { enabled: true, hour: 0, minute: 0 },
     updateBranch: runtimeConfig.updateBranch || 'main',
+    devMode:      isAdmin && !!runtimeConfig.devMode,
     port:        PORT,
     guestPort:   GUEST_PORT,
     configPort:      runtimeConfig.configPort      || PORT,
@@ -3909,6 +3967,11 @@ app.post(
     }
     if (updateBranch && typeof updateBranch === 'string') {
       updates.updateBranch = updateBranch.trim().replace(/[^a-zA-Z0-9/_.-]/g, '') || 'main';
+      // Andere Branches als main nur im Entwicklermodus
+      if (updates.updateBranch !== 'main' && !runtimeConfig.devMode) {
+        res.status(403);
+        throw new Error('Einen anderen Update-Branch kannst du nur im Entwicklermodus wählen.');
+      }
     }
     if (configPort !== undefined) {
       const p = parseInt(configPort, 10);
@@ -4064,6 +4127,26 @@ app.post('/api/setup', asyncHandler(async (req, res) => {
 // ---------------------------------------------------------------------------
 // Auth-Routen
 // ---------------------------------------------------------------------------
+
+// Entwicklermodus: einschalten nur mit dem eigenen Passwort (gleiche Sperre
+// gegen Durchprobieren wie die Anmeldung), ausschalten setzt den
+// Update-Branch auf main zurück.
+app.post('/api/devmode', requireAdmin, asyncHandler(async (req, res) => {
+  const on = !!req.body?.on;
+  if (!on) {
+    saveConfig({ devMode: false, updateBranch: 'main' });
+    return res.json({ ok: true, devMode: false, updateBranch: 'main' });
+  }
+  if (_isRateLimited(req.ip)) return res.status(429).json({ error: 'Zu viele Versuche. Warte ein paar Minuten.' });
+  const user = (runtimeConfig.users || []).find((u) => u.username === req.session.user);
+  const ok = !!user && await bcrypt.compare(String(req.body?.password || ''), user.password);
+  if (!ok) { _registerFailedAttempt(req.ip); return res.status(401).json({ error: 'Falsches Passwort' }); }
+  _clearRateLimit(req.ip);
+  console.log(`[devmode] ${req.session.user}: Entwicklermodus eingeschaltet`);
+  saveConfig({ devMode: true });
+  res.json({ ok: true, devMode: true, updateBranch: runtimeConfig.updateBranch || 'main' });
+}));
+
 app.post('/api/login', asyncHandler(async (req, res) => {
   if (_isRateLimited(req.ip)) {
     return res.status(429).json({ error: 'Too many attempts — try again in a few minutes' });
@@ -5577,16 +5660,6 @@ app.get('/api/raid/status', requireAuth, asyncHandler(async (req, res) => {
   });
 }));
 
-app.get('/api/raid/disks', requireAuth, asyncHandler(async (req, res) => {
-  const { stdout } = await raidExec('lsblk -J -b -o NAME,SIZE,TYPE,MOUNTPOINT,MODEL 2>/dev/null || echo "{}"');
-  let disks = [];
-  try {
-    const parsed = JSON.parse(stdout || '{}');
-    disks = (parsed.blockdevices || []).filter(d => d.type === 'disk');
-  } catch (_) {}
-  res.json({ disks });
-}));
-
 // Anlegen: Prüfen und mdadm --create in der Anfrage (Fehler kommen direkt
 // zurück), danach als Aufgabe: mdadm.conf, initramfs, formatieren,
 // einhängen, Erstsynchronisation. Die Laufwerkssperre hält bis zum Einhängen.
@@ -5720,35 +5793,24 @@ if (!process.env.HEARTH_DISK_FAKE || process.env.HEARTH_RAID_CLEAN_NOW) {
   setTimeout(() => _raidCleanConfOnce().catch(() => {}), Number(process.env.HEARTH_RAID_CLEAN_DELAY_MS) || 30_000).unref?.();
 }
 
-app.post('/api/raid/array/:dev/stop', requireAdmin, asyncHandler(async (req, res) => {
+// Array verwalten: stoppen, Laufwerk hinzufügen, als defekt markieren,
+// entfernen. Gleiche Regeln wie beim Anlegen (lib/raid.js planManage): frisch
+// gelesene Laufwerke, keine Systemplatte, nichts in Benutzung, eine Aktion
+// zur Zeit. mdadm-Fehler kommen als Fehler zurück, nicht als „ok“.
+const _RAID_ACTIONS = { stop: 'stop', 'add-disk': 'add', 'fail-disk': 'fail', 'remove-disk': 'remove' };
+app.post('/api/raid/array/:dev/:action(stop|add-disk|fail-disk|remove-disk)', requireAdmin, asyncHandler(async (req, res) => {
   const path = _validMd(req.params.dev);
   if (!path) return res.status(400).json({ error: 'Ungültiger Array-Name' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm --stop ${path} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
-}));
-
-app.post('/api/raid/array/:dev/add-disk', requireAdmin, asyncHandler(async (req, res) => {
-  const path = _validMd(req.params.dev);
-  const disk = _validDev(req.body.disk);
-  if (!path || !disk) return res.status(400).json({ error: 'Ungültige Parameter' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm ${path} --add ${disk} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
-}));
-
-app.post('/api/raid/array/:dev/fail-disk', requireAdmin, asyncHandler(async (req, res) => {
-  const path = _validMd(req.params.dev);
-  const disk = _validDev(req.body.disk);
-  if (!path || !disk) return res.status(400).json({ error: 'Ungültige Parameter' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm ${path} --fail ${disk} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
-}));
-
-app.post('/api/raid/array/:dev/remove-disk', requireAdmin, asyncHandler(async (req, res) => {
-  const path = _validMd(req.params.dev);
-  const disk = _validDev(req.body.disk);
-  if (!path || !disk) return res.status(400).json({ error: 'Ungültige Parameter' });
-  const { stdout, stderr, ok } = await raidExec(`mdadm ${path} --remove ${disk} 2>&1`);
-  res.json({ ok, output: stdout || stderr });
+  const name = path.slice(5);
+  const action = _RAID_ACTIONS[req.params.action];
+  await _diskLocked(`RAID ${name}: ${action}`, async () => {
+    const [model, status] = await Promise.all([_diskModel(), _raidStatus()]);
+    const arr = status.arrays.find((a) => a.name === name);
+    const plan = raidLib.planManage(action, arr, req.body && req.body.disk, { model });
+    for (const st of plan.steps) await _diskRun(st);
+    _diskAudit(req, `RAID ${path}: ${action}${req.body && req.body.disk ? ' ' + req.body.disk : ''}`);
+  });
+  res.json({ ok: true });
 }));
 
 // Löschen: aushängen, eigene fstab-Zeile und ARRAY-Zeile entfernen, stoppen,
@@ -6763,7 +6825,8 @@ app.get(
     // Hearth-Version + Commit-SHA gegen GitHub prüfen
     let hearthUpdate = null;
     try {
-      const _branch = await resolveUpdateBranch((req.query.branch || runtimeConfig.updateBranch || 'main').trim().replace(/[^a-zA-Z0-9/_.-]/g, ''));
+      const _wanted = (runtimeConfig.devMode && req.query.branch) || runtimeConfig.updateBranch || 'main';
+      const _branch = await resolveUpdateBranch(String(_wanted).trim().replace(/[^a-zA-Z0-9/_.-]/g, ''));
       const rawUrl = `https://raw.githubusercontent.com/MarioundMB/Hearth/${_branch}/package.json?_=${Date.now()}`;
       const pkgRes = await fetch(rawUrl, { headers: { 'User-Agent': 'Hearth-Panel' }, signal: AbortSignal.timeout(6000) });
       if (pkgRes.ok) {
@@ -6823,6 +6886,8 @@ app.get(
 // List available remote branches for the update branch selector
 app.get('/api/updates/branches', requireAuth, asyncHandler(async (req, res) => {
   const CACHE_TTL = 5 * 60 * 1000;
+  // Ohne Entwicklermodus gibt es nur main.
+  if (!runtimeConfig.devMode || req.session?.role !== 'admin') return res.json({ branches: ['main'] });
 
   function _parseBranches(raw) {
     return raw.split('\n')

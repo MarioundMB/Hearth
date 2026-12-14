@@ -215,6 +215,8 @@ Click **Update** in ⚙ Settings to update Hearth in place. A live log modal sho
 
 Build cache and dangling images are cleaned up automatically after each update.
 
+**Developer mode:** updates come from `main`. You can only pick another branch (e.g. for testing) in developer mode: tap the version number under Settings › System 7 times and confirm with your password. Turning it off resets the branch to `main`.
+
 **Manual update** (e.g. when the panel itself is unreachable):
 ```bash
 cd ~/hearth && git fetch origin && git reset --hard origin/main && docker compose up -d --build hearth

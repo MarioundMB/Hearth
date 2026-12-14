@@ -200,6 +200,52 @@ test('RAID-API', async (t) => {
     assert.equal(w[5].input, 'HOMEHOST <system>\n');
   });
 
+  await t.test('Verwalten: stoppen, Laufwerk hinzufügen, defekt markieren, entfernen', async () => {
+    // eingehängt: stoppen abgelehnt, nichts läuft
+    fake.set({ status: disks(), raid: raidStatus() });
+    let r = await srv.request('POST', '/api/raid/array/md0/stop');
+    assert.equal(r.status, 409, r.text);
+    assert.match(r.body.error, /aus/);
+    assert.deepEqual(fake.writes(), []);
+    // Systemplatte und Mitglied: abgelehnt
+    r = await srv.request('POST', '/api/raid/array/md0/add-disk', { disk: '/dev/sda' });
+    assert.equal(r.status, 403, r.text);
+    r = await srv.request('POST', '/api/raid/array/md0/add-disk', { disk: '/dev/sdc' });
+    assert.equal(r.status, 409, r.text);
+    r = await srv.request('POST', '/api/raid/array/md0/add-disk', { disk: '/dev/sdb; rm -rf /' });
+    assert.equal(r.status, 400, r.text);
+    assert.deepEqual(fake.writes(), []);
+    // sdc fällt aus dem Array: dann lässt es sich wieder hinzufügen
+    const oneDisk = raidStatus().replace(/\n\s+1\s+8\s+32\s+1\s+active sync\s+\/dev\/sdc/, '');
+    fake.set({ status: disks(), raid: oneDisk });
+    r = await srv.request('POST', '/api/raid/array/md0/add-disk', { disk: '/dev/sdc' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(fake.writes().map((c) => c.argv), [['wipefs', '-a', '/dev/sdc'], ['mdadm', '/dev/md0', '--add', '/dev/sdc']]);
+    // defekt markieren, dann entfernen (entfernen erst nach „defekt“)
+    fake.set({ status: disks(), raid: raidStatus() });
+    r = await srv.request('POST', '/api/raid/array/md0/remove-disk', { disk: '/dev/sdc' });
+    assert.equal(r.status, 409, r.text);
+    r = await srv.request('POST', '/api/raid/array/md0/fail-disk', { disk: '/dev/sdc' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(fake.writes().map((c) => c.argv), [['mdadm', '/dev/md0', '--fail', '/dev/sdc']]);
+    fake.set({ status: disks(), raid: raidStatus().replace('active sync   /dev/sdc', 'faulty   /dev/sdc') });
+    r = await srv.request('POST', '/api/raid/array/md0/remove-disk', { disk: '/dev/sdc' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(fake.writes().map((c) => c.argv), [['mdadm', '/dev/md0', '--remove', '/dev/sdc']]);
+    r = await srv.request('POST', '/api/raid/array/md0/fail-disk', { disk: '/dev/sdd' });
+    assert.equal(r.status, 404, r.text);
+    // mdadm-Fehler kommen als Fehler zurück
+    fake.set({ status: disks(), raid: raidStatus(), fail: { 'mdadm /dev/md0 --fail /dev/sdb': 'mdadm: set device faulty failed for /dev/sdb:  Device or resource busy' } });
+    r = await srv.request('POST', '/api/raid/array/md0/fail-disk', { disk: 'sdb' });
+    assert.equal(r.status, 500, r.text);
+    assert.match(r.body.error, /busy/);
+    // nicht eingehängt: stoppen geht
+    fake.set({ status: disks(), raid: raidStatus().replace(/"mountpoints":\["\/mnt\/md0"\]/, '"mountpoints":[]') });
+    r = await srv.request('POST', '/api/raid/array/md0/stop');
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(fake.writes().map((c) => c.argv), [['mdadm', '--stop', '/dev/md0']]);
+  });
+
   await t.test('Löschen mit fremder fstab-Zeile wird abgelehnt', async () => {
     fake.set({ status: disks(), raid: raidStatus({ fstab: 'UUID=f5e1-aaaa /data ext4 defaults 0 2\n' }) });
     const r = await srv.request('DELETE', '/api/raid/array/md0', { confirm: 'md0' });
