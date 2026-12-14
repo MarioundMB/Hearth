@@ -127,6 +127,20 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   installierte Dienste desselben Stacks werden beim nächsten Installieren mit angeschlossen.
 - Monitoring: Grafana hat Prometheus schon als Datenquelle, Prometheus fragt cAdvisor und den
   Node Exporter ab.
+- **Docker-Netze** (Netzwerk › Docker-Netze): alle Netze mit Art, Subnetz, Containern und Herkunft
+  (Docker, Stack, Compose, eigenes). Netze anlegen, als Bridge (Subnetz und Gateway frei oder
+  automatisch, optional „Ohne Internet“) oder als Macvlan an einer Netzwerkkarte des Servers
+  (Container mit eigener Adresse im Heimnetz). Hearth lehnt Subnetze ab, die sich mit anderen
+  Netzen oder dem Netz des Servers überschneiden.
+  - Im Netz: Container verbinden, mit weiterem Namen (Alias) und fester IP, und trennen. Vor dem
+    Trennen vom letzten Netz warnt Hearth. Hearth selbst wird nie getrennt.
+  - Löschen geht nur bei leeren Netzen, nie bei den Netzen von Docker. „Ungenutzte löschen“ zeigt
+    vorher die Liste und lässt Netze von Stacks und Compose-Projekten stehen.
+- **Netzwerk-Modus eines Containers:** Beim Anlegen („Neuer Container“) und Bearbeiten wählst du
+  bridge, host, none oder eines deiner Docker-Netze; ein Hinweis darunter sagt, was der Modus
+  bedeutet (z. B. dass Port-Mappings bei host nicht gelten). Beim Einlesen von `docker run`
+  (`--network`, auch `--net=host`) und Compose (`network_mode`, `networks`) wird das Netz übernommen.
+  Gibt es das Netz nicht, lehnt Hearth vorher ab, statt einen halb angelegten Container zu hinterlassen.
 
 ### Changed
 - Die automatische Port-Wahl beim Anlegen (App-Store, neuer Container) zählt jetzt auch Ports
@@ -150,6 +164,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Banner und Social-Preview im Repository zeigen das neue Logo.
 
 ### Fixed
+- „Neuer Container“ hat den Netzwerk-Modus ignoriert, auch wenn er aus `docker run` oder Compose kam;
+  der Container landete immer im Standard-Netz. `docker run` mit `--flag=wert` wurde nicht erkannt.
+- Container bearbeiten: Nach dem Speichern war ein Container nur noch in seinem Haupt-Netz; weitere
+  Netze fehlten. Hearth verbindet sie jetzt wieder, auch beim Update, jeweils mit Alias und fester IP.
 - Fehleingaben bekamen den Status 500 statt 400 („Image ist erforderlich“, „Ordner haben keinen
   Textinhalt“, „Quelle und Ziel sind identisch“ usw.). Sie kommen jetzt als 400 mit ihrer Meldung;
   echte Serverfehler bleiben 500.

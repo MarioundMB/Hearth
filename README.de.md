@@ -177,6 +177,7 @@ Hearth enthält einen eingebauten Nginx-Reverse-Proxy mit vollständiger SSL-Unt
 - Domains über den Tab **Reverse Proxy** auf Container weiterleiten
 - **SSL-Zertifikate** — ein vorhandenes weiterverwenden (passende Wildcard- oder SAN-Zertifikate werden vorgeschlagen), Let's Encrypt (HTTP-01 oder Cloudflare DNS-01), eigene hochladen, selbstsigniert oder kein HTTPS
 - **Stacks** — Media (Jellyfin, Seerr, Sonarr, Radarr, SABnzbd, Prowlarr, Bazarr), Hausautomation, Monitoring und Sicherheit mit einem Klick: jeder Stack bekommt ein eigenes Docker-Netz, damit sich die Dienste über ihren Namen finden, zufällige Passwörter statt `changeme`, belegte Ports wandern auf den nächsten freien
+- **Docker-Netze** — alle Netze mit Subnetz und Containern, Bridge-Netze anlegen (auf Wunsch ohne Internet) oder Macvlan-Netze mit eigener Adresse im Heimnetz, Container mit Alias oder fester IP verbinden und trennen, ungenutzte Netze löschen; beim Anlegen und Bearbeiten eines Containers bridge, host, none oder eines deiner Netze als Netzwerk-Modus wählen
 - **Aufgaben** — Zertifikate, Image-Pulls, Updates und Stack-Installationen erscheinen oben unter **Aufgaben** mit Schritten und Fortschritt; fehlgeschlagene behalten Grund und Protokoll und lassen sich wiederholen
 - **Passwortschutz** und **IP-Erlaubnisliste/-Sperrliste** pro Regel
 - **Security-Header**, statisches Asset-Caching, eigene nginx-Snippets

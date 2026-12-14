@@ -57,6 +57,7 @@ const portsLib = require('./lib/ports');
 const disksLib = require('./lib/disks');
 const mountsLib = require('./lib/mounts');
 const stacksLib = require('./lib/stacks');
+const networksLib = require('./lib/networks');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -7158,7 +7159,7 @@ async function _recreateOnNewImage(c, info, h) {
   const wasRunning = info.State.Running;
   if (wasRunning) await c.stop().catch(() => {});
   const newC = await safeRecreateContainer(c, opts.name, opts, wasRunning);
-  await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, opts.HostConfig.NetworkMode);
+  await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, opts.HostConfig.NetworkMode, { oldId: info.Id });
   _updateCache = { ts: 0, data: null };
   return newC;
 }
@@ -7196,11 +7197,12 @@ async function safeRecreateContainer(oldC, originalName, createOpts, wasRunning)
 // .NetworkMode). Recreating a container for an update previously silently
 // dropped every network beyond that primary one — reconnect the rest here so
 // they survive image updates instead of reverting on every recreate.
-async function reconnectExtraNetworks(containerId, originalNetworks, primaryNetworkMode) {
-  const extra = Object.keys(originalNetworks || {}).filter((n) => n !== primaryNetworkMode);
-  for (const netName of extra) {
+// Alias und feste IP bleiben erhalten (lib/networks.js extraEndpoints).
+async function reconnectExtraNetworks(containerId, originalNetworks, primaryNetworkMode, { oldPrimary, oldId } = {}) {
+  const extra = networksLib.extraEndpoints(originalNetworks, { oldPrimary: oldPrimary ?? primaryNetworkMode, newPrimary: primaryNetworkMode, oldId });
+  for (const { name: netName, EndpointConfig } of extra) {
     try {
-      await docker.getNetwork(netName).connect({ Container: containerId });
+      await docker.getNetwork(netName).connect({ Container: containerId, EndpointConfig });
     } catch (e) {
       console.warn(`[UPDATE] Konnte Netzwerk '${netName}' nicht wieder verbinden:`, e.message);
     }
@@ -7612,6 +7614,9 @@ app.put(
   asyncHandler(async (req, res) => {
     const b = req.body || {};
     if (!b.image) { res.status(400); throw new Error('Image is required'); }
+    // vor dem Stoppen prüfen, sonst bliebe der Container bei Fehleingabe aus
+    const netMode = networksLib.networkMode(b.network);
+    await _assertNetworkExists(netMode);
 
     const oldC = docker.getContainer(req.params.id);
     const info = await oldC.inspect();
@@ -7655,11 +7660,14 @@ app.put(
         Binds: binds,
         RestartPolicy: { Name: b.restart || 'unless-stopped' },
         Privileged: !!b.privileged,
-        NetworkMode: b.network || 'bridge',
+        NetworkMode: netMode,
       },
     };
 
     const newC = await safeRecreateContainer(oldC, originalName, createOpts, wasRunning);
+    // Weitere Netze (über „Docker-Netze“ verbunden) gingen sonst verloren.
+    await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, createOpts.HostConfig.NetworkMode,
+      { oldPrimary: info.HostConfig?.NetworkMode, oldId: info.Id });
     const autoAssigned = resolvedPorts.filter(p => p._autoAssigned).map(p => ({ container: p.container, host: p.host }));
     res.json({ ok: true, id: newC.id, ...(autoAssigned.length ? { autoAssigned } : {}) });
   })
@@ -7705,6 +7713,8 @@ app.post(
       res.status(400);
       throw new Error('Image ist erforderlich');
     }
+    const netMode = networksLib.networkMode(b.network);
+    await _assertNetworkExists(netMode);
 
     if (b.pull) {
       await pullImageTask(b.image);
@@ -7745,10 +7755,12 @@ app.post(
         PortBindings: portBindings,
         Binds: binds,
         RestartPolicy: { Name: b.restart || 'unless-stopped' },
+        // bridge, host, none, container:… oder ein eigenes Docker-Netz
+        NetworkMode: netMode,
       },
     };
 
-    const container = await docker.createContainer(createOpts);
+    const container = await docker.createContainer(createOpts).catch((e) => { throw _dockerErr(e); });
     await container.start();
 
     // Auto-firewall: open host ports in UFW for the new container (best-effort).
@@ -7854,6 +7866,108 @@ app.delete(
 app.post('/api/images/prune', requireAdmin, asyncHandler(async (req, res) => {
   const result = await docker.pruneImages({ filters: JSON.stringify({ dangling: ['true'] }) });
   res.json({ ok: true, deleted: result.ImagesDeleted?.length || 0, freed: result.SpaceReclaimed || 0 });
+}));
+
+// ---------------------------------------------------------------------------
+// Docker-Netze – lesen für alle, ändern nur Admins
+// ---------------------------------------------------------------------------
+
+// Docker-Fehler mit lesbarer Meldung und passendem Status weiterreichen.
+function _dockerErr(e) {
+  const msg = e?.json?.message || e?.reason || e?.message || 'Docker-Fehler';
+  const err = new Error(msg.replace(/^\(HTTP code \d+\)\s*[^-]*-\s*/, ''));
+  err.statusCode = e?.statusCode && e.statusCode < 500 ? e.statusCode : (e?.statusCode === 500 ? 400 : 500);
+  return err;
+}
+
+// Eigenes Netz als Netzwerk-Modus: vorher prüfen, ob es das gibt – sonst
+// legt Docker den Container an und scheitert erst beim Start.
+async function _assertNetworkExists(mode) {
+  if (['bridge', 'host', 'none', 'default'].includes(mode) || mode.startsWith('container:')) return;
+  const ok = await docker.getNetwork(mode).inspect().then(() => true, (e) => (e?.statusCode === 404 ? false : true));
+  if (!ok) { const e = new Error(`Das Netz „${mode}“ gibt es nicht. Leg es unter Netzwerk › Docker-Netze an oder wähl ein anderes.`); e.statusCode = 400; throw e; }
+}
+
+async function _networkModels(withContainers) {
+  const [list, containers] = await Promise.all([
+    docker.listNetworks(),
+    docker.listContainers({ all: true }).catch(() => []),
+  ]);
+  // listNetworks liefert die Container nicht mit; inspect je Netz schon.
+  const full = await Promise.all(list.map((n) => docker.getNetwork(n.Id).inspect().catch(() => n)));
+  const models = full.map((n) => networksLib.toModel(n, containers))
+    .sort((a, b) => (a.origin.kind === 'system') - (b.origin.kind === 'system') || a.name.localeCompare(b.name));
+  return withContainers ? { models, containers } : models;
+}
+
+async function _findNetwork(idOrName) {
+  const all = await _networkModels();
+  return { all, net: all.find((n) => n.id === idOrName || n.name === idOrName) || null };
+}
+
+app.get('/api/networks', requireAuth, asyncHandler(async (req, res) => {
+  // ?brief=1: nur Name, Art, Subnetz, Herkunft (Auswahl im Container-Dialog)
+  if (req.query.brief === '1') {
+    const list = await docker.listNetworks();
+    const networks = list.map((n) => networksLib.toModel({ ...n, Containers: {} }))
+      .map(({ id, name, driver, internal, origin, subnets, canConnect }) => ({ id, name, driver, internal, origin, subnets, canConnect }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return res.json({ networks });
+  }
+  const { models, containers } = await _networkModels(true);
+  const out = { networks: models };
+  // Nur für Admins: Netzwerkkarten (Macvlan) und Container, die sich
+  // verbinden lassen (nicht Hearth selbst, nicht host/none/container:).
+  if (req.session.role === 'admin') {
+    out.interfaces = networksLib.hostInterfaces(os.networkInterfaces());
+    out.candidates = networksLib.candidates(containers);
+  }
+  res.json(out);
+}));
+
+app.post('/api/networks', requireAdmin, asyncHandler(async (req, res) => {
+  const existing = await _networkModels();
+  const opts = networksLib.planCreate(req.body, { existing, ifaces: networksLib.hostInterfaces(os.networkInterfaces()) });
+  const created = await docker.createNetwork(opts).catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true, id: created.id, name: opts.Name });
+}));
+
+app.delete('/api/networks/:id', requireAdmin, asyncHandler(async (req, res) => {
+  const { net } = await _findNetwork(req.params.id);
+  networksLib.assertDeletable(net);
+  await docker.getNetwork(net.id).remove().catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true });
+}));
+
+// Aufräumen: ?dry=1 liefert nur die Liste. Gelöscht wird nur, was Hearth
+// selbst als unbenutzt sieht (keine System-Netze), nicht docker network prune.
+app.post('/api/networks/prune', requireAdmin, asyncHandler(async (req, res) => {
+  const list = networksLib.unused(await _networkModels());
+  if (req.query.dry === '1') return res.json({ networks: list.map((n) => ({ id: n.id, name: n.name, origin: n.origin })) });
+  const removed = [];
+  const failed = [];
+  for (const n of list) {
+    try { await docker.getNetwork(n.id).remove(); removed.push(n.name); }
+    catch (e) { failed.push({ name: n.name, error: _dockerErr(e).message }); }
+  }
+  res.json({ ok: true, removed, failed });
+}));
+
+app.post('/api/networks/:id/connect', requireAdmin, asyncHandler(async (req, res) => {
+  const { net } = await _findNetwork(req.params.id);
+  const ref = String(req.body?.container || '');
+  const ins = ref ? await docker.getContainer(ref).inspect().catch(() => null) : null;
+  if (ins) ins.name = (ins.Name || '').replace(/^\//, '');
+  const ep = networksLib.planConnect(net, ins, req.body);
+  await docker.getNetwork(net.id).connect({ Container: ins.Id, EndpointConfig: ep }).catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true });
+}));
+
+app.post('/api/networks/:id/disconnect', requireAdmin, asyncHandler(async (req, res) => {
+  const { net } = await _findNetwork(req.params.id);
+  const m = networksLib.assertDisconnectable(net, String(req.body?.container || ''));
+  await docker.getNetwork(net.id).disconnect({ Container: m.id, Force: false }).catch((e) => { throw _dockerErr(e); });
+  res.json({ ok: true });
 }));
 
 // ---------------------------------------------------------------------------

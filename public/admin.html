@@ -57,6 +57,7 @@
           <a class="nav-item" href="#proxy" data-view="proxy"><svg class="icon" viewBox="0 0 16 16"><path d="M2 8h9M8 4l4 4-4 4"/><path d="M14 3v10"/></svg><span data-i18n="proxy.tab">Reverse Proxy</span></a>
           <a class="nav-item" href="#firewall" data-view="firewall"><svg class="icon" viewBox="0 0 16 16"><path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg><span data-i18n="firewall.tab">Firewall</span></a>
           <a class="nav-item" href="#vpn" data-view="vpn"><svg class="icon" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 016 0v2"/></svg><span>VPN</span></a>
+          <a class="nav-item" href="#networks" data-view="networks"><svg class="icon" viewBox="0 0 16 16"><rect x="6" y="1.5" width="4" height="3.5" rx="1"/><rect x="1.5" y="11" width="4" height="3.5" rx="1"/><rect x="10.5" y="11" width="4" height="3.5" rx="1"/><path d="M8 5v3M3.5 11V8h9v3"/></svg><span data-i18n="net.tab">Docker-Netze</span></a>
         </div>
         <div class="nav-group">
           <div class="nav-label" data-i18n="nav.groupSystem">System</div>
@@ -541,6 +542,115 @@
                   <button class="btn primary sm" id="vpn-settings-save-btn" data-i18n="settings.save">Speichern</button>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- Docker-Netze (public/js/networks.js) -->
+          <section class="view" id="view-networks">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="net.title">Docker-Netze</h1>
+                <p class="page-sub" id="net-sub"></p>
+              </div>
+              <div class="page-actions">
+                <button class="btn" id="net-prune-btn" data-admin-only data-i18n="net.prune">Ungenutzte löschen</button>
+                <button class="btn primary has-fab" id="net-add-btn" data-admin-only data-i18n="net.add">Netz anlegen</button>
+              </div>
+            </div>
+            <p class="caption page-caption" data-i18n="net.intro">Container im selben Netz erreichen sich über ihren Namen. Ein Container kann in mehreren Netzen sein.</p>
+            <div class="list" id="net-list"></div>
+
+            <!-- Netz: Container darin, verbinden, trennen -->
+            <div class="modal-backdrop" id="modal-net">
+              <div class="modal" style="max-width:560px">
+                <div class="modal-head">
+                  <h3 id="net-d-title">Netz</h3>
+                  <button class="iconbtn" data-close data-i18n-aria-label="misc.close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+                </div>
+                <div class="modal-body">
+                  <dl class="net-facts" id="net-d-facts"></dl>
+                  <h4 class="net-h" data-i18n="net.members">Container in diesem Netz</h4>
+                  <div id="net-d-members"></div>
+                  <form class="net-connect" id="net-d-connect" data-admin-only>
+                    <h4 class="net-h" data-i18n="net.connectTitle">Container verbinden</h4>
+                    <div class="field">
+                      <label for="net-c-container" data-i18n="net.container">Container</label>
+                      <select class="input" id="net-c-container" required></select>
+                    </div>
+                    <div class="net-row">
+                      <div class="field">
+                        <label for="net-c-alias" data-i18n="net.alias">Weiterer Name (optional)</label>
+                        <input class="input mono" id="net-c-alias" autocomplete="off" spellcheck="false" placeholder="db" />
+                      </div>
+                      <div class="field" id="net-c-ip-field">
+                        <label for="net-c-ip" data-i18n="net.fixedIp">Feste IP (optional)</label>
+                        <input class="input mono" id="net-c-ip" autocomplete="off" spellcheck="false" inputmode="decimal" />
+                      </div>
+                    </div>
+                    <p class="caption" data-i18n="net.connectHint">Der Container läuft dabei weiter. Wenn Hearth ihn neu erstellt (Update oder Bearbeiten), bleibt die Verbindung samt weiterem Namen und fester IP.</p>
+                    <div class="net-actions"><button class="btn primary sm" type="submit" data-i18n="net.connect">Verbinden</button></div>
+                  </form>
+                </div>
+                <div class="modal-foot" style="justify-content:space-between">
+                  <button class="btn danger sm" type="button" id="net-d-delete" data-admin-only data-i18n="net.delete">Netz löschen</button>
+                  <button class="btn ghost" data-close data-i18n="misc.close">Schließen</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Netz anlegen -->
+            <div class="modal-backdrop" id="modal-net-create">
+              <form class="modal" style="max-width:480px" id="net-create-form">
+                <div class="modal-head">
+                  <h3 data-i18n="net.add">Netz anlegen</h3>
+                  <button class="iconbtn" type="button" data-close data-i18n-aria-label="misc.close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+                </div>
+                <div class="modal-body">
+                  <div class="field">
+                    <label for="net-n-name" data-i18n="net.name">Name</label>
+                    <input class="input mono" id="net-n-name" required maxlength="63" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" autocomplete="off" spellcheck="false" placeholder="apps" />
+                  </div>
+                  <fieldset class="field net-type">
+                    <legend data-i18n="net.type">Art</legend>
+                    <label class="net-opt"><input type="radio" name="net-n-driver" value="bridge" checked>
+                      <span><strong data-i18n="net.bridge">Bridge</strong><span class="caption" data-i18n="net.bridgeHint">Eigenes, internes Netz auf dem Server. Passt fast immer.</span></span></label>
+                    <label class="net-opt"><input type="radio" name="net-n-driver" value="macvlan">
+                      <span><strong data-i18n="net.macvlan">Macvlan</strong><span class="caption" data-i18n="net.macvlanHint">Container bekommen eine eigene Adresse in deinem Heimnetz, wie ein eigenes Gerät.</span></span></label>
+                  </fieldset>
+                  <div class="field" id="net-n-parent-field" hidden>
+                    <label for="net-n-parent" data-i18n="net.parent">Netzwerkkarte</label>
+                    <select class="input" id="net-n-parent"></select>
+                  </div>
+                  <div class="net-row">
+                    <div class="field">
+                      <label for="net-n-subnet" data-i18n="net.subnet">Subnetz</label>
+                      <input class="input mono" id="net-n-subnet" autocomplete="off" spellcheck="false" placeholder="10.20.0.0/24" />
+                    </div>
+                    <div class="field">
+                      <label for="net-n-gateway" data-i18n="net.gateway">Gateway</label>
+                      <input class="input mono" id="net-n-gateway" autocomplete="off" spellcheck="false" inputmode="decimal" placeholder="10.20.0.1" />
+                    </div>
+                  </div>
+                  <p class="caption" id="net-n-auto" data-i18n="net.autoHint">Leer lassen: Docker sucht ein freies Subnetz aus.</p>
+                  <div class="field" id="net-n-range-field" hidden>
+                    <label for="net-n-range" data-i18n="net.ipRange">Adressbereich für Container</label>
+                    <input class="input mono" id="net-n-range" autocomplete="off" spellcheck="false" placeholder="192.168.1.192/27" />
+                    <p class="caption" data-i18n="net.ipRangeHint">Nimm einen Bereich, den dein Router nicht selbst vergibt (DHCP), sonst gibt es doppelte Adressen.</p>
+                  </div>
+                  <div class="s-row net-internal" id="net-n-internal-row">
+                    <div>
+                      <div class="s-label" data-i18n="net.internal">Ohne Internet</div>
+                      <div class="s-sub" data-i18n="net.internalHint">Container in diesem Netz erreichen nur einander, nicht das Internet. Gut für Datenbanken.</div>
+                    </div>
+                    <label class="toggle"><input type="checkbox" id="net-n-internal"><span class="toggle-track"></span></label>
+                  </div>
+                  <div class="note warn" id="net-n-macvlan-note" hidden><div class="note-text" data-i18n="net.macvlanNote">Der Server selbst erreicht Container in einem Macvlan-Netz nicht direkt, andere Geräte im Heimnetz schon. Das ist eine Eigenheit von Macvlan.</div></div>
+                </div>
+                <div class="modal-foot" style="justify-content:space-between">
+                  <button class="btn ghost" type="button" data-close data-i18n="modal.cancel">Abbrechen</button>
+                  <button class="btn primary sm" type="submit" data-i18n="net.create">Anlegen</button>
+                </div>
+              </form>
             </div>
           </section>
 
@@ -1432,6 +1542,14 @@
             </select>
           </div>
 
+          <div class="field">
+            <label for="c-network" data-i18n="cd.networkMode">Netzwerk-Modus</label>
+            <select class="input" id="c-network" data-net-hint="c-network-hint">
+              <option value="bridge">bridge</option>
+            </select>
+            <p class="hint net-mode-hint" id="c-network-hint"></p>
+          </div>
+
           <div class="field" style="flex-direction:row;align-items:center;gap:10px">
             <input type="checkbox" id="c-pull" checked style="width:auto" />
             <label for="c-pull" style="margin:0" data-i18n="modal.pullFirst">Image vorher ziehen (docker pull)</label>
@@ -1554,12 +1672,13 @@
             <div class="cd-section">
               <div class="cd-section-title" data-i18n="cd.sectionNetwork">Network</div>
               <div class="field">
-                <label data-i18n="cd.networkMode">Network Mode</label>
-                <select class="input" id="cd-network">
+                <label for="cd-network" data-i18n="cd.networkMode">Netzwerk-Modus</label>
+                <select class="input" id="cd-network" data-net-hint="cd-network-hint">
                   <option value="bridge">bridge</option>
                   <option value="host">host</option>
                   <option value="none">none</option>
                 </select>
+                <p class="hint net-mode-hint" id="cd-network-hint"></p>
               </div>
               <div class="field" style="margin-bottom:0">
                 <label data-i18n="cd.portMappings">Port Mappings (Host → Container · Protocol)</label>
@@ -2786,6 +2905,7 @@
     <script src="/js/notify-settings.js"></script>
     <script src="/js/port-find.js"></script>
     <script src="/js/disk-manager.js"></script>
+    <script src="/js/networks.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>

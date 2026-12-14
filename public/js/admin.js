@@ -7,8 +7,8 @@ if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang
 // Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
 // Adresse (#containers …), damit Zurück und Neu laden funktionieren.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
-const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn'];
+const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'networks', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
+const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn', 'networks'];
 const VIEW_LOADERS = {
   overview:   () => { renderOverview(); loadVpnStale(); },
   containers: () => { loadContainers(); loadStackGroups(); },
@@ -18,6 +18,7 @@ const VIEW_LOADERS = {
   proxy:      () => loadProxyAllViews(),
   firewall:   () => loadFirewall(),
   vpn:        () => loadVpn(),
+  networks:   () => loadNetworks(),
   settings:   () => openSettings(),
   'theme-editor': () => loadThemeEditor(),
   community:  () => loadHub(),
@@ -93,7 +94,7 @@ document.getElementById('mtabs').addEventListener('click', (e) => {
 
 function openMoreSheet() {
   const items = [
-    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'],
+    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['networks', t('net.tab')],
     ['files', t('tab.files')], ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
   ];
   const list = document.getElementById('more-list');
@@ -106,7 +107,7 @@ function openMoreSheet() {
 }
 
 // "+" unten rechts (Handy): löst den Primärknopf der Seite aus
-const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn' };
+const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn', networks: 'net-add-btn' };
 function updateFab(name) {
   const fab = document.getElementById('fab');
   const id = FAB_TARGET[name];
@@ -566,17 +567,8 @@ function populateEditForm(ins) {
 
   // Network mode (strip leading / for custom networks)
   const nm = ins.HostConfig?.NetworkMode || 'bridge';
-  const netSel = document.getElementById('cd-network');
-  const knownNets = ['bridge','host','none'];
-  if (!knownNets.includes(nm)) {
-    // Custom network — add as option if not there
-    if (![...netSel.options].some((o) => o.value === nm)) {
-      const opt = document.createElement('option');
-      opt.value = nm; opt.textContent = nm;
-      netSel.appendChild(opt);
-    }
-  }
-  netSel.value = nm;
+  // bridge/host/none und alle eigenen Docker-Netze (public/js/networks.js)
+  fillNetworkSelect(document.getElementById('cd-network'), nm);
 
   // Hearth-Labels
   const l = ins.Config?.Labels || {};
@@ -1493,6 +1485,7 @@ document.getElementById('new-container').addEventListener('click', () => {
   );
   document.getElementById('c-ports').appendChild(portRow());
   document.getElementById('c-pull').checked = true;
+  fillNetworkSelect(document.getElementById('c-network'), 'bridge');
   // Icon-Vorschau zurücksetzen
   ['c-icon-preview', 'c-icon-preview-sm'].forEach((id) => {
     const el = document.getElementById(id); if (el) el.innerHTML = ICON_WHALE;
@@ -1533,6 +1526,7 @@ document.getElementById('c-submit').addEventListener('click', async () => {
     image,
     name: document.getElementById('c-name').value.trim(),
     restart: document.getElementById('c-restart').value,
+    network: document.getElementById('c-network').value || 'bridge',
     pull: document.getElementById('c-pull').checked,
     ports: collect('c-ports', (p) => (p.container ? { host: p.host, container: p.container, proto: p.proto || 'tcp' } : null)),
     volumes: collect('c-vols', (v) =>
@@ -2870,9 +2864,10 @@ function tokenizeRun(str) {
 }
 
 function parseDockerRun(cmd) {
+  // --name=x, --net=host, --env=K=V … wie „--flag wert“ behandeln
   const tokens = tokenizeRun(
     cmd.replace(/^(?:sudo\s+)?docker\s+(?:container\s+)?run\s+/, '').trim()
-  );
+  ).flatMap((tok) => (/^--[a-z-]+=/.test(tok) ? [tok.slice(0, tok.indexOf('=')), tok.slice(tok.indexOf('=') + 1)] : [tok]));
   const r = { image: '', name: '', ports: [], volumes: [], env: [], restart: 'unless-stopped', privileged: false, labels: [], hostname: '', network: 'bridge' };
   const NEEDS_VAL = { '-p': 'port', '--publish': 'port', '-v': 'vol', '--volume': 'vol', '-e': 'env', '--env': 'env', '--name': 'name', '--restart': 'restart', '-h': 'hn', '--hostname': 'hn', '--network': 'net', '--net': 'net', '-l': 'label', '--label': 'label', '--memory': 'skip', '-m': 'skip', '--cpus': 'skip' };
   const IGNORE   = new Set(['-d', '--detach', '-it', '-i', '-t', '--rm', '-P', '--read-only', '--init']);
@@ -2947,6 +2942,9 @@ function parseDockerCompose(yaml) {
       if (key === 'image')      r.image     = val;
       if (key === 'restart')    r.restart   = val;
       if (key === 'privileged') r.privileged = val === 'true';
+      if (key === 'network_mode' && val) r.network = val.replace(/^service:/, 'container:');
+      // networks: [a, b] in einer Zeile
+      if (key === 'networks' && /^\[.+\]$/.test(val) && !r.network) r.network = val.slice(1, -1).split(',')[0].trim().replace(/^["']|["']$/g, '');
     } else if (trimmed.startsWith('- ')) {
       const val = trimmed.slice(2).trim().replace(/^["']|["']$/g, '');
       if (curSec === 'ports') {
@@ -2961,6 +2959,8 @@ function parseDockerCompose(yaml) {
       } else if (curSec === 'labels') {
         const idx = val.indexOf('=');
         if (idx >= 0) r.labels.push({ key: val.slice(0, idx), value: val.slice(idx + 1) });
+      } else if (curSec === 'networks' && !r.network) {
+        r.network = val;
       }
     } else if (indent === serviceIndent + 4 && !trimmed.startsWith('-')) {
       // key: value map format (e.g. under environment:)
@@ -2970,6 +2970,7 @@ function parseDockerCompose(yaml) {
         const v = trimmed.slice(colon + 1).trim().replace(/^["']|["']$/g, '');
         if (curSec === 'environment') r.env.push({ key: k, value: v });
         if (curSec === 'labels')      r.labels.push({ key: k, value: v });
+        if (curSec === 'networks' && !r.network) r.network = k;
       }
     }
   }
@@ -2984,6 +2985,7 @@ function fillCreateForm(data) {
   // Restart
   const rs = document.getElementById('c-restart');
   if (data.restart && [...rs.options].some((o) => o.value === data.restart)) rs.value = data.restart;
+  fillNetworkSelect(document.getElementById('c-network'), data.network || 'bridge');
 
   // Ports
   const pb = document.getElementById('c-ports'); pb.innerHTML = '';
