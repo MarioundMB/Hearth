@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   var LEVELS = ['quiet', 'normal', 'important', 'critical'];
-  var EVENTS = ['container', 'updates', 'updateDone', 'cert', 'resources', 'login', 'vpn'];
+  var EVENTS = ['container', 'updates', 'updateDone', 'cert', 'resources', 'login', 'vpn', 'backup'];
   var ID_KEY = 'hearth-push-id';
   var HINT_KEY = 'hearth-install-hint';
   var view = null;
@@ -338,7 +338,7 @@
     params.delete('go');
     var q = params.toString();
     history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
-    var cat = { updates: 'updates', security: 'security', notifications: 'notifications' }[go];
+    var cat = { updates: 'updates', security: 'security', notifications: 'notifications', backup: 'backup' }[go];
     if (cat) { showView('settings'); if (typeof openSettingsCat === 'function') openSettingsCat(cat); return; }
     var m = /^(logs|container|vpn):(.+)$/.exec(go);
     if (!m) return;
