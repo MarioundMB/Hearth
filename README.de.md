@@ -215,6 +215,8 @@ UFW-Regeln direkt aus dem Admin-Panel verwalten:
 
 Build-Cache und veraltete Images werden nach jedem Update automatisch bereinigt.
 
+**Entwicklermodus:** Updates kommen aus `main`. Einen anderen Branch (z. B. zum Testen) wählst du nur im Entwicklermodus: 7-mal auf die Versionsnummer unter Einstellungen › System tippen und mit deinem Passwort bestätigen. Ausschalten setzt den Branch zurück auf `main`.
+
 **Manuelles Update** (z.B. wenn das Panel selbst nicht erreichbar ist):
 ```bash
 cd ~/hearth && git fetch origin && git reset --hard origin/main && docker compose up -d --build hearth

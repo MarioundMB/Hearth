@@ -1449,7 +1449,7 @@ document.querySelectorAll('.modal-backdrop').forEach((m) =>
 // des Update-Branches. Ausschalten setzt den Branch auf main zurück.
 let _devMode = false;
 const DEV_TAPS = 7;
-let _devTaps = 0, _devTapTimer = null;
+let _devTaps = 0, _devTapTimer = null, _devToast = null;
 function applyDevMode(on) {
   _devMode = on;
   const row = document.getElementById('s-branch-row');
@@ -1470,7 +1470,8 @@ document.getElementById('s-version')?.addEventListener('click', async () => {
   _devTapTimer = setTimeout(() => { _devTaps = 0; }, 3000);
   _devTaps++;
   const left = DEV_TAPS - _devTaps;
-  if (left > 0) { if (left <= 3) toast(t(left === 1 ? 'devmode.left1' : 'devmode.left', { n: left })); return; }
+  _devToast?.remove(); _devToast = null;
+  if (left > 0) { if (left <= 3) _devToast = toast(t(left === 1 ? 'devmode.left1' : 'devmode.left', { n: left })); return; }
   _devTaps = 0;
   const pw = await hearthConfirm({ title: t('devmode.title'), text: t('devmode.text'), password: t('devmode.password'), confirm: t('devmode.on'), danger: false });
   if (!pw) return;

@@ -49,6 +49,7 @@ function toast(msg, type = 'ok') {
     el.style.transform = 'translateX(20px)';
     setTimeout(() => el.remove(), 300);
   }, 3600);
+  return el;
 }
 
 function fmtBytes(n) {

@@ -5,7 +5,14 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-14
+
+Alles aus den Beta-Versionen 1.7.0-beta.1 bis beta.6 ist jetzt in `main`.
+
 ### Added
+- **Entwicklermodus:** Einen anderen Update-Branch als `main` kannst du
+  nur noch im Entwicklermodus wählen. Zum Einschalten tippst du 7-mal auf die Versionsnummer unter
+  Einstellungen › System und bestätigst mit deinem Passwort (nur Admins). Ausschalten setzt den Branch zurück auf `main`.
 - **Backup** (Einstellungen › Backup): Hearth sichert seine Einstellungen und die Ordner, die du
   auswählst, auf einen Server deiner Wahl.
   - Ziele: Google Drive (Token aus `rclone authorize "drive"`), iCloud Drive (Apple-ID, Passwort,
@@ -158,6 +165,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Gibt es das Netz nicht, lehnt Hearth vorher ab, statt einen halb angelegten Container zu hinterlassen.
 
 ### Changed
+- Weniger Last im Hintergrund (übernommen aus `feature/async-stack-deploy`): Der Monitor fragt die
+  Laufwerke höchstens alle 12 s und die Docker-Version einmal pro Stunde ab und pausiert, solange
+  der Tab im Hintergrund ist. Die Containerliste wird nur neu gezeichnet, wenn sich etwas geändert
+  hat. Proxy-Logs lesen nur noch das Ende der Datei, die Proxy-Statistik zählt Zeilen gestreamt.
 - Die automatische Port-Wahl beim Anlegen (App-Store, neuer Container) zählt jetzt auch Ports
   gestoppter Container und Ports, auf denen auf dem Server schon etwas hört. Mehrere Ports in einem
   Container bekommen nicht mehr denselben Ersatzport. Beim Bearbeiten behält ein Container seine
@@ -179,6 +190,11 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Banner und Social-Preview im Repository zeigen das neue Logo.
 
 ### Fixed
+- **RAID verwalten:** Stoppen, Laufwerk hinzufügen, Laufwerk als defekt markieren und entfernen
+  liefen über Shell-Befehle ohne Prüfung. Jetzt gelten dieselben Regeln wie beim Anlegen: kein
+  Systemlaufwerk, nichts in Benutzung, eine Aktion gleichzeitig, Eintrag im Protokoll. Ein
+  eingehängtes Array lässt sich nicht stoppen, entfernen geht nur bei defekten oder Ersatz-Laufwerken.
+  Die Auswahl beim Hinzufügen zeigt nur freie Laufwerke; alle Texte sind übersetzt.
 - **RAID anlegen** (#23): Das Array hieß nach einem Neustart oft `md127` statt `md0`, weil Hearth
   das initramfs nicht erneuert hat. Zusätzlich hängte `mdadm --detail --scan | tee -a` bei jedem
   Array alle Arrays an `mdadm.conf` an, sodass doppelte Zeilen entstanden. Jetzt:
@@ -254,6 +270,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Benutzer) startete es nicht und lief in einer Neustart-Schleife.
 
 ### Migration
+- Neues Feld `devMode`. Wer schon einen anderen Branch als `main` eingestellt hatte (z. B. `beta`),
+  ist danach im Entwicklermodus und behält seinen Branch. Gibt es den Branch auf GitHub nicht mehr,
+  wechselt Hearth beim nächsten Update-Check wie bisher auf `main`.
 - Neues Feld `backup` (aus, kein Server, täglich 03:00, Hearth-Einstellungen, 7 Sicherungen
   behalten) und `schedulerState.backup`. Die Zugangsdaten für rclone schreibt Hearth erst beim
   Speichern eines Servers nach `hearth.backup-rclone.conf` (Modus 600) neben die Konfiguration.
