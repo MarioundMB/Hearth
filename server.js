@@ -55,6 +55,7 @@ const notifyLib = require('./lib/notify');
 const { createContainerWatch } = require('./lib/container-watch');
 const portsLib = require('./lib/ports');
 const disksLib = require('./lib/disks');
+const mountsLib = require('./lib/mounts');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -7843,37 +7844,41 @@ app.get(
   '/api/files/volumes',
   requireAuth,
   asyncHandler(async (req, res) => {
-    let entries = [];
+    // Echte Laufwerke statt Ordner der obersten Ebene (siehe lib/mounts.js).
+    // HEARTH_MOUNTINFO nur für Tests.
+    let info = '';
     try {
-      entries = await fsp.readdir(FILES_ROOT, { withFileTypes: true });
+      info = await fsp.readFile(process.env.HEARTH_MOUNTINFO || '/proc/self/mountinfo', 'utf8');
     } catch (_) {}
-    const volumes = await Promise.all(
-      entries
-        .filter((e) => e.isDirectory())
-        .map(async (e) => {
-          const p = path.join(FILES_ROOT, e.name);
-          let used = 0, total = 0;
-          try {
-            await new Promise((resolve) => {
-              execFile('df', ['-k', p], (err, stdout) => {
-                if (!err && stdout) {
-                  const lines = stdout.trim().split('\n');
-                  const parts = lines[lines.length - 1].trim().split(/\s+/);
-                  if (parts.length >= 3) {
-                    total = parseInt(parts[1]) * 1024 || 0;
-                    used  = parseInt(parts[2]) * 1024 || 0;
-                  }
-                }
-                resolve();
-              });
-            });
-          } catch (_) {}
-          return { name: e.name, path: '/' + e.name, used, total };
-        })
-    );
-    res.json({ volumes });
+    const drives = mountsLib.drivesUnder(mountsLib.parseMountinfo(info), FILES_ROOT);
+    const volumes = await Promise.all(drives.map(async (d) => {
+      const s = await _statfsQuick(d.mount);
+      return {
+        name: d.name,
+        path: d.path,
+        root: d.root,
+        fstype: d.fstype,
+        used: s ? s.used : 0,
+        total: s ? s.total : 0,
+      };
+    }));
+    res.json({ volumes, filesRoot: FILES_ROOT });
   })
 );
+
+// statfs mit Zeitlimit: ein hängender Netzwerk-Mount (NFS, SMB) soll die
+// Seitenleiste nicht blockieren. Liefert { total, used } in Byte oder null.
+function _statfsQuick(p, ms = 2000) {
+  if (typeof fsp.statfs !== 'function') return Promise.resolve(null);
+  let timer;
+  return Promise.race([
+    fsp.statfs(p).then((s) => ({
+      total: s.blocks * s.bsize,
+      used: (s.blocks - s.bfree) * s.bsize,
+    })).catch(() => null),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 // ---------------------------------------------------------------------------
 // Statisches Frontend

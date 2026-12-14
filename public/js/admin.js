@@ -965,9 +965,13 @@ document.getElementById('crumbs').addEventListener('click', (e) => {
 });
 
 function updateSidebarActive() {
-  document.querySelectorAll('.fm-vol-item').forEach((item) => {
+  const items = [...document.querySelectorAll('.fm-vol-item')];
+  const inside = (vp) => currentPath === vp || currentPath.startsWith(vp + '/');
+  // Die Wurzel ist nur aktiv, wenn man in keinem anderen Laufwerk steckt.
+  const inDrive = items.some((i) => !i.dataset.volRoot && inside(i.dataset.volPath));
+  items.forEach((item) => {
     const vp = item.dataset.volPath;
-    item.classList.toggle('active', vp && (currentPath === vp || currentPath.startsWith(vp + '/')));
+    item.classList.toggle('active', item.dataset.volRoot ? !inDrive : !!vp && inside(vp));
   });
 }
 
@@ -985,11 +989,18 @@ async function loadVolumes() {
       const bar = v.total > 0
         ? `<div class="fm-vol-bar"><div class="fm-vol-bar-fill" style="width:${pct}%"></div></div>`
         : '';
-      const isActive = currentPath === v.path || currentPath.startsWith(v.path + '/');
-      return `<div class="fm-vol-item${isActive ? ' active' : ''}" data-vol-path="${esc(v.path)}">
+      // Die Wurzel ist bei FILES_ROOT=/host die Systemplatte, sonst einfach „Alle Dateien“.
+      const name = v.root
+        ? t(data.filesRoot === '/host' ? 'files.vol.system' : 'files.vol.root')
+        : v.name;
+      const isActive = v.root
+        ? !data.volumes.some((o) => !o.root && (currentPath === o.path || currentPath.startsWith(o.path + '/')))
+        : currentPath === v.path || currentPath.startsWith(v.path + '/');
+      const tip = v.root ? data.filesRoot : v.path + (v.fstype ? ' · ' + v.fstype : '');
+      return `<div class="fm-vol-item${isActive ? ' active' : ''}" data-vol-path="${esc(v.path)}" data-vol-root="${v.root ? '1' : ''}" title="${esc(tip)}">
         ${ico('hdd', 'icon fm-vol-icon')}
         <div class="fm-vol-info">
-          <div class="fm-vol-name">${esc(v.name)}</div>
+          <div class="fm-vol-name">${esc(name)}</div>
           ${usedStr ? `<div class="fm-vol-usage">${usedStr}</div>` : ''}
           ${bar}
         </div>

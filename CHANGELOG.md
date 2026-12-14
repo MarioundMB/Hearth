@@ -145,6 +145,12 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Fehleingaben bekamen den Status 500 statt 400 („Image ist erforderlich“, „Ordner haben keinen
   Textinhalt“, „Quelle und Ziel sind identisch“ usw.). Sie kommen jetzt als 400 mit ihrer Meldung;
   echte Serverfehler bleiben 500.
+- Dateimanager: Die Seitenleiste „Volumes“ zeigte jeden Ordner der obersten Ebene mit dem Füllstand
+  der Platte, auf der er liegt. Bei `FILES_ROOT=/host` stand so überall die Systemplatte, und
+  Platten, die tiefer eingehängt sind (`/mnt/daten`, `/media/usb`, `/raid`), fehlten. Sie heißt jetzt
+  „Laufwerke“ und zeigt die Wurzel plus jedes echte eingehängte Dateisystem darunter, je Gerät
+  einmal, mit eigenem Füllstand. Boot-Partitionen, Docker-, Snap- und Systemdateisysteme bleiben
+  draußen; ein hängender Netzwerk-Mount blockiert die Liste nicht.
 
 ### Migration
 - Partitionsmanager: keine neuen Config-Felder. Vor jeder Änderung an `/etc/fstab` legt Hearth

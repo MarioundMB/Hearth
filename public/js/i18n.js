@@ -18,6 +18,8 @@
 
 const I18N = {
   de: {
+    "files.vol.system": "Systemplatte",
+    "files.vol.root": "Alle Dateien",
     "pm.createTitle": "Neue Partition auf {disk}",
     "pm.createText": "Im freien Bereich auf {disk} ({size}). Daten auf anderen Partitionen bleiben unberührt.",
     "pm.allFree": "Ganzen freien Bereich nutzen ({size})",
@@ -996,7 +998,7 @@ const I18N = {
     'files.renamePrompt': 'Neuer Name:',
     'files.confirmRemove': '„{name}" löschen?',
     'files.uploading': 'Lade {count} Datei(en) hoch…',
-    'files.volumes': 'Volumes',
+    'files.volumes': "Laufwerke",
     'files.upload': 'Hochladen',
     'files.copy': 'Kopieren',
     'files.cut': 'Ausschneiden',
@@ -1431,6 +1433,8 @@ const I18N = {
   },
 
   en: {
+    "files.vol.system": "System disk",
+    "files.vol.root": "All files",
     "pm.createTitle": "New partition on {disk}",
     "pm.createText": "In the free space on {disk} ({size}). Data on other partitions stays untouched.",
     "pm.allFree": "Use all free space ({size})",
@@ -2404,7 +2408,7 @@ const I18N = {
     'files.renamePrompt': 'New name:',
     'files.confirmRemove': 'Delete "{name}"?',
     'files.uploading': 'Uploading {count} file(s)…',
-    'files.volumes': 'Volumes',
+    'files.volumes': "Drives",
     'files.upload': 'Upload',
     'files.copy': 'Copy',
     'files.cut': 'Cut',
@@ -2809,6 +2813,8 @@ const I18N = {
   },
 
   ro: {
+    "files.vol.system": "Disc de sistem",
+    "files.vol.root": "Toate fișierele",
     "pm.createTitle": "Partiție nouă pe {disk}",
     "pm.createText": "În spațiul liber de pe {disk} ({size}). Datele de pe alte partiții rămân neatinse.",
     "pm.allFree": "Folosește tot spațiul liber ({size})",
@@ -3780,7 +3786,7 @@ const I18N = {
     'files.renamePrompt': 'Nume nou:',
     'files.confirmRemove': 'Ștergi „{name}"?',
     'files.uploading': 'Se încarcă {count} fișier(e)…',
-    'files.volumes': 'Volume',
+    'files.volumes': "Unități",
     'files.upload': 'Încarcă',
     'files.copy': 'Copiază',
     'files.cut': 'Taie',
@@ -4145,6 +4151,8 @@ const I18N = {
   },
 
   fr: {
+    "files.vol.system": "Disque système",
+    "files.vol.root": "Tous les fichiers",
     "pm.createTitle": "Nouvelle partition sur {disk}",
     "pm.createText": "Dans l’espace libre de {disk} ({size}). Les données des autres partitions restent intactes.",
     "pm.allFree": "Utiliser tout l’espace libre ({size})",
@@ -5116,7 +5124,7 @@ const I18N = {
     'files.renamePrompt': 'Nouveau nom :',
     'files.confirmRemove': 'Supprimer « {name} » ?',
     'files.uploading': 'Téléversement de {count} fichier(s)…',
-    'files.volumes': 'Volumes',
+    'files.volumes': "Disques",
     'files.upload': 'Envoyer',
     'files.copy': 'Copier',
     'files.cut': 'Couper',
@@ -5481,6 +5489,8 @@ const I18N = {
   },
 
   es: {
+    "files.vol.system": "Disco del sistema",
+    "files.vol.root": "Todos los archivos",
     "pm.createTitle": "Nueva partición en {disk}",
     "pm.createText": "En el espacio libre de {disk} ({size}). Los datos de otras particiones no se tocan.",
     "pm.allFree": "Usar todo el espacio libre ({size})",
@@ -6452,7 +6462,7 @@ const I18N = {
     'files.renamePrompt': 'Nuevo nombre:',
     'files.confirmRemove': '¿Eliminar „{name}"?',
     'files.uploading': 'Subiendo {count} archivo(s)…',
-    'files.volumes': 'Volúmenes',
+    'files.volumes': "Unidades",
     'files.upload': 'Subir',
     'files.copy': 'Copiar',
     'files.cut': 'Cortar',
@@ -6817,6 +6827,8 @@ const I18N = {
   },
 
   it: {
+    "files.vol.system": "Disco di sistema",
+    "files.vol.root": "Tutti i file",
     "pm.createTitle": "Nuova partizione su {disk}",
     "pm.createText": "Nello spazio libero di {disk} ({size}). I dati sulle altre partizioni restano intatti.",
     "pm.allFree": "Usa tutto lo spazio libero ({size})",
@@ -7788,7 +7800,7 @@ const I18N = {
     'files.renamePrompt': 'Nuovo nome:',
     'files.confirmRemove': 'Eliminare „{name}"?',
     'files.uploading': 'Caricamento di {count} file…',
-    'files.volumes': 'Volumi',
+    'files.volumes': "Unità",
     'files.upload': 'Carica',
     'files.copy': 'Copia',
     'files.cut': 'Taglia',
@@ -8154,6 +8166,8 @@ const I18N = {
   },
 
   pl: {
+    "files.vol.system": "Dysk systemowy",
+    "files.vol.root": "Wszystkie pliki",
     "pm.createTitle": "Nowa partycja na {disk}",
     "pm.createText": "W wolnym miejscu na {disk} ({size}). Dane na innych partycjach pozostają nietknięte.",
     "pm.allFree": "Użyj całego wolnego miejsca ({size})",
@@ -9125,7 +9139,7 @@ const I18N = {
     'files.renamePrompt': 'Nowa nazwa:',
     'files.confirmRemove': 'Usunąć „{name}"?',
     'files.uploading': 'Przesyłanie {count} pliku/ów…',
-    'files.volumes': 'Woluminy',
+    'files.volumes': "Dyski",
     'files.upload': 'Prześlij',
     'files.copy': 'Kopiuj',
     'files.cut': 'Wytnij',
@@ -9490,6 +9504,8 @@ const I18N = {
   },
 
   nl: {
+    "files.vol.system": "Systeemschijf",
+    "files.vol.root": "Alle bestanden",
     "pm.createTitle": "Nieuwe partitie op {disk}",
     "pm.createText": "In de vrije ruimte op {disk} ({size}). Gegevens op andere partities blijven onaangeroerd.",
     "pm.allFree": "Alle vrije ruimte gebruiken ({size})",
@@ -10461,7 +10477,7 @@ const I18N = {
     'files.renamePrompt': 'Nieuwe naam:',
     'files.confirmRemove': '„{name}" verwijderen?',
     'files.uploading': '{count} bestand(en) uploaden…',
-    'files.volumes': 'Volumes',
+    'files.volumes': "Schijven",
     'files.upload': 'Uploaden',
     'files.copy': 'Kopiëren',
     'files.cut': 'Knippen',
@@ -10826,6 +10842,8 @@ const I18N = {
   },
 
   pt: {
+    "files.vol.system": "Disco do sistema",
+    "files.vol.root": "Todos os arquivos",
     "pm.createTitle": "Nova partição em {disk}",
     "pm.createText": "No espaço livre de {disk} ({size}). Os dados noutras partições ficam intactos.",
     "pm.allFree": "Usar todo o espaço livre ({size})",
@@ -11797,7 +11815,7 @@ const I18N = {
     'files.renamePrompt': 'Novo nome:',
     'files.confirmRemove': 'Excluir „{name}"?',
     'files.uploading': 'Enviando {count} arquivo(s)…',
-    'files.volumes': 'Volumes',
+    'files.volumes': "Discos",
     'files.upload': 'Enviar',
     'files.copy': 'Copiar',
     'files.cut': 'Recortar',
