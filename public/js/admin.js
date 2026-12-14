@@ -6422,99 +6422,119 @@ function closeTerminal() {
 
 // ─── Software-RAID ────────────────────────────────────────────────────────────
 
+let _raidData = { arrays: [], mkfs: [] };
+let _raidPoll = null;
+
 async function loadRaidStatus() {
-  const avail = await api('GET', '/api/raid/available').catch(() => ({ available: false }));
-  document.getElementById('raid-unavailable').style.display = avail.available ? 'none' : '';
-  document.getElementById('raid-main').style.display        = avail.available ? ''    : 'none';
-  if (!avail.available) return;
-  const data = await api('GET', '/api/raid/status').catch(() => ({ arrays: [] }));
-  _renderRaidArrays(data.arrays || []);
+  _raidData = await api('GET', '/api/raid/status').catch(() => ({ available: false, arrays: [], mkfs: [] }));
+  document.getElementById('raid-unavailable').style.display = _raidData.available ? 'none' : '';
+  document.getElementById('raid-main').style.display        = _raidData.available ? ''    : 'none';
+  if (!_raidData.available) return;
+  _renderRaidArrays(_raidData.arrays || []);
+  // Während einer Synchronisation alle 15 s neu laden, solange die Seite offen ist
+  clearTimeout(_raidPoll);
+  if ((_raidData.arrays || []).some((a) => a.sync)) {
+    _raidPoll = setTimeout(() => {
+      if (document.getElementById('s-cat-storage')?.offsetParent) loadRaidStatus();
+    }, 15000);
+  }
 }
 
 function _raidStateColor(arr) {
   if (arr.rebuilding)           return 'var(--warn)';
-  if (arr.degraded)             return '#f66';
-  if (arr.activity === 'inactive') return 'var(--text-faint)';
-  return 'var(--accent)';
+  if (arr.degraded)             return 'var(--danger)';
+  if (arr.activity === 'inactive') return 'var(--faint)';
+  return 'var(--ok)';
 }
 function _raidStateLabel(arr) {
-  if (arr.rebuilding)              return 'wird wiederhergestellt';
-  if (arr.degraded)                return 'degradiert';
-  if (arr.activity === 'inactive') return 'inaktiv';
-  return 'aktiv';
+  if (arr.sync) return t(`raid.sync.${arr.sync.kind}`) || t('raid.state.sync');
+  if (arr.degraded)                return t('raid.state.degraded');
+  if (arr.activity === 'inactive') return t('raid.state.inactive');
+  return t('raid.state.active');
+}
+function _raidEta(min) {
+  if (min == null) return '';
+  return min >= 90 ? t('raid.etaH', { n: Math.round(min / 60) }) : t('raid.etaMin', { n: Math.max(1, Math.round(min)) });
 }
 
 function _renderRaidArrays(arrays) {
   const el = document.getElementById('raid-arrays');
   if (!arrays.length) {
-    el.innerHTML = `<div class="s-group"><div style="padding:20px 14px;text-align:center;color:var(--text-faint);font-size:12px">Keine RAID-Arrays vorhanden.<br><span style="font-size:11px">Erstelle dein erstes Array mit „+ RAID erstellen".</span></div></div>`;
+    el.innerHTML = `<div class="s-group"><div class="raid-empty">${esc(t('raid.empty'))}<br><span>${esc(t('raid.emptyHint'))}</span></div></div>`;
     return;
   }
 
   el.innerHTML = arrays.map(arr => {
     const stateColor = _raidStateColor(arr);
     const stateLabel = _raidStateLabel(arr);
-    const sizeGb     = arr.blocks ? (arr.blocks * 1024 / 1e9).toFixed(1) : '?';
-    const devTags    = arr.devices.map(d =>
-      `<span style="background:rgba(255,255,255,.07);border-radius:4px;padding:2px 7px;font-size:10px;font-family:monospace">${d}</span>`
-    ).join(' ');
+    const devTags    = arr.devices.map(d => `<span class="raid-dev mono">${esc(d)}</span>`).join(' ');
+
+    // Dateisystem, Mountpunkt, Belegung
+    let fsLine;
+    if (arr.mountpoints?.length) {
+      const used = arr.fssize ? ` · ${esc(t('raid.used', { used: fmtBytes(arr.fsused || 0), size: fmtBytes(arr.fssize) }))}` : '';
+      const pct = arr.fssize ? Math.round((arr.fsused || 0) / arr.fssize * 100) : null;
+      fsLine = `<div class="raid-fs"><span class="mono">${esc(arr.mountpoints[0])}</span> · ${esc(arr.fstype || '?')}${used}${arr.fstab === 'hearth' ? ` · ${esc(t('raid.atBoot'))}` : ''}</div>` +
+        (pct != null ? `<div class="raid-bar" role="img" aria-label="${pct}%"><div style="width:${pct}%"></div></div>` : '');
+    } else if (arr.fstype) {
+      fsLine = `<div class="raid-fs">${esc(arr.fstype)} · ${esc(t('raid.notMounted'))}</div>`;
+    } else {
+      fsLine = `<div class="raid-fs">${esc(t('raid.noFs'))}</div>`;
+    }
 
     let syncBar = '';
-    if (arr.syncProgress) {
-      const pct = arr.syncProgress.percent.toFixed(1);
+    if (arr.sync) {
+      const pct = arr.sync.percent.toFixed(1);
       syncBar = `
-        <div style="margin-top:8px">
-          <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-faint);margin-bottom:3px">
-            <span>Wiederherstellung läuft…</span><span>${pct}% · noch ${arr.syncProgress.finish} min</span>
-          </div>
-          <div style="height:3px;background:rgba(255,255,255,.1);border-radius:2px">
-            <div style="height:100%;width:${pct}%;background:var(--warn);border-radius:2px;transition:width .4s"></div>
-          </div>
+        <div class="raid-sync">
+          <div class="raid-sync-head"><span>${esc(t(`raid.sync.${arr.sync.kind}`))}${arr.sync.kind === 'resync' ? ` · ${esc(t('raid.usable'))}` : ''}</span><span>${pct} %${arr.sync.finishMin != null ? ' · ' + esc(_raidEta(arr.sync.finishMin)) : ''}</span></div>
+          <div class="raid-bar warn"><div style="width:${pct}%"></div></div>
         </div>`;
     }
 
     const diskDetail = (arr.detail?.disks || []).map(d => {
       const isFaulty = d.state.includes('faulty');
       const isSpare  = d.state.includes('spare');
-      const dotColor = isFaulty ? '#f66' : isSpare ? 'var(--warn)' : 'var(--accent)';
+      const dotColor = isFaulty ? 'var(--danger)' : isSpare ? 'var(--warn)' : 'var(--ok)';
       const faultBtn = !isFaulty && !isSpare
-        ? `<button class="btn ghost" style="font-size:10px;padding:2px 7px;line-height:1.4" onclick="raidFailDisk('${arr.name}','${d.path}')">Fault</button>` : '';
+        ? `<button class="btn ghost sm" onclick="raidFailDisk('${esc(arr.name)}','${esc(d.path)}')">Fault</button>` : '';
       const removeBtn = isFaulty
-        ? `<button class="btn ghost" style="font-size:10px;padding:2px 7px;line-height:1.4" onclick="raidRemoveDisk('${arr.name}','${d.path}')">Entfernen</button>` : '';
+        ? `<button class="btn ghost sm" onclick="raidRemoveDisk('${esc(arr.name)}','${esc(d.path)}')">${esc(t('raid.removeDisk'))}</button>` : '';
       return `
-        <div style="display:flex;align-items:center;gap:8px;font-size:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04)">
-          <span style="color:${dotColor}">●</span>
-          <span style="font-family:monospace;flex:1">${d.path}</span>
-          <span style="color:var(--text-faint)">${d.state}</span>
+        <div class="raid-disk-row">
+          <span style="color:${dotColor}" aria-hidden="true">●</span>
+          <span class="mono" style="flex:1">${esc(d.path)}</span>
+          <span class="muted">${esc(d.state)}</span>
           ${faultBtn}${removeBtn}
         </div>`;
     }).join('');
 
     return `
-    <div class="s-group" style="margin-bottom:0;border-radius:0;border-top:1px solid rgba(255,255,255,.06)">
-      <div style="padding:12px 14px">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-          <div style="display:flex;align-items:center;gap:8px">
-            <span style="font-size:13px;font-weight:600;font-family:monospace;color:var(--text)">/dev/${arr.name}</span>
-            <span style="background:rgba(255,255,255,.08);border-radius:4px;padding:2px 8px;font-size:10px;font-weight:600;color:var(--text-muted)">${arr.level}</span>
-            <span style="font-size:10px;font-weight:600;color:${stateColor}">${stateLabel}</span>
+    <div class="s-group raid-card">
+      <div class="raid-card-in">
+        <div class="raid-card-head">
+          <div class="raid-card-title">
+            <span class="mono raid-name">/dev/${esc(arr.name)}</span>
+            <span class="badge">${esc(arr.level)}</span>
+            <span class="raid-state" style="color:${stateColor}">${esc(stateLabel)}</span>
+            <span class="muted raid-size">${arr.size ? fmtBytes(arr.size) : ''}${arr.statusStr ? ` · [${esc(arr.statusStr)}]` : ''}</span>
           </div>
-          <div style="display:flex;gap:5px">
-            <button class="btn ghost" style="font-size:10px;padding:3px 8px" onclick="raidAddDiskShow('${arr.name}')">+ Disk</button>
-            <button class="btn ghost" style="font-size:10px;padding:3px 8px" onclick="raidStop('${arr.name}')">Stoppen</button>
-            <button class="btn ghost" style="font-size:10px;padding:3px 8px;color:#f88;border-color:rgba(255,80,80,.3)" onclick="raidDestroy('${arr.name}')">Löschen</button>
+          <div class="raid-card-acts">
+            <button class="btn ghost sm" onclick="raidAddDiskShow('${esc(arr.name)}')">+ Disk</button>
+            <button class="btn ghost sm" onclick="raidStop('${esc(arr.name)}')">${esc(t('raid.stop'))}</button>
+            <button class="btn ghost sm danger" onclick="raidDestroy('${esc(arr.name)}')">${esc(t('raid.delete'))}</button>
           </div>
         </div>
-        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:5px">${devTags}</div>
-        <div style="font-size:10px;color:var(--text-faint)">${sizeGb} GB · [${arr.statusStr}]</div>
+        <div class="raid-devs-line">${devTags}</div>
+        ${fsLine}
         ${syncBar}
-        ${diskDetail ? `<div style="margin-top:8px;border-top:1px solid rgba(255,255,255,.06);padding-top:6px">${diskDetail}</div>` : ''}
-        <div id="raid-add-disk-${arr.name}" style="display:none;margin-top:8px;border-top:1px solid rgba(255,255,255,.06);padding-top:8px">
-          <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px">Festplatte hinzufügen</div>
+        ${diskDetail ? `<div class="raid-disks">${diskDetail}</div>` : ''}
+        <div id="raid-add-disk-${esc(arr.name)}" class="raid-add" style="display:none">
+          <div class="muted" style="font-size:12px;margin-bottom:6px">${esc(t('raid.addDisk'))}</div>
           <div style="display:flex;gap:8px">
-            <select class="s-select" id="raid-add-dev-${arr.name}" style="flex:1"></select>
-            <button class="btn primary" style="font-size:11px;padding:4px 10px" onclick="raidAddDisk('${arr.name}')">Hinzufügen</button>
-            <button class="btn ghost" style="font-size:11px;padding:4px 8px" onclick="document.getElementById('raid-add-disk-${arr.name}').style.display='none'" aria-label="Entfernen" title="Entfernen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+            <select class="s-select" id="raid-add-dev-${esc(arr.name)}" style="flex:1"></select>
+            <button class="btn primary sm" onclick="raidAddDisk('${esc(arr.name)}')">${esc(t('raid.add'))}</button>
+            <button class="btn ghost sm" onclick="document.getElementById('raid-add-disk-${esc(arr.name)}').style.display='none'" aria-label="${esc(t('misc.close'))}" title="${esc(t('misc.close'))}"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
           </div>
         </div>
       </div>
@@ -6522,53 +6542,99 @@ function _renderRaidArrays(arrays) {
   }).join('');
 }
 
+// ── Anlegen ──────────────────────────────────────────────────────────────
+let _raidTargetTouched = false;
+
 async function raidToggleCreate() {
   const form = document.getElementById('raid-create-form');
   const showing = form.style.display !== 'none';
   form.style.display = showing ? 'none' : '';
-  if (!showing) await _raidLoadCreateDisks();
+  if (!showing) await _raidPrepareCreate();
+}
+
+async function _raidPrepareCreate() {
+  // freie md-Namen
+  const used = new Set((_raidData.arrays || []).map((a) => a.name));
+  const md = document.getElementById('raid-mddev');
+  const free = [];
+  for (let i = 0; free.length < 8 && i < 127; i++) if (!used.has(`md${i}`)) free.push(`md${i}`);
+  md.innerHTML = free.map((n) => `<option>${n}</option>`).join('');
+  // Dateisysteme, die auf dem Server da sind
+  const fsSel = document.getElementById('raid-fs');
+  const mkfs = _raidData.mkfs || [];
+  [...fsSel.options].forEach((o) => { o.disabled = mkfs.length > 0 && !mkfs.includes(o.value); });
+  if (fsSel.selectedOptions[0]?.disabled) fsSel.value = mkfs[0] || 'ext4';
+  document.getElementById('raid-format').checked = true;
+  _raidTargetTouched = false;
+  document.getElementById('raid-confirm').value = '';
+  _raidSyncCreate();
+  await _raidLoadCreateDisks();
+}
+
+function _raidSyncCreate() {
+  const md = document.getElementById('raid-mddev').value || 'md0';
+  const fmt = document.getElementById('raid-format').checked;
+  document.getElementById('raid-fmt-fields').hidden = !fmt;
+  const target = document.getElementById('raid-target');
+  if (!_raidTargetTouched) target.value = `/mnt/${md}`;
+  target.placeholder = `/mnt/${md}`;
+  const confirm = document.getElementById('raid-confirm');
+  confirm.placeholder = md;
+  document.getElementById('raid-confirm-label').textContent = t('raid.confirmLabelNamed', { name: md });
+  const level = document.getElementById('raid-level').value;
+  const n = document.querySelectorAll('.raid-disk-cb:checked').length;
+  const min = { 0: 2, 1: 2, 4: 3, 5: 3, 6: 4, 10: 4 }[level] || 2;
+  document.getElementById('raid-create-btn').disabled = confirm.value.trim() !== md || n < min;
 }
 
 async function _raidLoadCreateDisks() {
   const listEl = document.getElementById('raid-disk-list');
-  listEl.innerHTML = '<span style="color:var(--text-faint)">Lade Festplatten…</span>';
-  const data  = await api('GET', '/api/raid/disks').catch(() => ({ disks: [] }));
-  const disks = data.disks || [];
-  if (!disks.length) {
-    listEl.innerHTML = '<span style="color:var(--text-faint)">Keine Festplatten gefunden.</span>';
-    return;
-  }
+  listEl.textContent = t('raid.loadingDisks');
+  const data  = await api('GET', '/api/disks').catch(() => ({ disks: [] }));
+  const disks = (data.disks || []).filter((d) => d.kind !== 'loop' || d.size > 0);
+  if (!disks.length) { listEl.textContent = t('raid.noDisks'); return; }
   listEl.innerHTML = disks.map(d => {
-    const gb    = d.size ? (parseInt(d.size) / 1e9).toFixed(1) : '?';
-    const inUse = !!d.mountpoint;
-    const path  = `/dev/${d.name}`;
-    return `<label style="display:flex;align-items:center;gap:8px;padding:4px 0;cursor:${inUse ? 'default' : 'pointer'};${inUse ? 'opacity:.45' : ''}">
-      <input type="checkbox" class="raid-disk-cb" value="${path}" ${inUse ? 'disabled title="Gerät ist eingehängt"' : ''}>
-      <span style="font-family:monospace;font-size:11px">${path}</span>
-      <span style="font-size:10px;color:var(--text-faint)">${gb} GB${d.model ? ' · ' + d.model.trim() : ''}${inUse ? ' · in Verwendung' : ''}</span>
+    const why = d.system ? t('raid.why.system') : d.inUse ? t('raid.why.inUse') : !d.canNewTable ? t('raid.why.blocked') : '';
+    return `<label class="raid-disk${why ? ' off' : ''}">
+      <input type="checkbox" class="raid-disk-cb" value="${esc(d.path)}" ${why ? 'disabled' : ''}>
+      <span class="mono">${esc(d.path)}</span>
+      <span class="muted">${fmtBytes(d.size)}${d.model ? ' · ' + esc(d.model) : ''}${why ? ' · ' + esc(why) : ''}</span>
     </label>`;
   }).join('');
+  _raidSyncCreate();
 }
 
+['raid-mddev', 'raid-level', 'raid-format'].forEach((id) => document.getElementById(id)?.addEventListener('change', _raidSyncCreate));
+document.getElementById('raid-confirm')?.addEventListener('input', _raidSyncCreate);
+document.getElementById('raid-target')?.addEventListener('input', () => { _raidTargetTouched = true; });
+document.getElementById('raid-disk-list')?.addEventListener('change', _raidSyncCreate);
+
 async function raidCreate() {
-  const level   = document.getElementById('raid-level').value;
-  const mddev   = document.getElementById('raid-mddev').value;
-  const devices = [...document.querySelectorAll('.raid-disk-cb:checked')].map(cb => cb.value);
-  const minDisks = { '0': 2, '1': 2, '4': 3, '5': 3, '6': 4, '10': 4 };
-  if (devices.length < (minDisks[level] || 2)) {
-    toast(`RAID ${level} benötigt mindestens ${minDisks[level] || 2} Geräte.`, 'error'); return;
+  const md = document.getElementById('raid-mddev').value;
+  const body = {
+    level: document.getElementById('raid-level').value,
+    mddev: md,
+    devices: [...document.querySelectorAll('.raid-disk-cb:checked')].map(cb => cb.value),
+    confirm: document.getElementById('raid-confirm').value.trim(),
+    format: document.getElementById('raid-format').checked,
+  };
+  if (body.format) {
+    body.fs = document.getElementById('raid-fs').value;
+    body.target = document.getElementById('raid-target').value.trim();
   }
-  const btn = document.querySelector('#raid-create-form .btn.primary');
-  btn.disabled = true; btn.textContent = 'Erstelle Array…';
+  const btn = document.getElementById('raid-create-btn');
+  btn.disabled = true; btn.textContent = t('raid.creating');
   try {
-    await api('POST', '/api/raid/create', { level, mddev, devices });
-    toast('/dev/' + mddev + ' erfolgreich erstellt.');
+    const r = await api('POST', '/api/raid/create', body);
+    toast(t('raid.created', { name: md }));
     raidToggleCreate();
     await loadRaidStatus();
+    if (r.taskId && typeof openTasks === 'function') openTasks();
   } catch (e) {
-    toast('Fehler: ' + (e.message || e), 'error');
+    toast(e.message, 'error');
   } finally {
-    btn.disabled = false; btn.textContent = 'Array erstellen';
+    btn.textContent = t('raid.createArray');
+    _raidSyncCreate();
   }
 }
 
@@ -6582,12 +6648,15 @@ async function raidStop(name) {
 }
 
 async function raidDestroy(name) {
-  if (!await hearthConfirm({ title: `RAID-Array /dev/${name} wirklich unwiderruflich löschen?\n\nAlle Daten gehen verloren!`, confirm: t('confirm.delete'), typeToConfirm: name })) return;
+  const arr = (_raidData.arrays || []).find((a) => a.name === name);
+  const text = [t('raid.deleteText'), arr?.mountpoints?.length ? t('raid.deleteMounted', { target: arr.mountpoints[0] }) : ''].filter(Boolean).join('\n\n');
+  if (!await hearthConfirm({ title: t('raid.deleteTitle', { name }), text, confirm: t('confirm.delete'), typeToConfirm: name })) return;
   try {
-    await api('DELETE', `/api/raid/array/${name}`);
-    toast(`/dev/${name} gelöscht.`);
+    const r = await api('DELETE', `/api/raid/array/${encodeURIComponent(name)}`, { confirm: name });
+    toast(t('raid.deleted', { name }));
+    for (const w of r.warnings || []) toast(w, 'error');
     loadRaidStatus();
-  } catch (e) { toast('Fehler: ' + e.message, 'error'); }
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function raidAddDiskShow(name) {

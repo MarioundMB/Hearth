@@ -164,6 +164,22 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Banner und Social-Preview im Repository zeigen das neue Logo.
 
 ### Fixed
+- **RAID anlegen** (#23): Das Array hieß nach einem Neustart oft `md127` statt `md0`, weil Hearth
+  das initramfs nicht erneuert hat. Zusätzlich hängte `mdadm --detail --scan | tee -a` bei jedem
+  Array alle Arrays an `mdadm.conf` an, sodass doppelte Zeilen entstanden. Jetzt:
+  - Hearth ergänzt nur die ARRAY-Zeile des neuen Arrays, wenn ihre UUID fehlt (Sicherung
+    `mdadm.conf.bak`), und erneuert das initramfs (`update-initramfs -u`, `dracut -f` oder
+    `mkinitcpio -P`). Fehler dabei zeigt die Aufgabe an.
+  - Optional „Formatieren und einhängen“ (an): ext4 oder xfs, Mountpunkt (Vorschlag `/mnt/md0`),
+    Eintrag in `/etc/fstab` per UUID mit `defaults,nofail`, danach `mount -a` und Prüfung.
+  - Die Erstsynchronisation läuft als Aufgabe mit Prozent und Restzeit; das Array ist
+    währenddessen schon nutzbar.
+  - Bestätigung durch Eintippen des Array-Namens. Die Laufwerke prüft Hearth wie im
+    Partitionsmanager: Systemplatte, Platte mit Hearths Daten und alles, was in Benutzung ist,
+    lassen sich nicht wählen (vorher nahm der Server jedes `/dev/…`).
+  - Löschen räumt auf: aushängen, fstab- und ARRAY-Zeile entfernen, Superblöcke löschen,
+    initramfs erneuern. Steht das Array von Hand in `/etc/fstab`, lehnt Hearth ab.
+  - Jedes Array zeigt Mountpunkt, Dateisystem und Belegung.
 - „Neuer Container“ hat den Netzwerk-Modus ignoriert, auch wenn er aus `docker run` oder Compose kam;
   der Container landete immer im Standard-Netz. `docker run` mit `--flag=wert` wurde nicht erkannt.
 - Container bearbeiten: Nach dem Speichern war ein Container nur noch in seinem Haupt-Netz; weitere
@@ -223,6 +239,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Benutzer) startete es nicht und lief in einer Neustart-Schleife.
 
 ### Migration
+- Neues Feld `raidConfCleaned: false`. Einmal nach dem Start entfernt Hearth doppelte ARRAY-Zeilen
+  aus `mdadm.conf` (Sicherung `mdadm.conf.bak`), erneuert dann das initramfs und setzt das Feld
+  auf `true`. Ohne mdadm passiert nichts.
 - Neues Feld `stackSecrets: {}` (erzeugte Passwörter je Stack). Vorhandene Container bleiben
   unverändert; die Änderungen greifen bei der nächsten Installation eines Dienstes.
 - Die Community-Stacks werden aus `main` geladen; ihre Korrekturen kommen erst nach dem Merge an.
