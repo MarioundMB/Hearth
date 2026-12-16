@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { startServer } = require('./helpers/server');
+const { mountArgv } = require('../lib/file-owner');
 const { GiB, S, part, layout, statusText } = require('./helpers/disks');
 
 function fakeFile(state) {
@@ -117,11 +118,12 @@ test('partition manager API', async (t) => {
       ['mkfs.ext4', '-F', '-L', 'filme', '/dev/sdb3'],
       ['mkdir', '-p', '/mnt/filme'],
       ['mount', '/dev/sdb3', '/mnt/filme'],
+      mountArgv('/mnt/filme', 'ext4', { uid: 1000, gid: 1000 }),
       ['sh', '-c', 'cp /etc/fstab /etc/fstab.hearth-bak && cat > /etc/fstab.hearth-new && mv /etc/fstab.hearth-new /etc/fstab'],
     ]);
     assert.equal(w[0].input, `start=${gapStart}, size=${(5 * GiB) / S}, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4\n`);
-    assert.match(w[5].input, /^UUID=aaaa-0002 \/ ext4 defaults 0 1$/m, 'bestehende Zeilen bleiben');
-    assert.match(w[5].input, /^UUID=5555-cccc-6666 \/mnt\/filme ext4 defaults,nofail 0 2 # hearth$/m);
+    assert.match(w[6].input, /^UUID=aaaa-0002 \/ ext4 defaults 0 1$/m, 'bestehende Zeilen bleiben');
+    assert.match(w[6].input, /^UUID=5555-cccc-6666 \/mnt\/filme ext4 defaults,nofail 0 2 # hearth$/m);
   });
 
   await t.test('once the partition exists, later failures come back as a warning (no second partition on retry)', async () => {
@@ -154,7 +156,8 @@ test('partition manager API', async (t) => {
     let r = await srv.request('POST', '/api/disks/partitions/sdb2/mount', { autoMount: false });
     assert.equal(r.status, 200, r.text);
     assert.equal(r.body.mounted, '/mnt/archiv');
-    assert.deepEqual(fake.writes().map((c) => c.argv), [['mkdir', '-p', '/mnt/archiv'], ['mount', '/dev/sdb2', '/mnt/archiv']]);
+    assert.deepEqual(fake.writes().map((c) => c.argv), [['mkdir', '-p', '/mnt/archiv'], ['mount', '/dev/sdb2', '/mnt/archiv'],
+      mountArgv('/mnt/archiv', 'ext4', { uid: 1000, gid: 1000 })]);
 
     fake.set({ status: statusText(layout()) });
     r = await srv.request('POST', '/api/disks/partitions/sdb1/automount', { on: false });
