@@ -7333,12 +7333,13 @@ async function _runHearthSelfUpdate(emit = () => {}) {
   return { upToDate: false, version: newVersion };
 }
 
-// Fehlende Bind-Ordner legt Docker als root an. Läuft ein Container laut PUID/
-// PGID als anderer Benutzer, legt Hearth sie vorher für ihn an. Vorhandene
-// Ordner bleiben, wie sie sind. Scheitert das, übernimmt Docker wie bisher.
+// Fehlende Bind-Ordner legt Docker als root an. Hearth legt sie deshalb vorher
+// an: für den Benutzer aus PUID/PGID, sonst für den eingestellten Besitzer.
+// Vorhandene Ordner bleiben, wie sie sind. Scheitert das, übernimmt Docker.
 async function _ownBindDirs(createOpts, known = []) {
   const argv = fileOwnerLib.bindArgv({
     env: createOpts.Env, binds: createOpts.HostConfig?.Binds, known, extraSystem: [await _loadDockerRoot()],
+    owner: fileOwnerLib.parseOwner(runtimeConfig.fileOwner) || fileOwnerLib.DEFAULT,
   });
   if (!argv) return;
   const r = await _diskExec(argv);

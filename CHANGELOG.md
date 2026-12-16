@@ -19,8 +19,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   - im Dateimanager angelegte, hochgeladene und kopierte Dateien und Ordner (Ordner 775, Dateien 664;
     Kopien bleiben ausführbar, private Dateien bleiben privat),
   - frisch formatierte Laufwerke und RAIDs beim Einhängen, solange sie leer sind,
-  - fehlende Ordner eines neuen Containers, wenn er `PUID` (und `PGID`) gesetzt hat; dann gilt
-    dessen Besitzer.
+  - Ordner, die es für ein Volume eines Containers noch nicht gibt (Docker legte sie als root an).
+    Hat der Container `PUID`/`PGID` gesetzt, gelten diese Werte.
   - Unverändert bleiben Systemordner (`/etc`, `/usr`, `/var`, `/root` …), der Docker-Ordner, Hearths
     eigene Dateien und alles, was es schon gab.
 - „Voller Host-Zugriff“ unter Einstellungen › System ließ sich dort nicht speichern, weil der

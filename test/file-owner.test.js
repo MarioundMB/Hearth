@@ -113,15 +113,19 @@ test('recursive change does not follow links', { skip: process.platform === 'win
   assert.deepEqual(calls.map((c) => c[0]), ['a', 'a/link']);
 });
 
-test('bind folders: only with PUID, only new ones, never system folders', () => {
+test('bind folders: PUID or the configured owner, only new ones, never system folders', () => {
   const env = ['TZ=Europe/Zurich', 'PUID=1000', 'PGID=100'];
   const binds = ['/srv/sonarr:/config', '/mnt/filme:/data:ro', '/etc/localtime:/etc/localtime:ro', '/var/run/docker.sock:/s', 'volume:/x', '/mnt:/all', '/alt:/alt'];
   const a = o.bindArgv({ env, binds, known: ['/alt:/woanders'] });
   assert.deepEqual(a.slice(0, 2), ['sh', '-c']);
   assert.deepEqual(a.slice(4), ['1000:100', '/srv/sonarr', '/mnt/filme']);
-  assert.equal(o.bindArgv({ env: ['A=1'], binds }), null);
+  const who = (e, extra) => o.bindArgv({ env: e, binds, ...extra })?.[4];
+  assert.equal(who(['A=1']), '1000:1000', 'ohne PUID der Standard');
+  assert.equal(who([], { owner: { uid: 1001, gid: 100 } }), '1001:100', 'oder der eingestellte Besitzer');
+  assert.equal(who(['PUID=33'], { owner: { uid: 1001, gid: 100 } }), '33:33', 'PUID geht vor');
+  assert.equal(who(['PUID=$(id)']), '1000:1000', 'keine Zahl: wie ohne PUID');
+  assert.equal(who([], { owner: { uid: 0, gid: 0 } }), undefined, 'root macht Docker selbst');
   assert.equal(o.bindArgv({ env: ['PUID=0'], binds }), null);
-  assert.equal(o.bindArgv({ env: ['PUID=$(id)'], binds }), null);
   assert.equal(o.bindArgv({ env, binds: ['/srv/../etc/x:/x'] }), null);
   assert.equal(o.bindArgv({ env, binds: ['/mnt/ssd/docker/x:/x'], extraSystem: ['/mnt/ssd/docker'] }), null);
 });
