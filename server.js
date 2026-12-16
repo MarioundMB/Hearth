@@ -63,6 +63,7 @@ const mountsLib = require('./lib/mounts');
 const stacksLib = require('./lib/stacks');
 const networksLib = require('./lib/networks');
 const backupLib = require('./lib/backup');
+const fileOwnerLib = require('./lib/file-owner');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -322,6 +323,12 @@ if (typeof runtimeConfig.raidConfCleaned !== 'boolean') {
 // bekommt den Entwicklermodus gleich mit.
 if (typeof runtimeConfig.devMode !== 'boolean') {
   const m = { devMode: !!(runtimeConfig.updateBranch && runtimeConfig.updateBranch !== 'main') };
+  if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
+}
+// Besitzer neuer Dateien und Ordner (1.7.1, Issue #25): 1000:1000 wie PUID/PGID
+// der meisten Images. Vorhandene Dateien ändert die Migration nicht.
+if (!fileOwnerLib.parseOwner(runtimeConfig.fileOwner)) {
+  const m = { fileOwner: { ...fileOwnerLib.DEFAULT } };
   if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
 }
 // Backup (1.7.0): aus, kein Server, täglich 03:00, Hearth-Einstellungen,
@@ -3907,6 +3914,7 @@ app.get('/api/settings', requireAuth, (req, res) => {
     dockerSocket: DOCKER_SOCKET,
     filesRoot:   FILES_ROOT,
     filesRootFull: FILES_ROOT === '/host',
+    fileOwner:   fileOwnerLib.parseOwner(runtimeConfig.fileOwner) || fileOwnerLib.DEFAULT,
     dataDir:     DATA_DIR,
     version:     VERSION,
     sha:         selfUpdateLib.short(RUNNING_SHA),
@@ -3995,6 +4003,11 @@ app.post(
     // survives regardless of what .env ends up containing after an update.
     if (filesRootFull !== undefined) {
       updates.configFilesRoot = filesRootFull ? '/host' : '/mnt/data';
+    }
+    if (req.body?.fileOwner !== undefined) {
+      const o = fileOwnerLib.parseOwner(req.body.fileOwner);
+      if (!o) throw Object.assign(new Error('Benutzer- und Gruppen-ID müssen Zahlen ab 0 sein.'), { statusCode: 400 });
+      updates.fileOwner = o;
     }
     // Secrets are write-only: a new value replaces, empty or the masked hint
     // keeps the stored one, *Clear removes it.
@@ -5208,7 +5221,9 @@ app.post('/api/stacks/:presetId/services/:serviceKey/deploy', requireAdmin, asyn
       for (const a of await _allowFromStackNetwork(net, service.firewall)) h.log(`Firewall: Port ${a.port} aus ${a.from} freigegeben`);
     }
     for (const m of moved) h.log(`Port ${m.from} ist belegt, nehme ${m.to}`);
-    const c = await docker.createContainer(stacksLib.containerSpec({ preset, service, pathVars, secrets, ports, network }));
+    const spec = stacksLib.containerSpec({ preset, service, pathVars, secrets, ports, network });
+    await _ownBindDirs(spec);
+    const c = await docker.createContainer(spec);
     h.step('start');
     await c.start();
     return c;
@@ -5746,6 +5761,7 @@ async function _raidSetup(plan, h, req) {
         mounted = (await _diskExec(['findmnt', '-rn', '-o', 'TARGET', '-S', plan.mdPath])).stdout.split('\n').map((x) => x.trim());
       }
       if (!mounted.includes(target)) throw new Error(`${plan.mdPath} ist nach dem Einhängen nicht unter ${target} zu sehen.`);
+      await _ownFreshMount(target, fsType);
       _diskAudit(req, `${plan.mdPath} eingehängt unter ${target}`);
     }
   } finally {
@@ -5961,9 +5977,19 @@ async function _diskWaitPart(diskName, startSector) {
   throw e;
 }
 
+// Ein frisch formatiertes Laufwerk gehört root; Container könnten nicht darauf
+// schreiben. Nur die leere Wurzel bekommt den eingestellten Besitzer.
+async function _ownFreshMount(target, fstype) {
+  const argv = fileOwnerLib.mountArgv(target, fstype, fileOwnerLib.parseOwner(runtimeConfig.fileOwner) || fileOwnerLib.DEFAULT);
+  if (!argv) return;
+  const r = await _diskExec(argv);
+  if (!r.ok) console.warn(`[disks] Besitzer von ${target} nicht gesetzt: ${(r.stderr || r.stdout).trim().slice(0, 200)}`);
+}
+
 async function _diskMountPart(model, part, autoMount) {
   const target = disksLib.mountTarget(part, model);
   for (const st of disksLib.planMount(part, target)) await _diskRun(st);
+  await _ownFreshMount(target, part.fstype);
   if (autoMount && part.uuid) await _fstabWrite(model, (txt) => disksLib.fstabAdd(txt, part.uuid, target, part.fstype));
   return target;
 }
@@ -7307,6 +7333,21 @@ async function _runHearthSelfUpdate(emit = () => {}) {
   return { upToDate: false, version: newVersion };
 }
 
+// Fehlende Bind-Ordner legt Docker als root an. Hearth legt sie deshalb vorher
+// an: für den Benutzer aus PUID/PGID, sonst für den eingestellten Besitzer.
+// Vorhandene Ordner bleiben, wie sie sind. Scheitert das, übernimmt Docker.
+async function _ownBindDirs(createOpts, known = []) {
+  const argv = fileOwnerLib.bindArgv({
+    env: createOpts.Env, binds: createOpts.HostConfig?.Binds, known, extraSystem: [await _loadDockerRoot()],
+    owner: fileOwnerLib.parseOwner(runtimeConfig.fileOwner) || fileOwnerLib.DEFAULT,
+  });
+  if (!argv) return;
+  const r = await _diskExec(argv);
+  const made = r.stdout.trim().split('\n').filter(Boolean);
+  if (made.length) console.log(`[containers] Ordner für ${argv[4]} angelegt: ${made.join(', ')}`);
+  if (!r.ok) console.warn(`[containers] Ordner nicht vorbereitet: ${r.stderr.trim().slice(0, 200)}`);
+}
+
 // Pull the container's image tag and recreate the container on it, keeping
 // its full configuration (lib/container-recreate.js). The old image's own
 // config is read first so its ENV/labels/default command aren't pinned
@@ -8174,6 +8215,7 @@ app.put(
       },
     };
 
+    await _ownBindDirs(createOpts, info.HostConfig?.Binds || []);
     const newC = await safeRecreateContainer(oldC, originalName, createOpts, wasRunning);
     // Weitere Netze (über „Docker-Netze“ verbunden) gingen sonst verloren.
     await reconnectExtraNetworks(newC.id, info.NetworkSettings?.Networks, createOpts.HostConfig.NetworkMode,
@@ -8270,6 +8312,7 @@ app.post(
       },
     };
 
+    await _ownBindDirs(createOpts);
     const container = await docker.createContainer(createOpts).catch((e) => { throw _dockerErr(e); });
     await container.start();
 
@@ -8483,6 +8526,28 @@ app.post('/api/networks/:id/disconnect', requireAdmin, asyncHandler(async (req, 
 // ---------------------------------------------------------------------------
 // Dateimanager (Admin) – eingesperrt in FILES_ROOT
 // ---------------------------------------------------------------------------
+// Hearths eigene Dateien (Config mit Tokens, Push-Schlüssel …) bleiben bei root.
+const _HEARTH_FILE_DIRS = [path.dirname(CONFIG_PATH), path.join('/host', DATA_DIR)];
+const _fileOwner = fileOwnerLib.create({
+  owner: () => fileOwnerLib.parseOwner(runtimeConfig.fileOwner) || fileOwnerLib.DEFAULT,
+  extraSystem: () => [_dockerRoot],
+  isProtected: (p) => _HEARTH_FILE_DIRS.includes(path.dirname(p)) && /^\.?hearth[.-]/i.test(path.basename(p)),
+  log: (m) => console.log(`[files] ${m}`),
+  // Nur für Tests: mitschreiben statt ändern (chown braucht root)
+  ...(process.env.HEARTH_CHOWN_LOG ? {
+    chown: async (p, uid, gid) => fs.appendFileSync(process.env.HEARTH_CHOWN_LOG, JSON.stringify({ path: p, uid, gid }) + '\n'),
+  } : {}),
+});
+
+// Der Docker-Ordner kann auf einem Datenlaufwerk liegen (data-root). Er zählt
+// als Systemordner. Einmal gelesen, er ändert sich nur mit einem Docker-Neustart.
+let _dockerRoot = null;
+async function _loadDockerRoot() {
+  if (_dockerRoot) return _dockerRoot;
+  try { _dockerRoot = (await docker.info()).DockerRootDir || null; } catch (_) { /* ohne Docker */ }
+  return _dockerRoot;
+}
+
 app.get(
   '/api/files',
   requireAuth,
@@ -8498,23 +8563,29 @@ app.get(
       entries.map(async (e) => {
         let size = 0;
         let mtime = null;
+        let uid = null;
+        let gid = null;
         try {
           const st = await fsp.stat(path.join(dir, e.name));
           size = st.size;
           mtime = st.mtimeMs;
+          uid = st.uid;
+          gid = st.gid;
         } catch (_) {}
         return {
           name: e.name,
           isDir: e.isDirectory(),
           size,
           mtime,
+          uid,
+          gid,
         };
       })
     );
     items.sort((a, b) =>
       a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1
     );
-    res.json({ path: cleanPath, items });
+    res.json({ path: cleanPath, items, owner: fileOwnerLib.parseOwner(runtimeConfig.fileOwner) || fileOwnerLib.DEFAULT });
   })
 );
 
@@ -8581,6 +8652,7 @@ app.put(
     const st = await fsp.stat(full).catch(() => null);
     if (st && st.isDirectory()) { res.status(400); throw new Error('Ordner können nicht beschrieben werden'); }
     await fsp.writeFile(full, req.body.content ?? '', 'utf8');
+    if (!st) { await _loadDockerRoot(); await _fileOwner.file(full); }
     res.json({ ok: true });
   })
 );
@@ -8592,6 +8664,7 @@ app.post(
   upload.array('files'),
   asyncHandler(async (req, res) => {
     const destDir = safeResolve(req.body.path || '/');
+    await _loadDockerRoot();
     for (const f of req.files || []) {
       let target;
       try {
@@ -8600,11 +8673,13 @@ app.post(
         await fsp.unlink(f.path).catch(() => {});
         continue;
       }
+      const before = await fsp.lstat(target).catch(() => null);
       await fsp.rename(f.path, target).catch(async () => {
         // rename schlägt über Gerätegrenzen fehl -> kopieren
         await fsp.copyFile(f.path, target);
         await fsp.unlink(f.path).catch(() => {});
       });
+      await _fileOwner.file(target, before);
     }
     res.json({ ok: true, count: (req.files || []).length });
   })
@@ -8615,8 +8690,57 @@ app.post(
   requireAdmin,
   asyncHandler(async (req, res) => {
     const target = safeResolve(path.join(req.body.path || '/', req.body.name || ''));
-    await fsp.mkdir(target, { recursive: true });
+    await _loadDockerRoot();
+    await _fileOwner.mkdir(target);
     res.json({ ok: true });
+  })
+);
+
+// Besitzer auf den eingestellten setzen, auf Wunsch mit allem darin. Mit Inhalt
+// läuft es als Aufgabe, weil große Ordner dauern.
+app.post(
+  '/api/files/owner',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const paths = Array.isArray(req.body?.paths) ? req.body.paths.filter((p) => typeof p === 'string' && p) : [];
+    if (!paths.length) throw Object.assign(new Error('Pfad fehlt'), { statusCode: 400 });
+    const recursive = req.body.recursive === true;
+    await _loadDockerRoot();
+    const fulls = paths.map((p) => safeResolve(p));
+    for (const f of fulls) {
+      const why = _fileOwner.refuse(f, FILES_ROOT);
+      if (why === 'system') throw Object.assign(new Error(`${path.basename(f)} gehört zum System. Der Besitzer bleibt, wie er ist.`), { statusCode: 403 });
+      if (why === 'base') throw Object.assign(new Error('Das ist ein Sammelordner. Wähle darin die Ordner aus, die du ändern willst.'), { statusCode: 403 });
+      await fsp.lstat(f).catch(() => { throw Object.assign(new Error(`${path.basename(f)} gibt es nicht mehr.`), { statusCode: 404 }); });
+    }
+    const to = fileOwnerLib.label(fileOwnerLib.parseOwner(runtimeConfig.fileOwner) || fileOwnerLib.DEFAULT);
+    const run = async (onProgress) => {
+      const sum = { changed: 0, failed: 0, skipped: 0, error: '' };
+      for (const f of fulls) {
+        const r = await _fileOwner.change(f, { recursive, onProgress: (x) => onProgress?.(sum.changed + x.changed) });
+        sum.changed += r.changed; sum.failed += r.failed; sum.skipped += r.skipped; sum.error = sum.error || r.error;
+      }
+      console.log(`[files] ${req.session?.user || '?'}: Besitzer ${to} für ${fulls.join(', ')}${recursive ? ' mit Inhalt' : ''}: ${sum.changed} geändert, ${sum.failed} fehlgeschlagen`);
+      if (sum.failed) {
+        throw Object.assign(new Error(['ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'ENOSYS', 'EPERM'].includes(sum.error)
+          ? `Bei ${sum.failed} Einträgen ließ sich der Besitzer nicht setzen (${sum.error}). Laufwerke mit NTFS, exFAT oder SMB speichern keinen Besitzer.`
+          : `Bei ${sum.failed} Einträgen ließ sich der Besitzer nicht setzen (${sum.error}).`), { statusCode: 409 });
+      }
+      return sum;
+    };
+    if (!recursive) {
+      const sum = await run();
+      return res.json({ ok: true, changed: sum.changed });
+    }
+    const subject = fulls.length === 1 ? path.basename(fulls[0]) : `${path.basename(fulls[0])} +${fulls.length - 1}`;
+    let taskId = null;
+    runTask({ kind: 'files-owner', subject, steps: ['filesOwner'], meta: { owner: to } }, async (h) => {
+      taskId = h.id;
+      let last = 0;
+      const sum = await run((n) => { if (Date.now() - last > 1000) { last = Date.now(); h.step('filesOwner', String(n)); } });
+      return { taskDetail: `${to} · ${sum.changed}` };
+    }).catch(() => { /* steht in der Aufgabe */ });
+    res.json({ ok: true, taskId });
   })
 );
 
@@ -8657,7 +8781,8 @@ app.post(
       res.status(400);
       throw new Error('Quelle und Ziel sind identisch');
     }
-    await fsp.cp(from, target, { recursive: true });
+    await _loadDockerRoot();
+    await _fileOwner.copy(from, target);
     res.json({ ok: true });
   })
 );

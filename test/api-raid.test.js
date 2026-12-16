@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { startServer } = require('./helpers/server');
+const { mountArgv } = require('../lib/file-owner');
 const { layout, statusText } = require('./helpers/disks');
 const { raidStatus, MDSTAT_SYNC, MDSTAT_CLEAN, UUID0, UUID1 } = require('./helpers/raid');
 
@@ -103,6 +104,7 @@ test('RAID-API', async (t) => {
       FSTAB_WRITE,
       ['mount', '-a'],
       ['findmnt', '-rn', '-o', 'TARGET', '-S', '/dev/md0'],
+      mountArgv('/mnt/md0', 'ext4', { uid: 1000, gid: 1000 }),
       ['cat', '/proc/mdstat'],
     ]);
     assert.equal(w[4].input, `HOMEHOST <system>\n${BRIEF0}\n`);

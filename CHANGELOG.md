@@ -5,6 +5,32 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-16
+
+### Added
+- **Besitzer setzen** im Dateimanager: Einträge auswählen und auf das Personen-Symbol tippen. Das
+  setzt den Besitzer auf 1000:1000 (oder den eingestellten), auf Wunsch mit allem darin. Gehört ein
+  Eintrag jemand anderem, steht das in der Liste, zum Beispiel „root“.
+- Einstellungen › System › **Besitzer neuer Dateien**: andere Benutzer- und Gruppen-ID als 1000:1000.
+
+### Fixed
+- **Neue Ordner gehörten root** (#25), und Container wie Sonarr konnten nicht hineinschreiben. Jetzt
+  gehört 1000:1000, was neu entsteht:
+  - im Dateimanager angelegte, hochgeladene und kopierte Dateien und Ordner (Ordner 775, Dateien 664;
+    Kopien bleiben ausführbar, private Dateien bleiben privat),
+  - frisch formatierte Laufwerke und RAIDs beim Einhängen, solange sie leer sind,
+  - Ordner, die es für ein Volume eines Containers noch nicht gibt (Docker legte sie als root an).
+    Hat der Container `PUID`/`PGID` gesetzt, gelten diese Werte.
+  - Unverändert bleiben Systemordner (`/etc`, `/usr`, `/var`, `/root` …), der Docker-Ordner, Hearths
+    eigene Dateien und alles, was es schon gab.
+- „Voller Host-Zugriff“ unter Einstellungen › System ließ sich dort nicht speichern, weil der
+  Abschnitt keinen Speichern-Knopf hat. Der Schalter speichert jetzt sofort.
+- Die Aktionsleiste im Dateimanager passt am Handy auf den Bildschirm.
+
+### Migration
+- Neues Feld `fileOwner: { uid: 1000, gid: 1000 }`. Vorhandene Dateien und Ordner ändert das Update
+  nicht; Ordner, die noch root gehören, stellst du mit „Besitzer setzen“ um.
+
 ## [1.7.0] - 2026-12-14
 
 Alles aus den Beta-Versionen 1.7.0-beta.1 bis beta.6 ist jetzt in `main`.

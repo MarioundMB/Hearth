@@ -1038,6 +1038,15 @@ function getFileIconClass(name, isDir) {
 
 const FILE_ICONS = { dir: 'folder-solid', img: 'file-image', vid: 'file-video', aud: 'file-audio', arc: 'file-archive', code: 'file-code', doc: 'file-text', '': 'file-blank' };
 
+// Besitzer, den Hearth neuen Dateien gibt („uid:gid“)
+let _fileOwner = '1000:1000';
+
+// Wem ein Eintrag gehört, wenn es nicht der eingestellte Besitzer ist
+function foreignOwner(f) {
+  if (f.uid == null || `${f.uid}:${f.gid}` === _fileOwner) return '';
+  return f.uid === 0 && f.gid === 0 ? 'root' : `${f.uid}:${f.gid}`;
+}
+
 async function loadFiles(p) {
   const next = p || '/';
   if (next !== currentPath) { fileSel.clear(); fileSelAnchor = null; }
@@ -1050,6 +1059,7 @@ async function loadFiles(p) {
   box.innerHTML = `<div class="empty" style="padding:24px 20px">${hearthSpinner(28)}</div>`;
   try {
     const data = await api('GET', '/api/files?path=' + encodeURIComponent(currentPath));
+    if (data.owner) _fileOwner = `${data.owner.uid}:${data.owner.gid}`;
     if (!data.items.length) {
       box.innerHTML = `<div class="empty">${t('files.empty')}</div>`;
       return;
@@ -1065,12 +1075,12 @@ async function loadFiles(p) {
 }
 
 function fileListHead() {
-  const b = (act, icon, key, cls = 'ib') => `<button class="${cls}" type="button" data-bulk="${act}" title="${esc(t(key))}" aria-label="${esc(t(key))}">${ico(icon)}</button>`;
+  const b = (act, icon, key, cls = 'ib') => { const l = esc(t(key, { owner: _fileOwner })); return `<button class="${cls}" type="button" data-bulk="${act}" title="${l}" aria-label="${l}">${ico(icon)}</button>`; };
   return `<div class="fm-list-head" id="fm-list-head">
     <label class="fm-check"><input type="checkbox" id="fm-sel-all" aria-label="${esc(t('files.selectAll'))}"></label>
     <div class="fm-sel-info" id="fm-sel-info" aria-live="polite"></div>
     <div class="fm-sel-actions" id="fm-sel-actions" hidden>
-      ${b('edit', 'file-pen', 'files.edit')}${b('rn', 'pencil', 'files.rename')}${b('dl', 'download', 'files.downloadSelection')}${b('cp', 'copy', 'files.copy')}${b('cut', 'scissors', 'files.cut')}${b('del', 'trash', 'files.delete', 'ib danger')}
+      ${b('edit', 'file-pen', 'files.edit')}${b('rn', 'pencil', 'files.rename')}${b('dl', 'download', 'files.downloadSelection')}${b('cp', 'copy', 'files.copy')}${b('cut', 'scissors', 'files.cut')}${b('own', 'user', 'files.own')}${b('del', 'trash', 'files.delete', 'ib danger')}
       <span class="fm-sel-sep" aria-hidden="true"></span>${b('clear', 'x', 'files.clearSelection')}
     </div>
   </div>`;
@@ -1151,6 +1161,26 @@ async function deleteFileItems(items) {
   loadFiles(currentPath);
 }
 
+async function ownFileItems(items) {
+  if (!items.length) return;
+  const owner = _fileOwner;
+  const names = items.slice(0, 5).map((i) => i.name).join(', ') + (items.length > 5 ? ', …' : '');
+  const hasDir = items.some((i) => fileItems.find((f) => f.path === i.path)?.isDir);
+  const r = await hearthConfirm({
+    title: t('files.ownTitle', { owner }),
+    text: t('files.ownText', { owner, names }),
+    confirm: t('files.ownConfirm'),
+    danger: false,
+    checkbox: hasDir ? t('files.ownRecursive') : '',
+  });
+  if (!r) return;
+  try {
+    const res = await api('POST', '/api/files/owner', { paths: items.map((i) => i.path), recursive: !!r.checked });
+    toast(res.taskId ? t('files.ownTask') : t('files.ownDone', { owner }));
+  } catch (e) { toast(e.message, 'error'); }
+  loadFiles(currentPath);
+}
+
 function downloadFileItems(items) {
   if (!items.length) return;
   window.location = '/api/files/download?' + items.map((i) => 'path=' + encodeURIComponent(i.path)).join('&');
@@ -1194,6 +1224,7 @@ function fileRow(f) {
   const full = (currentPath === '/' ? '' : currentPath) + '/' + f.name;
   const ic = getFileIconClass(f.name, f.isDir);
   const meta = f.isDir ? t('files.folder') : fmtBytes(f.size);
+  const own = foreignOwner(f);
   const editBtn = isEditable(f.name, f.isDir)
     ? `<button class="ib" type="button" title="${esc(t('files.edit'))}" aria-label="${esc(t('files.edit'))}" data-edit="${esc(full)}" data-name="${esc(f.name)}">${ico('file-pen')}</button>`
     : '';
@@ -1202,7 +1233,7 @@ function fileRow(f) {
       <label class="fm-check"><input type="checkbox" aria-label="${esc(t('files.select', { name: f.name }))}"></label>
       <div class="fm-file-icon ${ic}">${ico(FILE_ICONS[ic] || FILE_ICONS[''], 'icon icon-lg')}</div>
       <div class="fm-file-name">${esc(f.name)}</div>
-      <div class="fm-file-meta">${esc(meta)}&nbsp;·&nbsp;${fmtTime(f.mtime)}</div>
+      <div class="fm-file-meta">${own ? `<span title="${esc(t('files.ownerIs', { owner: own }))}">${esc(own)}</span>&nbsp;· ` : ''}${esc(meta)}&nbsp;·&nbsp;${fmtTime(f.mtime)}</div>
       <div class="fm-file-actions">
         <button class="ib" type="button" title="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" aria-label="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" data-dl="${esc(full)}">${ico('download')}</button>
         ${editBtn}
@@ -1222,6 +1253,7 @@ document.getElementById('files').addEventListener('click', async (e) => {
     if (act === 'dl') downloadFileItems(items);
     else if (act === 'cp') setFileClipboard('copy', items);
     else if (act === 'cut') setFileClipboard('cut', items);
+    else if (act === 'own') ownFileItems(items);
     else if (act === 'del') deleteFileItems(items);
     else if (act === 'clear') setFileSel([...fileSel], false);
     else if ((act === 'rn' || act === 'edit') && items.length === 1) {
@@ -1364,7 +1396,8 @@ async function uploadFiles(fileList) {
 // Bestätigung für Aktionen, die etwas löschen, ersetzen oder abschalten.
 // Ersetzt confirm(): Titel als Frage, Erklärung, Knopf sagt, was passiert.
 // opts: Text (erste Zeile = Titel, Rest = Erklärung) oder
-//       { title, text, confirm, danger = true, typeToConfirm }
+//       { title, text, confirm, danger = true, typeToConfirm, checkbox }
+// Mit checkbox (Beschriftung) kommt { checked } statt true zurück.
 function hearthConfirm(opts) {
   if (typeof opts === 'string') {
     const [first, ...rest] = opts.split('\n');
@@ -1374,14 +1407,14 @@ function hearthConfirm(opts) {
     const [first, ...rest] = String(opts.title).split('\n');
     opts = { ...opts, title: first, text: rest.join('\n').trim() };
   }
-  const { title, text = '', confirm: label = t('confirm.continue'), danger = true, typeToConfirm = '', password = '' } = opts;
+  const { title, text = '', confirm: label = t('confirm.continue'), danger = true, typeToConfirm = '', password = '', checkbox = '' } = opts;
   return new Promise((resolve) => {
     const prevFocus = document.activeElement;
     const bd = document.createElement('div');
     bd.className = 'modal-backdrop open hc-backdrop';
     bd.innerHTML = `<div class="modal hc-dialog" role="alertdialog" aria-modal="true" aria-labelledby="hc-title">
       <div class="modal-head"><h3 id="hc-title"></h3><button class="iconbtn" type="button" data-hc="cancel" aria-label="${esc(t('misc.close'))}">${ico('x')}</button></div>
-      ${text || typeToConfirm || password ? `<div class="modal-body"><p class="hc-text"></p>${typeToConfirm ? `<label class="field"><span class="hc-type-label"></span><input class="input mono" autocomplete="off" spellcheck="false"></label>` : ''}${password ? `<label class="field"><span class="hc-type-label"></span><input class="input" type="password" autocomplete="current-password"></label>` : ''}</div>` : ''}
+      ${text || typeToConfirm || password ? `<div class="modal-body"><p class="hc-text"></p>${typeToConfirm ? `<label class="field"><span class="hc-type-label"></span><input class="input mono" autocomplete="off" spellcheck="false"></label>` : ''}${password ? `<label class="field"><span class="hc-type-label"></span><input class="input" type="password" autocomplete="current-password"></label>` : ''}${checkbox ? '<label class="hc-check"><input type="checkbox"><span></span></label>' : ''}</div>` : ''}
       <div class="modal-foot"><button class="btn" type="button" data-hc="cancel"></button><button class="btn ${danger ? 'danger solid' : 'primary'}" type="button" data-hc="ok"></button></div>
     </div>`;
     bd.querySelector('#hc-title').textContent = title;
@@ -1390,7 +1423,9 @@ function hearthConfirm(opts) {
     bd.querySelector('.modal-foot [data-hc="cancel"]').textContent = t('modal.cancel');
     const ok = bd.querySelector('[data-hc="ok"]');
     ok.textContent = label;
-    const input = bd.querySelector('.hc-dialog input');
+    const check = bd.querySelector('.hc-check input');
+    if (check) bd.querySelector('.hc-check span').textContent = checkbox;
+    const input = typeToConfirm || password ? bd.querySelector('.hc-dialog .field input') : null;
     if (input && password) {
       // Passwort abfragen: aufgelöst wird mit dem eingegebenen Wert
       bd.querySelector('.hc-type-label').textContent = password;
@@ -1404,6 +1439,7 @@ function hearthConfirm(opts) {
     }
     const done = (val) => {
       if (val === true && password) val = input.value;
+      else if (val === true && check) val = { checked: check.checked };
       document.removeEventListener('keydown', onKey, true);
       bd.remove();
       try { prevFocus?.focus(); } catch (_) {}
@@ -1681,6 +1717,7 @@ async function loadSettings() {
     document.getElementById('s-docker-socket').textContent = s.dockerSocket;
     document.getElementById('s-filesroot').textContent  = s.filesRoot;
     document.getElementById('s-filesroot-full').checked = !!s.filesRootFull;
+    setFileOwner(s.fileOwner);
     document.getElementById('s-version').textContent    = `v${s.version}` + (s.sha ? ` · ${s.sha}` : '');
     applyDevMode(!!s.devMode);
 
@@ -1711,6 +1748,29 @@ async function loadSettings() {
     toast(e.message, 'error');
   }
 }
+
+// System hat keinen „Speichern“-Knopf: Besitzer und voller Zugriff speichern sofort.
+function setFileOwner(o) {
+  if (!o) return;
+  _fileOwner = `${o.uid}:${o.gid}`;
+  document.getElementById('s-fileowner').value = _fileOwner;
+}
+document.getElementById('s-fileowner').addEventListener('change', async (e) => {
+  const m = /^\s*(\d{1,10})\s*:\s*(\d{1,10})\s*$/.exec(e.target.value);
+  if (!m) { toast(t('settings.fileOwnerBad'), 'error'); e.target.value = _fileOwner; return; }
+  const fileOwner = { uid: Number(m[1]), gid: Number(m[2]) };
+  try {
+    await api('POST', '/api/settings', { fileOwner });
+    setFileOwner(fileOwner);
+    toast(t('toast.settingsSaved'));
+  } catch (err) { e.target.value = _fileOwner; toast(err.message, 'error'); }
+});
+document.getElementById('s-filesroot-full').addEventListener('change', async (e) => {
+  try {
+    await api('POST', '/api/settings', { filesRootFull: e.target.checked });
+    toast(t('toast.settingsSaved'));
+  } catch (err) { e.target.checked = !e.target.checked; toast(err.message, 'error'); }
+});
 
 document.getElementById('s-save').addEventListener('click', async () => {
   const serverName      = document.getElementById('s-servername').value.trim();

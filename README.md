@@ -91,7 +91,7 @@ One-click installs for 20+ self-hosted apps, plus ready-made stacks: Media (Jell
 
 ### Drives, files and backups
 
-- **File manager:** upload, download, move, rename, delete several files at once (several downloads come as one `.tar.gz`). The sidebar shows your real drives and how full they are. Access is locked to one safe directory.
+- **File manager:** upload, download, move, rename, delete several files at once (several downloads come as one `.tar.gz`). The sidebar shows your real drives and how full they are. New files belong to 1000:1000 (adjustable), so containers with PUID/PGID 1000 can use them. Access is locked to one safe directory.
 - **Partitions and RAID:** see every drive with its partitions, create, format and mount them, and mount them at boot. Software RAID (mdadm) is created, formatted and mounted in one step and keeps its name across reboots. The system disk and anything in use stay untouched.
 - **Backup:** Hearth's settings and the folders you choose go to Google Drive, iCloud Drive, SFTP, WebDAV/Nextcloud, SMB, S3 or any rclone remote. Daily, weekly or monthly, always encrypted (AES-256, opens with plain `openssl`), keeping the newest N.
 
