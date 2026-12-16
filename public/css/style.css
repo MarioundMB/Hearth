@@ -560,7 +560,8 @@ body.is-offline .view, body.is-offline .sysbar { opacity: .5; transition: opacit
   .fm-file-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: 12px; row-gap: 0; }
   .fm-file-row .fm-check, .fm-file-row .fm-file-icon { grid-row: span 2; }
   .fm-list-head.has-sel { flex-wrap: wrap; row-gap: 0; padding-bottom: 0; }
-  .fm-list-head.has-sel .fm-sel-actions { flex: 1 0 100%; box-sizing: border-box; padding-left: 32px; }
+  .fm-list-head.has-sel .fm-sel-actions { flex: 1 0 100%; min-width: 0; box-sizing: border-box; gap: 0; }
+  .fm-list-head.has-sel .fm-sel-actions .ib { flex: 1 1 0; min-width: 0; max-width: 48px; }
   .fm-list-head.has-sel .fm-sel-sep { margin-left: auto; }
   .fm-file-meta { grid-column: 3; }
   #toast { left: 16px; right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); align-items: stretch; }

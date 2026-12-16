@@ -1716,4 +1716,12 @@ body.te-open { overflow: hidden; }
 /* Versionsnummer: 7× tippen schaltet den Entwicklermodus ein */
 .s-version-btn { font-family: var(--font-mono); font-size: 12px; line-height: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; }
 .s-version-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.s-row .s-owner { width: 120px; flex: none; text-align: center; }
+@media (max-width: 768px) {
+  .s-owner-row { flex-wrap: wrap; }
+  .s-owner-row .s-row-l { flex: 1 1 100%; }
+  .s-row .s-owner { margin-left: auto; width: 140px; }
+}
+.hc-check { display: flex; align-items: center; gap: 10px; margin-top: 16px; min-height: 24px; cursor: pointer; }
+.hc-check input { width: 18px; height: 18px; margin: 0; flex: none; }
 .s-wrap { white-space: normal; overflow: visible; text-overflow: clip; }

@@ -1190,6 +1190,16 @@
                   <span class="toggle-track"></span>
                 </label>
               </div>
+              <div class="s-row s-owner-row">
+                <div class="s-row-l">
+                  <span class="s-icon"><svg class="icon icon-md"><use href="#icon-user"/></svg></span>
+                  <div>
+                    <label class="s-label" for="s-fileowner" data-i18n="settings.fileOwner">Besitzer neuer Dateien</label>
+                    <div class="s-sub s-wrap" data-i18n="settings.fileOwnerSub">Benutzer- und Gruppen-ID (PUID:PGID) für alles, was du im Dateimanager anlegst, hochlädst oder kopierst, und für neue Laufwerke. Systemordner bleiben bei root.</div>
+                  </div>
+                </div>
+                <input class="input mono s-owner" id="s-fileowner" type="text" placeholder="1000:1000" autocomplete="off" spellcheck="false" maxlength="21">
+              </div>
               <div class="s-row">
                 <div class="s-row-l">
                   <span class="s-icon"><svg class="icon icon-md"><use href="#icon-info"/></svg></span>
