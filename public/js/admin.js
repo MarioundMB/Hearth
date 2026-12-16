@@ -273,7 +273,8 @@ async function loadContainers() {
 
 function renderContainersHead() {
   const list = _cdListData || [];
-  const running = list.filter((c) => c.state === 'running').length;
+  // Wer ständig neu startet, zählt nur dort (zwischendurch meldet Docker „running“)
+  const running = list.filter((c) => c.state === 'running' && !c.restartLoop).length;
   const loops = list.filter((c) => c.restartLoop).length;
   const updates = list.filter((c) => _updateMap[c.id]?.hasUpdate).length;
   const parts = [t('containers.subRunning', { n: running }), t('containers.subStopped', { n: list.length - running - loops })];
@@ -414,9 +415,9 @@ function containerRow(c) {
       <th scope="row"><div class="name">
         <span class="avatar" data-cid-icon="${esc(c.id)}"><img src="${esc(iconSrc)}" alt="" loading="lazy" onload="this.parentNode.classList.add('has-img')" onerror="this.remove()">${initial}</span>
         <div class="name-main"><div><span class="title">${esc(c.name)}</span> ${badges}${isSelf ? ` <span class="badge">${esc(t('containers.system'))}</span>` : ''}</div>
-        <div class="sub mono">${esc(c.image)}</div></div></div></th>
+        <div class="sub mono" title="${esc(c.image)}">${esc(c.image)}</div></div></div></th>
       <td data-label="${esc(t('col.status'))}">${status}</td>
-      <td data-label="${esc(t('col.ports'))}" class="mono">${portText || '<span class="faint">–</span>'}</td>
+      <td data-label="${esc(t('col.ports'))}" class="mono c-ports">${portText || '<span class="faint">–</span>'}</td>
       <td class="hide-sm">${esc(containerSince(c))}</td>
       <td><div class="actions">${actions}</div></td>
     </tr>`;
@@ -1232,7 +1233,7 @@ function fileRow(f) {
     <div class="fm-file-row" data-path="${esc(full)}" data-isdir="${f.isDir}" data-name="${esc(f.name)}">
       <label class="fm-check"><input type="checkbox" aria-label="${esc(t('files.select', { name: f.name }))}"></label>
       <div class="fm-file-icon ${ic}">${ico(FILE_ICONS[ic] || FILE_ICONS[''], 'icon icon-lg')}</div>
-      <div class="fm-file-name">${esc(f.name)}</div>
+      <div class="fm-file-name" title="${esc(f.name)}">${esc(f.name)}</div>
       <div class="fm-file-meta">${own ? `<span title="${esc(t('files.ownerIs', { owner: own }))}">${esc(own)}</span>&nbsp;· ` : ''}${esc(meta)}&nbsp;·&nbsp;${fmtTime(f.mtime)}</div>
       <div class="fm-file-actions">
         <button class="ib" type="button" title="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" aria-label="${esc(t(f.isDir ? 'files.downloadDir' : 'files.download'))}" data-dl="${esc(full)}">${ico('download')}</button>
@@ -3714,7 +3715,7 @@ async function loadProxyRules() {
       <th scope="col">${esc(t('proxy.colDomain'))}</th>
       <th scope="col">${esc(t('proxy.colTarget'))}</th>
       <th scope="col">${esc(t('proxy.colCert'))}</th>
-      <th scope="col">${esc(t('proxy.access'))}</th>
+      <th scope="col" class="p-access">${esc(t('proxy.access'))}</th>
       <th scope="col">${esc(t('col.status'))}</th>
       <th scope="col">${esc(t('proxy.colActive'))}</th>
       <th scope="col"><span class="sr-only">${esc(t('col.actions'))}</span></th>
@@ -3783,10 +3784,11 @@ function proxyRuleRow(r) {
       <th scope="row"><div class="name"><div class="name-main">
         <div class="title"><a href="https://${esc(r.domain)}" target="_blank" rel="noopener">${esc(r.domain)}</a>${cfBadge}</div>
         ${subs.length ? `<div class="sub">${esc(subs.join(' · '))}</div>` : ''}
+        ${restricted ? `<div class="sub p-access-sub">${esc(restricted)}</div>` : ''}
       </div></div></th>
       <td data-label="${esc(t('proxy.colTarget'))}"><span class="mono">${esc(r.target)}</span></td>
       <td data-label="${esc(t('proxy.colCert'))}">${certCell}</td>
-      <td data-label="${esc(t('proxy.access'))}"><span class="${restricted ? '' : 'muted'}">${esc(accessText)}</span></td>
+      <td class="p-access" data-label="${esc(t('proxy.access'))}"><span class="${restricted ? '' : 'muted'}">${esc(accessText)}</span></td>
       <td data-label="${esc(t('col.status'))}">
         <span class="status off" id="proxy-status-${esc(r.id)}"><span class="dot"></span><span id="proxy-status-text-${esc(r.id)}">${esc(t('proxy.checking'))}</span></span>
         <div class="proxy-cert-state" id="proxy-cert-state-${esc(r.id)}">${proxyCertStateHtml(r)}</div>
@@ -4941,8 +4943,8 @@ function fwRenderRulesTable() {
         <label class="switch" title="${esc(t('proxy.colActive'))}"><input type="checkbox" ${enabled ? 'checked' : ''} onchange="fwToggleRule('${esc(r.id)}',this)" aria-label="${esc(t('firewall.ruleActive', { name: label }))}"><span></span></label>
       </td>
       <th scope="row">${fwPortCell(r.port, r.proto)}${r.iface ? ` <span class="badge">${esc(r.iface)}</span>` : ''}</th>
-      <td data-label="${esc(t('firewall.colAction'))}">${fwActionCell(r.action)}</td>
-      <td data-label="${esc(t('firewall.colDir'))}">${esc(fwDirText(r.direction))}</td>
+      <td data-label="${esc(t('firewall.colAction'))}">${fwActionCell(r.action)}<div class="sub fw-dir-sub">${esc(fwDirText(r.direction))}</div></td>
+      <td class="fw-dir" data-label="${esc(t('firewall.colDir'))}">${esc(fwDirText(r.direction))}</td>
       <td data-label="${esc(t('firewall.colFrom'))}">${fwEndpointCell(r.from)}</td>
       <td data-label="${esc(t('firewall.colTo'))}">${fwEndpointCell(r.to)}</td>
       <td data-label="${esc(t('firewall.colComment'))}"><span class="muted fw-comment">${r.comment ? esc(r.comment) : '–'}</span></td>
