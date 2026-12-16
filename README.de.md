@@ -91,7 +91,7 @@ Installation mit einem Klick für über 20 selbst gehostete Apps, dazu fertige S
 
 ### Laufwerke, Dateien und Backups
 
-- **Dateimanager:** hochladen, herunterladen, verschieben, umbenennen, mehrere Dateien auf einmal löschen (mehrere Downloads kommen als ein `.tar.gz`). Die Seitenleiste zeigt deine echten Laufwerke und wie voll sie sind. Der Zugriff ist auf ein sicheres Verzeichnis beschränkt.
+- **Dateimanager:** hochladen, herunterladen, verschieben, umbenennen, mehrere Dateien auf einmal löschen (mehrere Downloads kommen als ein `.tar.gz`). Die Seitenleiste zeigt deine echten Laufwerke und wie voll sie sind. Neue Dateien gehören 1000:1000 (einstellbar), damit Container mit PUID/PGID 1000 darauf zugreifen können. Der Zugriff ist auf ein sicheres Verzeichnis beschränkt.
 - **Partitionen und RAID:** jedes Laufwerk mit seinen Partitionen sehen, Partitionen anlegen, formatieren, einhängen und beim Start einhängen lassen. Software-RAID (mdadm) wird in einem Schritt angelegt, formatiert und eingehängt und behält seinen Namen über Neustarts. Systemplatte und alles, was gerade benutzt wird, bleiben unangetastet.
 - **Backup:** Hearths Einstellungen und die Ordner deiner Wahl gehen zu Google Drive, iCloud Drive, SFTP, WebDAV/Nextcloud, SMB, S3 oder jedem rclone-Ziel. Täglich, wöchentlich oder monatlich, immer verschlüsselt (AES-256, lässt sich mit einfachem `openssl` öffnen), die neuesten N bleiben erhalten.
 
