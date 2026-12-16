@@ -38,7 +38,7 @@
 
   function membersCell(n) {
     if (!n.containers.length) return `<span class="faint">${esc(t('net.none'))}</span>`;
-    const shown = n.containers.slice(0, 4).map((c) => `<span class="net-chip${c.state === 'running' ? ' on' : ''}">${esc(c.name)}</span>`).join('');
+    const shown = n.containers.slice(0, 4).map((c) => `<span class="net-chip${c.state === 'running' ? ' on' : ''}" title="${esc(c.name)}"><span>${esc(c.name)}</span></span>`).join('');
     const more = n.containers.length > 4 ? ` <span class="faint">+${n.containers.length - 4}</span>` : '';
     return `<div class="net-chips">${shown}${more}</div>`;
   }

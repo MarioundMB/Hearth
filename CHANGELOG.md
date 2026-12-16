@@ -5,6 +5,20 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-16
+
+### Fixed
+- **Dateimanager im halben Fenster:** Die Namen waren nicht mehr zu sehen, weil die unsichtbaren
+  Knöpfe den Platz belegten. Bei schmaler Liste liegen die Knöpfe jetzt beim Überfahren über dem
+  Datum, der Name bleibt lesbar. Gekürzte Namen zeigt der Tooltip ganz.
+- **Container, Reverse Proxy, Images, Docker-Netze und Firewall im halben Fenster:** Tabellen ragten
+  aus der Seite, Ports brachen auf drei Zeilen um. Jetzt passt alles ohne waagrechtes Scrollen:
+  - Ports stehen auf einer Zeile, die Spalten sind in jedem Stack gleich breit.
+  - Unter 1280 px fällt bei den Containern „Gestartet“ weg. Beim Reverse Proxy steht ein
+    eingeschränkter Zugriff unter der Domain, bei der Firewall die Richtung unter der Aktion.
+- Firewall: Lange Kommentare brechen um, statt die Tabelle auch im großen Fenster zu verbreitern.
+- Container-Seite: Ein Container, der ständig neu startet, zählte doppelt („-1 gestoppt“).
+
 ## [1.7.1] - 2026-12-16
 
 ### Added
