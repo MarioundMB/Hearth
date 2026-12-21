@@ -2098,6 +2098,13 @@ app.get('/api/dockerhub/logo', asyncHandler(async (req, res) => {
   const cacheMeta = path.join(cacheDir, `${cacheKey}.json`);
   const cacheImg  = path.join(cacheDir, `${cacheKey}.img`);
 
+  // Mitgelieferte Icons für Apps, die die Icon-Sammlungen nicht kennen
+  const bundled = path.join(__dirname, 'public', 'img', 'apps', `${(slug || name).toLowerCase().replace(/[^a-z0-9_-]/g, '_')}.png`);
+  if (fs.existsSync(bundled)) {
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    return res.sendFile(bundled);
+  }
+
   // Cache-Hit
   if (fs.existsSync(cacheImg) && fs.existsSync(cacheMeta)) {
     try {

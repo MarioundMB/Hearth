@@ -2562,9 +2562,20 @@ function renderQiChips(cfg) {
 async function openQuickInstall(image, storeApp) {
   document.getElementById('drop-overlay').classList.remove('active');
   _qiConfig  = storeApp
-    ? { ports: storeApp.ports || [], volumes: (storeApp.volumes || []).map(v => ({ ...v, host: v.host.replace('{data}', _dataDir) })), env: storeApp.env || [], logoUrl: null, displayName: storeApp.name || null, icon: storeApp.icon || null }
+    ? { ports: storeApp.ports || [], volumes: (storeApp.volumes || []).map(v => ({ ...v, host: v.host.replace('{data}', _dataDir) })), env: storeApp.env || [], 
+        // Images außerhalb von Docker Hub liefern unten keine Infos, das Icon kennt der Katalog trotzdem
+        logoUrl: storeApp.icon ? `/api/dockerhub/logo?image=${encodeURIComponent(image.split(':')[0])}&slug=${encodeURIComponent(storeApp.icon)}` : null,
+        displayName: storeApp.name || null, icon: storeApp.icon || null }
     : { ports: [], volumes: [], env: [], logoUrl: null, displayName: null, icon: null };
   _qiSnippet = { compose: null, run: null };
+
+  // Ordner, die nur der Nutzer kennt (`ask` im Katalog), direkt im Fenster abfragen
+  document.getElementById('qi-folders').innerHTML = _qiConfig.volumes.map((v, i) => (v.ask ? `
+    <div class="field" style="margin-top:16px">
+      <label for="qi-folder-${i}">${esc(t(v.ask))}</label>
+      <input class="input" id="qi-folder-${i}" data-volume="${esc(v.container)}" value="${esc(v.host)}" autocomplete="off" spellcheck="false" />
+      <p class="qi-hint" style="margin:4px 0 0">${esc(t(v.ask + 'Hint'))}</p>
+    </div>` : '')).join('');
 
   document.getElementById('qi-loading').style.display  = 'flex';
   document.getElementById('qi-info').style.display     = 'none';
@@ -2646,6 +2657,12 @@ document.getElementById('qi-install').addEventListener('click', async () => {
   if (!image) { toast(t('cd.imageRequired'), 'error'); return; }
   const name  = document.getElementById('qi-name').value.trim();
   const btn   = document.getElementById('qi-install');
+  for (const input of document.querySelectorAll('#qi-folders input')) {
+    const host = input.value.trim().replace(/(.)\/+$/, '$1');
+    if (!/^\/[^:]*$/.test(host)) { toast(t('qi.folderInvalid'), 'error'); input.focus(); return; }
+    const volume = _qiConfig.volumes.find(v => v.container === input.dataset.volume);
+    if (volume) volume.host = host;
+  }
   btn.disabled = true;
   btn.textContent = t('qi.installing');
   try {
@@ -5500,6 +5517,7 @@ const STORE_CATALOG = [
   { cat: 'media', name: 'Jellyfin',        icon: 'jellyfin',       image: 'linuxserver/jellyfin',            desc: 'Free open-source media server. Stream movies, TV, music & photos.',     ports: [{host:'8096',container:'8096',proto:'tcp'}], env: [{key:'PUID',value:'1000'},{key:'PGID',value:'1000'},{key:'TZ',value:'Europe/Berlin'}], volumes: [{host:'{data}/jellyfin/config',container:'/config'},{host:'/media',container:'/data'}] },
   { cat: 'media', name: 'Plex',            icon: 'plex',           image: 'linuxserver/plex',                desc: 'Organise and stream your personal media collection.',                   ports: [{host:'32400',container:'32400',proto:'tcp'}], env: [{key:'PUID',value:'1000'},{key:'PGID',value:'1000'},{key:'TZ',value:'Europe/Berlin'},{key:'VERSION',value:'docker'}], volumes: [{host:'{data}/plex/config',container:'/config'},{host:'/media',container:'/media'}] },
   { cat: 'media', name: 'Navidrome',       icon: 'navidrome',      image: 'deluan/navidrome',                desc: 'Modern music server. Compatible with Subsonic/Airsonic apps.',           ports: [{host:'4533',container:'4533',proto:'tcp'}], env: [{key:'ND_SCANSCHEDULE',value:'1h'},{key:'ND_LOGLEVEL',value:'info'}], volumes: [{host:'{data}/navidrome',container:'/data'},{host:'/music',container:'/music:ro'}] },
+  { cat: 'media', name: 'Sonocrate',       icon: 'sonocrate',      image: 'ghcr.io/marioundmb/sonocrate:latest', desc: 'Your own music server with web player, equalizer and Lidarr requests.',  ports: [{host:'4600',container:'4600',proto:'tcp'}], env: [{key:'MUSIC_DIR',value:'/music'}], volumes: [{host:'{data}/sonocrate',container:'/data'},{host:'/music',container:'/music',ro:true,ask:'qi.musicFolder'}] },
   { cat: 'media', name: 'Immich',          icon: 'immich',         image: 'ghcr.io/immich-app/immich-server', desc: 'High-performance self-hosted photo and video management.',             ports: [{host:'2283',container:'3001',proto:'tcp'}], env: [{key:'DB_PASSWORD',value:'postgres'},{key:'DB_USERNAME',value:'postgres'},{key:'DB_DATABASE_NAME',value:'immich'}], volumes: [{host:'{data}/immich/upload',container:'/usr/src/app/upload'}] },
 
   // Arr-Stack
