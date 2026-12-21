@@ -7350,7 +7350,7 @@ function _attentionItems() {
   }
   for (const task of _tasksById.values()) {
     if (task.state === 'failed' && !task.hidden) {
-      items.push({ title: task.subject ? `${t('tasks.kind.' + task.kind)}: ${task.subject}` : t('tasks.kind.' + task.kind), sub: task.error || '', danger: true,
+      items.push({ title: taskTitle(task), sub: task.error || '', danger: true,
         action: t('tasks.log'), run: () => openTaskLog(task.id) });
     }
   }

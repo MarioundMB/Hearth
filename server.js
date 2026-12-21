@@ -8849,8 +8849,11 @@ console.log('[STATIC] Serving from:', _STATIC_DIR);
 // Inject ?v=VERSION into all JS/CSS references in HTML pages so CDN caches
 // are automatically busted on every version bump.
 const _VER_RE = /(src|href)="(\/(?:js|css)\/[^"]+\.(?:js|css))"/g;
+// Mit Commit, nicht nur Version: Updates kommen auch ohne neue Versionsnummer, und Browser oder
+// Cloudflare lieferten sonst unter derselben Adresse weiter das alte admin.js.
+const ASSET_VERSION = [VERSION, selfUpdateLib.short(RUNNING_SHA)].filter(Boolean).join('-');
 function injectVersion(html) {
-  return html.replace(_VER_RE, (_, attr, url) => `${attr}="${url}?v=${VERSION}"`);
+  return html.replace(_VER_RE, (_, attr, url) => `${attr}="${url}?v=${ASSET_VERSION}"`);
 }
 // Replace <link href="/custom.css"> with an inline <style> carrying the active
 // theme CSS so page reloads always show the correct theme — even behind a CDN.

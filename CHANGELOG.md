@@ -11,6 +11,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 - App Store: Apps, die nicht von Docker Hub kommen, behalten nach der Installation ihr Icon.
+- Nach einem Update ohne neue Versionsnummer zeigten Browser und Cloudflare weiter die alte
+  Oberfläche. Jetzt hat jeder Stand eigene Adressen für Skripte und Stile.
+- Übersicht: Fehlgeschlagene Aufgaben hießen „Image {subject} laden“. Jetzt steht dort der Name.
 
 ## [1.7.2] - 2026-12-16
 
