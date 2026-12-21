@@ -12,6 +12,7 @@ const PUB = path.join(__dirname, '..', 'public');
 const pages = fs.readdirSync(PUB).filter((f) => f.endsWith('.html'));
 const read = (f) => fs.readFileSync(path.join(PUB, f), 'utf8');
 const { MODE_INIT } = require('../public/js/mode.js');
+const { startServer } = require('./helpers/server');
 
 test('every page sets the mode before its stylesheets', () => {
   assert.ok(pages.length >= 5);
@@ -78,4 +79,15 @@ test('the theme editor gets the shared colour module before admin.js', () => {
   const publish = html.indexOf('src="/js/theme-publish.js"');
   assert.ok(core > 0 && core < editor && editor < publish && publish < admin, 'theme-core.js, theme-editor.js, theme-publish.js, admin.js');
   assert.match(html, /id="view-theme-editor"/);
+});
+
+test('script URLs change with every commit, not only with the version', async () => {
+  const { version } = require('../package.json');
+  const srv = await startServer({ env: { HEARTH_SHA: 'abcdef1234567890abcdef1234567890abcdef12' } });
+  try {
+    const page = await (await fetch(srv.base + '/login.html')).text();
+    assert.ok(page.includes(`.js?v=${version}-abcdef1`), page.match(/[^"]*\?v=[^"]*/)?.[0]);
+  } finally {
+    await srv.stop();
+  }
 });
