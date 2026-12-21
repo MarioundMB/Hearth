@@ -5,6 +5,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+- **Sonocrate im App Store:** eigener Musikserver mit Web-App. Den Musikordner fragt das
+  Installationsfenster direkt ab.
+
+### Fixed
+- App Store: Apps, die nicht von Docker Hub kommen, behalten nach der Installation ihr Icon.
+
 ## [1.7.2] - 2026-12-16
 
 ### Fixed
