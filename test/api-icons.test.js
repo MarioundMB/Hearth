@@ -33,7 +33,7 @@ test('icons are public, old favicon URLs redirect', async () => {
 test('bundled app icons work without the internet', async () => {
   const srv = await startServer();
   try {
-    for (const query of ['image=ghcr.io%2Fmarioundmb%2Fsonocrate&slug=sonocrate', 'image=ghcr.io%2Fmarioundmb%2Fsonocrate']) {
+    for (const query of ['image=marioundmb%2Fsonocrate&slug=sonocrate', 'image=marioundmb%2Fsonocrate', 'image=ghcr.io%2Fmarioundmb%2Fsonocrate']) {
       const res = await fetch(`${srv.base}/api/dockerhub/logo?${query}`);
       assert.equal(res.status, 200, query);
       assert.match(res.headers.get('content-type') || '', /image\/png/);
