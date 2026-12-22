@@ -2598,8 +2598,9 @@ async function openQuickInstall(image, storeApp) {
     document.getElementById('qi-stats').textContent =
       `${fmtPulls(info.pullCount)} Pulls · ${fmtPulls(info.starCount)} Stars`;
     const logoEl = document.getElementById('qi-logo');
-    logoEl.innerHTML = info.logoUrl
-      ? `<img src="${esc(info.logoUrl)}" alt="" onerror="this.parentNode.innerHTML=ICON_WHALE">`
+    const logoUrl = info.logoUrl || _qiConfig.logoUrl;
+    logoEl.innerHTML = logoUrl
+      ? `<img src="${esc(logoUrl)}" alt="" onerror="this.parentNode.innerHTML=ICON_WHALE">`
       : ICON_WHALE;
     // Store logo URL so the install handler can set hearth.icon automatically.
     // Include the icon slug if available (from store catalog entry).
@@ -2611,6 +2612,13 @@ async function openQuickInstall(image, storeApp) {
     if (!document.getElementById('qi-image').value.includes(':')) {
       document.getElementById('qi-image').value = info.image;
       document.getElementById('qi-name').value  = imageToName(info.image);
+    }
+
+    // Fragt der Katalog selbst nach einem Ordner, gelten seine Vorgaben. Das Image kennt diesen Ordner nicht,
+    // und mit den Angaben aus dem Image ginge die Eingabe verloren.
+    if (_qiConfig.volumes.some(v => v.ask)) {
+      renderQiChips(_qiConfig);
+      return;
     }
 
     // Konfiguration aus Registry-Manifest aufbauen
@@ -5517,7 +5525,7 @@ const STORE_CATALOG = [
   { cat: 'media', name: 'Jellyfin',        icon: 'jellyfin',       image: 'linuxserver/jellyfin',            desc: 'Free open-source media server. Stream movies, TV, music & photos.',     ports: [{host:'8096',container:'8096',proto:'tcp'}], env: [{key:'PUID',value:'1000'},{key:'PGID',value:'1000'},{key:'TZ',value:'Europe/Berlin'}], volumes: [{host:'{data}/jellyfin/config',container:'/config'},{host:'/media',container:'/data'}] },
   { cat: 'media', name: 'Plex',            icon: 'plex',           image: 'linuxserver/plex',                desc: 'Organise and stream your personal media collection.',                   ports: [{host:'32400',container:'32400',proto:'tcp'}], env: [{key:'PUID',value:'1000'},{key:'PGID',value:'1000'},{key:'TZ',value:'Europe/Berlin'},{key:'VERSION',value:'docker'}], volumes: [{host:'{data}/plex/config',container:'/config'},{host:'/media',container:'/media'}] },
   { cat: 'media', name: 'Navidrome',       icon: 'navidrome',      image: 'deluan/navidrome',                desc: 'Modern music server. Compatible with Subsonic/Airsonic apps.',           ports: [{host:'4533',container:'4533',proto:'tcp'}], env: [{key:'ND_SCANSCHEDULE',value:'1h'},{key:'ND_LOGLEVEL',value:'info'}], volumes: [{host:'{data}/navidrome',container:'/data'},{host:'/music',container:'/music:ro'}] },
-  { cat: 'media', name: 'Sonocrate',       icon: 'sonocrate',      image: 'ghcr.io/marioundmb/sonocrate:latest', desc: 'Your own music server with web player, equalizer and Lidarr requests.',  ports: [{host:'4600',container:'4600',proto:'tcp'}], env: [], volumes: [{host:'{data}/sonocrate',container:'/data'},{host:'/mnt',container:'/media',ro:true,ask:'qi.musicFolder'}] },
+  { cat: 'media', name: 'Sonocrate',       icon: 'sonocrate',      image: 'marioundmb/sonocrate:latest', desc: 'Your own music server with web player, equalizer and Lidarr requests.',  ports: [{host:'4600',container:'4600',proto:'tcp'}], env: [], volumes: [{host:'{data}/sonocrate',container:'/data'},{host:'/mnt',container:'/media',ro:true,ask:'qi.musicFolder'}] },
   { cat: 'media', name: 'Immich',          icon: 'immich',         image: 'ghcr.io/immich-app/immich-server', desc: 'High-performance self-hosted photo and video management.',             ports: [{host:'2283',container:'3001',proto:'tcp'}], env: [{key:'DB_PASSWORD',value:'postgres'},{key:'DB_USERNAME',value:'postgres'},{key:'DB_DATABASE_NAME',value:'immich'}], volumes: [{host:'{data}/immich/upload',container:'/usr/src/app/upload'}] },
 
   // Arr-Stack
