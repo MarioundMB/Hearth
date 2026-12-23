@@ -83,6 +83,23 @@ test('key file: created once with mode 0600, then reused', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('vapid keys: always 32 bytes, short stored keys are kept', () => {
+  const short = [];
+  for (let i = 0; i < 3000; i++) {
+    const v = wp.generateVapidKeys();
+    assert.ok(wp.validVapid(v));
+    if (wp.fromB64u(v.privateKey)[0] === 0) short.push(v);
+  }
+  assert.ok(short.length > 0);
+  // So hat Hearth den Schlüssel früher gespeichert: ohne führendes Nullbyte
+  const v = short[0];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hearth-vapid-'));
+  const file = path.join(dir, 'hearth.vapid.json');
+  fs.writeFileSync(file, JSON.stringify({ publicKey: v.publicKey, privateKey: wp.b64u(wp.fromB64u(v.privateKey).subarray(1)) }));
+  assert.deepEqual(wp.loadOrCreateVapid(file), v);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('endpoints: only public https hosts', () => {
   assert.ok(wp.validEndpoint('https://fcm.googleapis.com/fcm/send/x'));
   assert.ok(wp.validEndpoint('https://web.push.apple.com/QG'));
