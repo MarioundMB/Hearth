@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const n = require('../lib/notify');
 const wp = require('../lib/webpush');
 const { createContainerWatch } = require('../lib/container-watch');
+const { TG_TOKEN, TG_SECRET } = require('./helpers/tokens');
 
 test('migration adds notify, pushSubs and knownDevices, keeps what is there', () => {
   const c = {};
@@ -25,12 +26,12 @@ test('migration adds notify, pushSubs and knownDevices, keeps what is there', ()
 
 test('settings: secrets are write-only, empty keeps, null removes', () => {
   let cfg = n.defaults();
-  let r = n.applyPatch(cfg, { ntfy: { on: true, url: 'https://ntfy.sh/hearth-geheim-42', token: 'tk_abcdef123456' }, telegram: { token: '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw', chatId: '-100123' }, webhook: { on: true, url: 'https://hooks.example.com/abc/SECRET123' } });
+  let r = n.applyPatch(cfg, { ntfy: { on: true, url: 'https://ntfy.sh/hearth-geheim-42', token: 'tk_abcdef123456' }, telegram: { token: TG_TOKEN, chatId: '-100123' }, webhook: { on: true, url: 'https://hooks.example.com/abc/SECRET123' } });
   assert.equal(r.error, undefined);
   cfg = r.notify;
   const pub = n.publicView(cfg);
   const json = JSON.stringify(pub);
-  for (const s of ['hearth-geheim-42', 'tk_abcdef123456', 'AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw', 'SECRET123']) assert.ok(!json.includes(s), s);
+  for (const s of ['hearth-geheim-42', 'tk_abcdef123456', TG_SECRET, 'SECRET123']) assert.ok(!json.includes(s), s);
   assert.equal(pub.ntfy.urlHint, 'ntfy.sh/••••m-42');
   assert.equal(pub.telegram.tokenHint, '••••Dsaw');
   assert.equal(pub.telegram.chatId, '-100123');
@@ -144,16 +145,16 @@ test('center: push to every device, gone subscriptions are removed; errors are s
   const fetchImpl = async (url, opts) => {
     calls.push(String(url));
     if (String(url).includes('/gone')) return { status: 410, ok: false };
-    if (String(url).includes('telegram')) return { status: 401, ok: false, text: async () => 'Unauthorized for bot 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw' };
+    if (String(url).includes('telegram')) return { status: 401, ok: false, text: async () => 'Unauthorized for bot ' + TG_TOKEN };
     return { status: 201, ok: true };
   };
-  const { c, config } = center({ quiet: { on: false }, telegram: { on: true, token: '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw', chatId: '42' } }, { clock, fetchImpl, subs });
+  const { c, config } = center({ quiet: { on: false }, telegram: { on: true, token: TG_TOKEN, chatId: '42' } }, { clock, fetchImpl, subs });
   await c.emit({ event: 'cert', key: 'cert:x', title: 'Zertifikat fehlgeschlagen' });
   assert.deepEqual(config.pushSubs.map((s) => s.id), ['s1']);
   assert.ok(config.pushSubs[0].lastOkAt);
   const tg = c.channelState().telegram;
   assert.match(tg.lastError, /HTTP 401/);
-  assert.ok(!tg.lastError.includes('AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw'));
+  assert.ok(!tg.lastError.includes(TG_SECRET));
   assert.ok(calls.some((u) => u.includes('/sendMessage')));
   // Test an ein Gerät
   calls.length = 0;

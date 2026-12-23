@@ -11,8 +11,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { startServer } = require('./helpers/server');
+const { TG_TOKEN } = require('./helpers/tokens');
 
-const TG_TOKEN = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
 const NTFY_TOKEN = 'tk_geheim1234567890';
 
 function startFake() {
