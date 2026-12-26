@@ -11,6 +11,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Das Image kommt von Docker Hub, dadurch erkennt Hearth auch neue Versionen.
 
 ### Fixed
+- Anmeldung: Das Feld für den Authenticator-Code nimmt nur noch Ziffern an und öffnet am Handy den
+  Ziffernblock. Kopierte Codes mit Leerzeichen („123 456“) werden beim Einfügen nicht mehr abgeschnitten.
 - App Store: Apps, die nicht von Docker Hub kommen, behalten nach der Installation ihr Icon.
 - Nach einem Update ohne neue Versionsnummer zeigten Browser und Cloudflare weiter die alte
   Oberfläche. Jetzt hat jeder Stand eigene Adressen für Skripte und Stile.
