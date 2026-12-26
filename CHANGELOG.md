@@ -9,6 +9,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - **Sonocrate im App Store:** eigener Musikserver mit Web-App. Das Installationsfenster fragt nach
   der Platte mit deiner Musik, den Ordner darin wählst du danach in Sonocrate.
   Das Image kommt von Docker Hub, dadurch erkennt Hearth auch neue Versionen.
+- Anmeldung: „Einfügen“ neben dem Authenticator-Code übernimmt den kopierten Code mit einem Tipp (nur über HTTPS). Der Code steht mittig im Feld.
 
 ### Fixed
 - Anmeldung: Das Feld für den Authenticator-Code nimmt nur noch Ziffern an und öffnet am Handy den
