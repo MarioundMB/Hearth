@@ -197,7 +197,7 @@
         <form id="form-2fa">
           <div class="field">
             <label for="totp-code" data-i18n="login.totpCodeLabel">Code aus deiner Authenticator-App</label>
-            <input class="input" id="totp-code" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+            <input class="input" id="totp-code" type="tel" pattern="[0-9]{6}" required placeholder="000000" autocomplete="one-time-code" />
           </div>
           <div class="totp-hint" data-i18n="security.totpScanHint2">Gib den 6-stelligen Code aus Google Authenticator, Authy oder einer ähnlichen App ein.</div>
           <button class="btn primary" type="submit" data-i18n="security.confirm">Bestätigen</button>
@@ -287,6 +287,13 @@
       });
 
       // ── 2FA form ──────────────────────────────────────────────────────────
+      // Digits only. No maxlength on the input: it would cut a pasted
+      // "123 456" to "123 45" before the space can be removed here.
+      document.getElementById('totp-code').addEventListener('input', (e) => {
+        const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+        if (e.target.value !== digits) e.target.value = digits;
+      });
+
       document.getElementById('form-2fa').addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
