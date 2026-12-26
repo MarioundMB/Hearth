@@ -98,6 +98,9 @@
       #step-2fa {
         display: none;
       }
+      .totp-row { display: flex; gap: 8px; }
+      .totp-row .input { flex: 1; min-width: 0; text-align: center; }
+      .totp-row .btn { flex: none; width: auto; margin: 0; }
       .totp-hint {
         font-size: 12px;
         color: var(--text-faint);
@@ -197,7 +200,10 @@
         <form id="form-2fa">
           <div class="field">
             <label for="totp-code" data-i18n="login.totpCodeLabel">Code aus deiner Authenticator-App</label>
-            <input class="input" id="totp-code" type="tel" pattern="[0-9]{6}" required placeholder="000000" autocomplete="one-time-code" />
+            <div class="totp-row">
+              <input class="input" id="totp-code" type="tel" pattern="[0-9]{6}" required placeholder="000000" autocomplete="one-time-code" />
+              <button class="btn" id="btn-paste-code" type="button" style="display:none" data-i18n="files.paste">Einfügen</button>
+            </div>
           </div>
           <div class="totp-hint" data-i18n="security.totpScanHint2">Gib den 6-stelligen Code aus Google Authenticator, Authy oder einer ähnlichen App ein.</div>
           <button class="btn primary" type="submit" data-i18n="security.confirm">Bestätigen</button>
@@ -293,6 +299,20 @@
         const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
         if (e.target.value !== digits) e.target.value = digits;
       });
+
+      // Paste button: keyboards don't reliably offer a copied code here.
+      // Reading the clipboard needs HTTPS and a tap, so hide it otherwise.
+      if (window.isSecureContext && navigator.clipboard?.readText) {
+        const btn = document.getElementById('btn-paste-code');
+        btn.style.display = '';
+        btn.addEventListener('click', async () => {
+          const input = document.getElementById('totp-code');
+          const text = await navigator.clipboard.readText().catch(() => '');
+          const code = text.replace(/[\s-]/g, '');
+          if (/^\d{6}$/.test(code)) input.value = code;
+          else { toast(t('login.noCodeInClipboard'), 'error'); input.focus(); }
+        });
+      }
 
       document.getElementById('form-2fa').addEventListener('submit', async (e) => {
         e.preventDefault();
