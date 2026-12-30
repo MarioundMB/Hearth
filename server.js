@@ -64,6 +64,7 @@ const stacksLib = require('./lib/stacks');
 const networksLib = require('./lib/networks');
 const backupLib = require('./lib/backup');
 const fileOwnerLib = require('./lib/file-owner');
+const dnsBlocker = require('./lib/dns-blocker');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -339,6 +340,10 @@ if (!fileOwnerLib.parseOwner(runtimeConfig.fileOwner)) {
     const m = { backup: r.value };
     if (runtimeConfig.setupDone) saveConfig(m); else Object.assign(runtimeConfig, m);
   }
+}
+// Werbeblocker: aus, bis ihn jemand einrichtet.
+if (runtimeConfig.dnsBlocker === undefined) {
+  if (runtimeConfig.setupDone) saveConfig({ dnsBlocker: null }); else runtimeConfig.dnsBlocker = null;
 }
 // Notifications outside the panel (1.7.0): which events, quiet hours,
 // channels (all off), push devices and known login devices (none yet).
@@ -9459,6 +9464,404 @@ app.delete('/api/dyndns/records/:id', requireAdmin, (req, res) => {
   saveConfig({ cfManagedRecords: list.filter((m) => m.id !== req.params.id) });
   res.json(dyndns.publicState(runtimeConfig));
 });
+
+// ---------------------------------------------------------------------------
+// Werbeblocker (#dns): AdGuard Home im Container hearth-dns, bedient über
+// dessen API auf 127.0.0.1. Regeln und Umrechnung: lib/dns-blocker.js.
+// ---------------------------------------------------------------------------
+const _dnsCfg = () => dnsBlocker.normalize(runtimeConfig.dnsBlocker);
+const _saveDnsCfg = (patch) => saveConfig({ dnsBlocker: { ..._dnsCfg(), ...patch } });
+const _dnsBase = (cfg) => process.env.HEARTH_DNS_API || `http://127.0.0.1:${cfg.webPort}`;
+const _dnsClient = (cfg) => dnsBlocker.createClient({ base: _dnsBase(cfg), password: cfg.password });
+
+function _dnsLan() {
+  let route = null;
+  try { route = dnsBlocker.parseDefaultRoute(fs.readFileSync('/proc/net/route', 'utf8')); } catch (_) {}
+  return dnsBlocker.lanAddresses(os.networkInterfaces(), route);
+}
+
+async function _dnsInspect() {
+  try { return await docker.getContainer(dnsBlocker.CONTAINER).inspect(); }
+  catch (e) { if (e.statusCode === 404) return null; throw e; }
+}
+
+// Client für die laufenden Routen; ohne Einrichtung ein klarer Fehler.
+function _dnsApi() {
+  const cfg = _dnsCfg();
+  if (!cfg) throw _httpError('Der Werbeblocker ist nicht eingerichtet.', 409);
+  return _dnsClient(cfg);
+}
+
+// Änderungen nacheinander: Regeln werden gelesen und als Ganzes geschrieben.
+let _dnsQueue = Promise.resolve();
+function _dnsSerial(fn) {
+  const run = _dnsQueue.then(fn);
+  _dnsQueue = run.catch(() => {});
+  return run;
+}
+
+async function _dnsLogs(c) {
+  const raw = await c.logs({ stdout: true, stderr: true, tail: 15 }).catch(() => '');
+  return String(raw).replace(/[\x00-\x08\x0b-\x1f]/g, '').trim().slice(-600);
+}
+
+async function _dnsWaitFor(check, c, ms = 40000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check().catch(() => false)) return;
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  throw new Error(`Der Werbeblocker startet nicht. ${await _dnsLogs(c)}`.trim());
+}
+
+// Ist Port 53 auf der LAN-Adresse frei? Hearth läuft im Host-Netz, ein
+// kurzer Versuch sagt es sicher (auch bei Diensten ohne Container).
+async function _dnsPortCheck(ip) {
+  const attempt = (listen, close) => new Promise((resolve) => {
+    listen((err) => { if (err) return resolve(err.code || 'ERR'); close(() => resolve(null)); });
+  });
+  const udp = require('dgram').createSocket({ type: 'udp4' });
+  const tcp = require('net').createServer();
+  const codes = [
+    await attempt((cb) => { udp.once('error', cb); udp.bind(53, ip, () => cb(null)); }, (cb) => udp.close(cb)),
+    await attempt((cb) => { tcp.once('error', cb); tcp.listen(53, ip, () => cb(null)); }, (cb) => tcp.close(cb)),
+  ];
+  if (codes.includes('EADDRNOTAVAIL')) throw _httpError('Hearth sieht die Adresse des Servers nicht. Der Werbeblocker braucht Hearth im Host-Netz.', 409);
+  if (codes.includes('EADDRINUSE')) {
+    const by = await _usedHostPorts({}).then((u) => u.used.get(53)?.name).catch(() => '');
+    throw _httpError(`Port 53 ist auf dem Server schon belegt${by ? ` (${by})` : ''}. Beende den anderen DNS-Server zuerst, zum Beispiel Pi-hole oder AdGuard Home aus dem App Store.`, 409);
+  }
+}
+
+// Port 53 für das Heimnetz und die VPN-Clients freigeben. Normale Regeln, also
+// in der Firewall-Ansicht sichtbar. Gibt die Ids der neuen Regeln zurück.
+async function _dnsFirewall(cfg) {
+  if (!await fwAvailable().catch(() => false)) return [];
+  const vpn = await getVpnBridgeCidr();
+  const from = [...new Set([...getLocalLanCidrs(), ...(vpn ? [vpn] : []), ...(cfg.ip6 ? ['fc00::/7'] : [])])];
+  const added = from.filter(isValidEndpoint).map((cidr, i) => ({
+    id: `${Date.now().toString(36)}d${i}`, action: 'allow', port: '53', proto: 'any', from: cidr, to: 'any',
+    direction: 'in', iface: '', comment: 'Hearth: Werbeblocker (DNS)', enabled: true,
+  }));
+  saveConfig({ firewallRules: [...(runtimeConfig.firewallRules || []), ...added] });
+  for (const rule of added) for (const cmd of buildUfwCmds(rule, runtimeConfig.firewallAliases || [])) await fwExec(cmd);
+  return added.map((r) => r.id);
+}
+
+async function _dnsDropFirewall(ids) {
+  if (!ids?.length) return;
+  const rules = (runtimeConfig.firewallRules || []).filter((r) => !ids.includes(r.id));
+  if (rules.length === (runtimeConfig.firewallRules || []).length) return;
+  saveConfig({ firewallRules: rules });
+  await syncFirewallRules(rules);
+}
+
+// Container und Volumes entfernen (Abschalten und Aufräumen nach Fehlern).
+async function _dnsWipe() {
+  await docker.getContainer(dnsBlocker.CONTAINER).remove({ force: true }).catch((e) => { if (e.statusCode !== 404) throw e; });
+  for (const v of Object.values(dnsBlocker.VOLUMES)) {
+    await docker.getVolume(v).remove().catch((e) => { if (e.statusCode !== 404) throw e; });
+  }
+}
+
+// DNS-Adressen in die Datei von AdGuard Home schreiben; der Container steht dabei.
+async function _dnsBind(c, ips) {
+  await c.stop().catch((e) => { if (e.statusCode !== 304) throw e; });
+  const helper = await docker.createContainer({
+    Image: dnsBlocker.IMAGE,
+    Entrypoint: ['sh', '-c', dnsBlocker.bindHostsScript(ips)],
+    Cmd: [],
+    Labels: { 'hearth.hide': 'true', 'hearth.ephemeral': 'true' },
+    HostConfig: { NetworkMode: 'none', Binds: [`${dnsBlocker.VOLUMES.conf}:/opt/adguardhome/conf`] },
+  });
+  try {
+    await helper.start();
+    const r = await helper.wait();
+    if (r.StatusCode !== 0) throw new Error(`Die DNS-Adresse ließ sich nicht setzen. ${await _dnsLogs(helper)}`);
+  } finally {
+    await helper.remove({ force: true }).catch(() => {});
+    await c.start().catch((e) => { if (e.statusCode !== 304) throw e; });
+  }
+}
+
+const _dnsApplyConfig = (call, cfg) => call('POST', '/dns_config', dnsBlocker.dnsConfig({ upstream: cfg.upstream, custom: cfg.customUpstreams, gateway: cfg.gateway }));
+
+async function _dnsSetup() {
+  const old = _dnsCfg();
+  const lan = _dnsLan();
+  if (!lan.ip) throw _httpError('Hearth findet keine Adresse des Servers im Heimnetz.', 409);
+  if (await _dnsInspect()) throw _httpError('Der Container „hearth-dns“ ist schon da.', 409);
+  await _dnsPortCheck(lan.ip);
+  // Nur der Container fehlt (in der Container-Liste gelöscht)? Dann mit den
+  // alten Einstellungen weitermachen.
+  const kept = !!old && await docker.getVolume(dnsBlocker.VOLUMES.conf).inspect().then(() => true, () => false);
+
+  return runTask({ kind: 'dns-setup', steps: ['pull', 'create', 'start', 'dnsConfigure'] }, async (h) => {
+    // Ist der Werbeblocker weg und der Server fragt ihn selbst nach Namen,
+    // schlägt das Laden fehl. Dann genügt das Image, das schon da ist.
+    await pullImage(dnsBlocker.IMAGE, (pct) => h.progress(pct)).catch(async (e) => {
+      if (!await docker.getImage(dnsBlocker.IMAGE).inspect().catch(() => null)) throw e;
+      h.log(`Image nicht neu geladen, nehme das vorhandene: ${e.message}`);
+    });
+    h.step('create');
+    if (!kept) await _dnsWipe();
+    const cfg = {
+      ...(kept ? old : dnsBlocker.normalize({ password: stacksLib.newSecret(32) })),
+      webPort: await findFreeHostPort(kept ? old.webPort : dnsBlocker.WEB_PORT),
+      ...lan,
+    };
+    try {
+      const c = await docker.createContainer(dnsBlocker.containerSpec({ webPort: cfg.webPort, tz: scheduleTimezone() }));
+      h.step('start');
+      const call = _dnsClient(cfg);
+      const ips = [cfg.ip, ...(cfg.ip6 ? [cfg.ip6] : [])];
+      if (kept) {
+        await _dnsBind(c, ips);
+      } else {
+        await c.start();
+        await _dnsWaitFor(() => call('GET', '/install/get_addresses').then(() => true), c);
+        h.step('dnsConfigure');
+        await call('POST', '/install/configure', {
+          web: { ip: '127.0.0.1', port: cfg.webPort }, dns: { ip: cfg.ip, port: 53 },
+          username: dnsBlocker.API_USER, password: cfg.password,
+        }, { ms: 30000 });
+        if (cfg.ip6) await _dnsBind(c, ips);
+      }
+      await _dnsWaitFor(() => call('GET', '/status').then((s) => s.running === true), c);
+      h.step('dnsConfigure');
+      await call('POST', '/access/set', dnsBlocker.accessConfig(getLocalLanCidrs()));
+      await _dnsApplyConfig(call, cfg);
+      if (!kept) {
+        await call('PUT', '/querylog/config/update', dnsBlocker.logConfig());
+        // AdGuard Home bringt eine zweite, ausgeschaltete Liste mit; Hearth hat eigene Vorschläge.
+        for (const f of (await call('GET', '/filtering/status')).filters || []) {
+          if (!f.enabled) await call('POST', '/filtering/remove_url', { url: f.url, whitelist: false });
+        }
+      }
+      await _dnsDropFirewall(old?.fwRules);
+      cfg.fwRules = await _dnsFirewall(cfg);
+    } catch (e) {
+      if (kept) await docker.getContainer(dnsBlocker.CONTAINER).remove({ force: true }).catch(() => {});
+      else await _dnsWipe().catch(() => {});
+      throw e;
+    }
+    // In der Gäste-Ansicht hat ein DNS-Server nichts zu suchen.
+    saveConfig({ dnsBlocker: cfg, guestHidden: [...new Set([...(runtimeConfig.guestHidden || []), dnsBlocker.CONTAINER])] });
+    return { taskDetail: cfg.ip };
+  });
+}
+
+let _dnsSettingUp = false;
+async function _dnsExclusive(fn) {
+  if (_dnsSettingUp) throw _httpError('Der Werbeblocker wird gerade eingerichtet oder geändert.', 409);
+  _dnsSettingUp = true;
+  try { return await fn(); } finally { _dnsSettingUp = false; }
+}
+
+app.get('/api/dns', requireAuth, asyncHandler(async (req, res) => {
+  const cfg = _dnsCfg();
+  const lan = _dnsLan();
+  if (_dnsSettingUp) return res.json({ state: 'busy' });
+  if (!cfg) return res.json({ state: 'off', lanIp: lan.ip });
+  const base = { ip: cfg.ip, ip6: cfg.ip6, gateway: cfg.gateway };
+  const info = await _dnsInspect();
+  if (!info) return res.json({ ...base, state: 'missing' });
+  const moved = lan.ip && cfg.ip && lan.ip !== cfg.ip ? { from: cfg.ip, to: lan.ip } : null;
+  if (!info.State.Running || info.State.Restarting) {
+    return res.json({ ...base, state: info.State.Restarting ? 'failed' : 'stopped', moved });
+  }
+  const call = _dnsClient(cfg);
+  try {
+    const [status, stats, filtering, log, safe] = await Promise.all([
+      call('GET', '/status'), call('GET', '/stats'), call('GET', '/filtering/status'),
+      call('GET', '/querylog/config'), call('GET', '/safebrowsing/status'),
+    ]);
+    const admin = req.session.role === 'admin';
+    const st = dnsBlocker.shapeStats(stats);
+    if (!admin) delete st.topBlocked;
+    const rules = dnsBlocker.splitRules(filtering.user_rules);
+    res.json({
+      ...base, state: 'ready', moved, version: status.version,
+      protection: !!status.protection_enabled,
+      pausedUntil: !status.protection_enabled && status.protection_disabled_duration ? Date.now() + status.protection_disabled_duration : null,
+      stats: st,
+      lists: dnsBlocker.shapeFilters(filtering),
+      rules: { block: rules.block, allow: rules.allow, other: rules.other.length },
+      settings: {
+        upstream: cfg.upstream, customUpstreams: cfg.customUpstreams,
+        log: !!log.enabled, logDays: Math.max(1, Math.round(log.interval / dnsBlocker.DAY)), anonymize: !!log.anonymize_client_ip,
+        safeBrowsing: !!safe.enabled,
+      },
+    });
+  } catch (e) {
+    if (!e.unreachable && !e.denied && !e.notConfigured) throw e;
+    // Kurz nach dem Start antwortet die API noch nicht.
+    const young = Date.now() - Date.parse(info.State.StartedAt) < 30000;
+    res.json({ ...base, state: young && !e.denied ? 'starting' : 'failed', moved, error: e.message });
+  }
+}));
+
+app.post('/api/dns/setup', requireAdmin, asyncHandler(async (req, res) => {
+  await _dnsExclusive(_dnsSetup);
+  res.json({ ok: true, ip: _dnsCfg().ip });
+}));
+
+app.post('/api/dns/start', requireAdmin, asyncHandler(async (req, res) => {
+  const cfg = _dnsCfg();
+  const c = docker.getContainer(dnsBlocker.CONTAINER);
+  if (!cfg || !await _dnsInspect()) throw _httpError('Der Werbeblocker ist nicht eingerichtet.', 409);
+  await c.start().catch((e) => { if (e.statusCode !== 304) throw e; });
+  await _dnsWaitFor(() => _dnsClient(cfg)('GET', '/status').then((s) => s.running === true), c);
+  res.json({ ok: true });
+}));
+
+// Der Server hat eine neue Adresse bekommen: DNS dort lauschen lassen.
+app.post('/api/dns/rebind', requireAdmin, asyncHandler(async (req, res) => {
+  await _dnsExclusive(async () => {
+    const cfg = _dnsCfg();
+    const lan = _dnsLan();
+    if (!cfg || !await _dnsInspect()) throw _httpError('Der Werbeblocker ist nicht eingerichtet.', 409);
+    if (!lan.ip) throw _httpError('Hearth findet keine Adresse des Servers im Heimnetz.', 409);
+    const c = docker.getContainer(dnsBlocker.CONTAINER);
+    const next = { ...cfg, ...lan };
+    await _dnsBind(c, [next.ip, ...(next.ip6 ? [next.ip6] : [])]);
+    const call = _dnsClient(next);
+    await _dnsWaitFor(() => call('GET', '/status').then((s) => s.running === true), c);
+    await call('POST', '/access/set', dnsBlocker.accessConfig(getLocalLanCidrs()));
+    await _dnsApplyConfig(call, next);
+    await _dnsDropFirewall(cfg.fwRules);
+    _saveDnsCfg({ ...lan, fwRules: await _dnsFirewall(next) });
+  });
+  res.json({ ok: true, ip: _dnsCfg().ip });
+}));
+
+app.delete('/api/dns', requireAdmin, asyncHandler(async (req, res) => {
+  await _dnsExclusive(async () => {
+    const cfg = _dnsCfg();
+    if (!cfg) throw _httpError('Der Werbeblocker ist nicht eingerichtet.', 409);
+    await _dnsWipe();
+    await _dnsDropFirewall(cfg.fwRules);
+    saveConfig({ dnsBlocker: null, guestHidden: (runtimeConfig.guestHidden || []).filter((n) => n !== dnsBlocker.CONTAINER) });
+  });
+  res.json({ ok: true });
+}));
+
+// { enabled: true } oder { enabled: false, minutes: 5 | 30 | 60 }; ohne
+// minutes bleibt er aus, bis ihn jemand wieder einschaltet.
+app.post('/api/dns/protection', requireAdmin, asyncHandler(async (req, res) => {
+  const enabled = !!req.body?.enabled;
+  const minutes = Number(req.body?.minutes) || 0;
+  if (minutes && !dnsBlocker.PAUSE_MINUTES.includes(minutes)) throw _httpError('Ungültige Dauer');
+  await _dnsApi()('POST', '/protection', { enabled, ...(!enabled && minutes ? { duration: minutes * 60e3 } : {}) });
+  res.json({ ok: true });
+}));
+
+// Fragt den Werbeblocker selbst: Löst er eine normale Adresse auf, und
+// blockiert er eine bekannte Werbe-Adresse?
+app.post('/api/dns/test', requireAdmin, asyncHandler(async (req, res) => {
+  const cfg = _dnsCfg();
+  if (!cfg) throw _httpError('Der Werbeblocker ist nicht eingerichtet.', 409);
+  const r = new dns.Resolver({ timeout: 4000, tries: 1 });
+  r.setServers([cfg.ip]);
+  const t0 = Date.now();
+  const [normal, ad] = await Promise.all([
+    r.resolve4('example.com').then((a) => a.length > 0 && a[0] !== '0.0.0.0', () => false),
+    r.resolve4('doubleclick.net').then((a) => a[0] === '0.0.0.0', (e) => e.code === 'ENOTFOUND' || e.code === 'ENODATA'),
+  ]);
+  res.json({ resolves: normal, blocks: normal && ad, ms: Date.now() - t0 });
+}));
+
+const _dnsListArg = (req) => {
+  const url = dnsBlocker.normalizeListUrl(req.body?.url);
+  if (!url) throw _httpError('Gib die Adresse einer Filterliste ein (https://…).');
+  return url;
+};
+const _dnsListError = (e) => { throw e.statusCode === 400 ? _httpError(`Die Filterliste ließ sich nicht laden: ${e.message}`) : e; };
+
+app.post('/api/dns/lists', requireAdmin, asyncHandler(async (req, res) => {
+  const url = _dnsListArg(req);
+  const name = String(req.body?.name || '').trim().slice(0, 80)
+    || dnsBlocker.SUGGESTED_LISTS.find((s) => s.url === url)?.name || new URL(url).hostname;
+  await _dnsApi()('POST', '/filtering/add_url', { name, url, whitelist: false }, { ms: 90000 }).catch(_dnsListError);
+  res.json({ ok: true });
+}));
+
+app.put('/api/dns/lists', requireAdmin, asyncHandler(async (req, res) => {
+  const url = _dnsListArg(req);
+  const call = _dnsApi();
+  const cur = ((await call('GET', '/filtering/status')).filters || []).find((f) => f.url === url);
+  if (!cur) throw _httpError('Diese Filterliste gibt es nicht.', 404);
+  await call('POST', '/filtering/set_url', { url, whitelist: false, data: { name: cur.name, url, enabled: !!req.body?.enabled } }, { ms: 90000 }).catch(_dnsListError);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/dns/lists', requireAdmin, asyncHandler(async (req, res) => {
+  await _dnsApi()('POST', '/filtering/remove_url', { url: _dnsListArg(req), whitelist: false });
+  res.json({ ok: true });
+}));
+
+app.post('/api/dns/lists/refresh', requireAdmin, asyncHandler(async (req, res) => {
+  const r = await _dnsApi()('POST', '/filtering/refresh', { whitelist: false }, { ms: 120000 });
+  res.json({ ok: true, updated: Number(r?.updated) || 0 });
+}));
+
+app.post('/api/dns/rules', requireAdmin, asyncHandler(async (req, res) => {
+  const domain = dnsBlocker.normalizeDomain(req.body?.domain);
+  const action = req.body?.action;
+  if (!domain) throw _httpError('Gib eine Domain ein, zum Beispiel ads.example.com.');
+  if (!['block', 'allow', 'remove'].includes(action)) throw _httpError('Ungültige Aktion');
+  const call = _dnsApi();
+  await _dnsSerial(async () => {
+    const cur = (await call('GET', '/filtering/status')).user_rules || [];
+    await call('POST', '/filtering/set_rules', { rules: dnsBlocker.changeRules(cur, domain, action) });
+  });
+  res.json({ ok: true, domain });
+}));
+
+// Zeigt, wer im Haus welche Seiten aufruft: nur für Admins.
+app.get('/api/dns/log', requireAdmin, asyncHandler(async (req, res) => {
+  const q = new URLSearchParams({ limit: '100' });
+  if (req.query.blocked === '1') q.set('response_status', 'blocked');
+  const search = String(req.query.search || '').trim().slice(0, 100);
+  if (search) q.set('search', search);
+  res.json({ entries: dnsBlocker.shapeLog(await _dnsApi()('GET', `/querylog?${q}`)) });
+}));
+
+app.delete('/api/dns/log', requireAdmin, asyncHandler(async (req, res) => {
+  await _dnsApi()('POST', '/querylog_clear');
+  res.json({ ok: true });
+}));
+
+app.put('/api/dns/settings', requireAdmin, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const call = _dnsApi();
+  const cfg = _dnsCfg();
+  if (b.upstream !== undefined) {
+    if (b.upstream !== 'custom' && !dnsBlocker.UPSTREAMS[b.upstream]) throw _httpError('Unbekannter DNS-Anbieter');
+    const next = { ...cfg, upstream: b.upstream };
+    if (b.upstream === 'custom') {
+      const p = dnsBlocker.parseUpstreams(b.customUpstreams);
+      if (p.error) throw _httpError(p.error === 'empty' ? 'Trag mindestens einen DNS-Server ein.' : p.error === 'many' ? 'Höchstens 8 DNS-Server.' : `„${p.value}“ ist kein gültiger DNS-Server.`);
+      // Erst fragen, dann speichern: ein toter Upstream legt das Internet lahm.
+      const conf = dnsBlocker.dnsConfig({ upstream: 'custom', custom: p.list });
+      const tested = await call('POST', '/test_upstream_dns', { upstream_dns: p.list, bootstrap_dns: conf.bootstrap_dns, fallback_dns: [], private_upstream: [] }, { ms: 30000 });
+      // Die Schlüssel sind die Adressen in AdGuards Schreibweise („9.9.9.9:53“).
+      const dead = Object.keys(tested || {}).filter((u) => tested[u] !== 'OK');
+      if (dead.length) throw _httpError(`Keine brauchbare Antwort von ${dead.join(', ')}. Nicht gespeichert.`);
+      next.customUpstreams = p.list;
+    }
+    await _dnsApplyConfig(call, next);
+    _saveDnsCfg({ upstream: next.upstream, customUpstreams: next.customUpstreams });
+  }
+  if (b.log !== undefined) {
+    const days = Number(b.logDays);
+    if (!dnsBlocker.LOG_DAYS.includes(days)) throw _httpError('Ungültige Dauer');
+    await call('PUT', '/querylog/config/update', dnsBlocker.logConfig({ enabled: !!b.log, days, anonymize: b.anonymize !== false }));
+    if (!b.log) await call('POST', '/querylog_clear');
+  }
+  if (b.safeBrowsing !== undefined) await call('POST', `/safebrowsing/${b.safeBrowsing ? 'enable' : 'disable'}`);
+  res.json({ ok: true });
+}));
 
 // Setup-Wizard-Seite
 app.get('/setup', (req, res) => {

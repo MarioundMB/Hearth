@@ -7,8 +7,8 @@ if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang
 // Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
 // Adresse (#containers …), damit Zurück und Neu laden funktionieren.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'networks', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
-const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn', 'networks'];
+const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'dns', 'networks', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
+const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn', 'dns', 'networks'];
 const VIEW_LOADERS = {
   overview:   () => { renderOverview(); loadVpnStale(); },
   containers: () => { loadContainers(); loadStackGroups(); },
@@ -18,6 +18,7 @@ const VIEW_LOADERS = {
   proxy:      () => loadProxyAllViews(),
   firewall:   () => loadFirewall(),
   vpn:        () => loadVpn(),
+  dns:        () => loadDns(),
   networks:   () => loadNetworks(),
   settings:   () => openSettings(),
   'theme-editor': () => loadThemeEditor(),
@@ -94,7 +95,7 @@ document.getElementById('mtabs').addEventListener('click', (e) => {
 
 function openMoreSheet() {
   const items = [
-    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['networks', t('net.tab')],
+    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['dns', t('dns.title')], ['networks', t('net.tab')],
     ['files', t('tab.files')], ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
   ];
   const list = document.getElementById('more-list');
@@ -7479,7 +7480,7 @@ function _qsCollect(q) {
   const out = [];
   const pages = [
     ['overview', t('nav.overview')], ['containers', t('tab.containers')], ['store', t('tab.store')], ['images', t('tab.images')],
-    ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['files', t('tab.files')],
+    ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['dns', t('dns.title')], ['files', t('tab.files')],
     ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
   ];
   for (const c of _cdListData || []) {

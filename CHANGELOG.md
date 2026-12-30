@@ -6,6 +6,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 ## [Unreleased]
 
 ### Added
+- **Werbeblocker** (Netzwerk › Werbeblocker): eigener DNS-Server, der Werbung und Tracking für alle
+  Geräte im Heimnetz blockiert. Hearth richtet dafür AdGuard Home als Container `hearth-dns` ein und
+  bedient es komplett aus dem Panel: pausieren, Filterlisten, eigene Regeln, Statistik, Protokoll.
+  - DNS hört nur auf der LAN-Adresse, Port 53 ist nur für Heimnetz und VPN offen, die Oberfläche von
+    AdGuard Home ist von außen nicht erreichbar.
+  - Das Protokoll behält einen Tag und kürzt IP-Adressen, solange du es nicht änderst.
+  - Bekommt der Server eine neue Adresse, weist Hearth darauf hin und stellt um.
 - **Sonocrate im App Store:** eigener Musikserver mit Web-App. Das Installationsfenster fragt nach
   der Platte mit deiner Musik, den Ordner darin wählst du danach in Sonocrate.
   Das Image kommt von Docker Hub, dadurch erkennt Hearth auch neue Versionen.
