@@ -1,0 +1,111 @@
+/* Hearth – Bewegung (lädt zuletzt, nach mobile.css). Gesteuert von js/motion.js.
+ *
+ * Alles hier ist Zugabe: Ohne diese Datei funktioniert jede Seite genauso.
+ * Mit „Bewegung reduzieren“ im System ist alles aus (ganz unten und im Skript).
+ * Verschoben wird über `translate`/`scale` statt `transform`, damit nichts mit
+ * vorhandenen transform-Regeln zusammenstößt. */
+
+:root {
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --glide: cubic-bezier(.3, .9, .25, 1);
+}
+
+/* ── Gleitende Pille: Tabs, Reiter, Umschalter ─────────────────────────── */
+/* .mtabs steht selbst auf fixed und darf das nicht verlieren */
+.has-glide:not(.mtabs) { position: relative; }
+.has-glide > :not(.glide) { position: relative; z-index: 1; }
+.glide { position: absolute; z-index: 0; left: 0; top: 0; pointer-events: none; border-radius: var(--radius-full); background: var(--surface-hover); opacity: 0; }
+.glide.on { opacity: 1; }
+.mtabs .glide { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.mtabs.has-glide button.active::before { content: none; }
+.subtabs .glide { border: 1px solid var(--border-strong); }
+.subtabs.has-glide a[aria-current] { background: none; border-color: transparent; }
+.subtabs.has-glide a { transition: color .2s; }
+.proxy-subnav .glide { border-radius: 2px 2px 0 0; background: var(--accent); }
+.proxy-subnav.has-glide .proxy-subnav-tab.active { border-bottom-color: transparent; }
+.seg .glide { border-radius: 4px; }
+.seg.has-glide button[aria-pressed="true"], .seg.has-glide button.active { background: none; }
+
+/* ── Seitenleiste: Schatten folgt der Maus von Eintrag zu Eintrag ──────── */
+.nav-hover { position: absolute; z-index: 0; left: 0; right: 0; top: 0; border-radius: var(--radius-md); background: var(--surface-hover); opacity: 0; pointer-events: none; transition: translate .24s var(--glide), height .24s var(--glide), opacity .18s; }
+.has-hover .nav-item:hover, .settings-menu.has-hover .s-nav-item:hover { background: none; }
+@media (hover: hover) and (min-width: 1024px) {
+  .side .nav-item .icon { transition: translate .25s var(--spring), scale .25s var(--spring); }
+  .side .nav-item:hover .icon { translate: 2px 0; scale: 1.08; }
+  .store-card, .stack-store-card { transition: border-color .15s, translate .25s var(--glide), box-shadow .25s; }
+  .store-card:hover, .stack-store-card:hover { translate: 0 -3px; box-shadow: 0 8px 20px rgb(0 0 0 / .14); }
+  .ov-services .avatar, #containers .avatar { transition: scale .25s var(--spring); }
+  tr:hover > th .avatar { scale: 1.1; }
+}
+
+/* ── Magnetische Knöpfe: Verschieben macht das Skript, hier das Licht ──── */
+.mag.mag.mag { background-image: radial-gradient(circle 64px at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--mag-light, var(--accent)) var(--mag-alpha, 26%), transparent), transparent); }
+.btn.primary.mag, .fab.mag { --mag-light: #fff; --mag-alpha: 34%; }
+.btn.danger.mag, .ib.danger.mag { --mag-light: var(--danger); }
+
+/* ── Drücken ── */
+.btn, .ib, .iconbtn, .fab, .chip, .seg button, .side-tasks, .mtabs button .icon { transition-property: background-color, border-color, color, opacity, scale; transition-duration: .15s; }
+.btn:active:not(:disabled), .chip:active, .side-tasks:active { scale: .96; }
+.ib:active, .iconbtn:active, .fab:active { scale: .88; }
+.btn:active { transform: none; }
+.switch span::after { transition: transform .28s var(--spring), width .18s, translate .18s; }
+.switch:active span::after { width: 20px; }
+.switch:active input:checked + span::after { translate: -4px 0; }
+
+/* ── Dialoge: am PC wachsen sie heran, am Handy kommen sie von unten ───── */
+.modal-backdrop, .qs-backdrop { opacity: 0; transition: opacity .2s ease, display .2s allow-discrete; }
+.modal-backdrop.open, .qs-backdrop.open { opacity: 1; }
+.modal-backdrop:not(.open), .qs-backdrop:not(.open) { pointer-events: none; }
+.modal-backdrop > .modal, .qs { translate: 0 10px; scale: .97; transition: translate .26s var(--glide), scale .26s var(--glide); }
+.modal-backdrop.open > .modal, .qs-backdrop.open .qs { translate: 0 0; scale: 1; }
+@starting-style {
+  .modal-backdrop.open, .qs-backdrop.open { opacity: 0; }
+  .modal-backdrop.open > .modal, .qs-backdrop.open .qs { translate: 0 10px; scale: .97; }
+}
+.notif-panel { transform-origin: top right; transition: opacity .18s, translate .22s var(--glide), scale .22s var(--glide); }
+.toast { transition: opacity .25s, translate .35s var(--spring); }
+@starting-style {
+  .notif-panel { opacity: 0; translate: 0 -8px; scale: .97; }
+  .toast { opacity: 0; translate: 0 16px; }
+}
+
+/* ── Neue Seite: Zeilen und Kacheln kommen nacheinander (nur beim Öffnen) ─ */
+@keyframes rise { from { opacity: .2; translate: 0 8px; } }
+.view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .sysbar > div, .vpn-facts > div, .stack-hint, .s-nav-item) { animation: rise .32s var(--glide) backwards; }
+.view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .sysbar > div, .vpn-facts > div, .stack-hint, .s-nav-item):nth-child(2) { animation-delay: 30ms; }
+.view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .sysbar > div, .vpn-facts > div, .stack-hint, .s-nav-item):nth-child(3) { animation-delay: 60ms; }
+.view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .sysbar > div, .vpn-facts > div, .stack-hint, .s-nav-item):nth-child(4) { animation-delay: 90ms; }
+.view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .sysbar > div, .vpn-facts > div, .stack-hint, .s-nav-item):nth-child(5) { animation-delay: 120ms; }
+.view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .stack-hint, .s-nav-item):nth-child(n+6) { animation-delay: 150ms; }
+@keyframes grow-x { from { scale: 0 1; } }
+.view.enter .dns-bar i { transform-origin: left; animation: grow-x .6s var(--glide) .15s backwards; }
+
+/* ── Kleine Gesten ── */
+@keyframes ring { 0%, 100% { rotate: 0deg; } 15% { rotate: 16deg; } 32% { rotate: -13deg; } 50% { rotate: 9deg; } 68% { rotate: -6deg; } 84% { rotate: 3deg; } }
+.bell-mini.ring .icon { transform-origin: 50% 12%; animation: ring .8s ease; }
+@keyframes pop { from { scale: .3; } 60% { scale: 1.25; } }
+.ring .notif-badge, .notif-badge.pop { animation: pop .4s var(--spring); }
+@keyframes hop { 40% { translate: 0 -4px; scale: 1.1; } }
+.mtabs button.hop .icon { animation: hop .36s var(--glide); }
+@keyframes fab-in { from { scale: .2; rotate: -90deg; opacity: 0; } }
+.fab:not([hidden]) { animation: fab-in .38s var(--spring); }
+.fab .icon { transition: rotate .3s var(--spring); }
+.fab:active .icon { rotate: 90deg; }
+/* Das Feuer im Logo flackert, wenn man es berührt */
+@keyframes flicker { 0%, 100% { opacity: 1; } 20% { opacity: .55; } 40% { opacity: 1; } 55% { opacity: .7; } 75% { opacity: .95; } 88% { opacity: .6; } }
+.brand:hover .lm-flame, .brand:active .lm-flame, .brand:hover .lm-glow, .brand:active .lm-glow { animation: flicker .9s linear infinite; }
+
+@media (max-width: 1023px) {
+  .modal-backdrop > .modal { translate: 0 100%; scale: 1; transition: translate .34s var(--glide); }
+  @starting-style { .modal-backdrop.open > .modal { translate: 0 100%; scale: 1; } }
+  .modal-backdrop > .modal > .modal-head { position: relative; touch-action: none; }
+  /* Griff: nach unten wischen schließt */
+  .modal-backdrop > .modal > .modal-head::before { content: ''; position: absolute; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--border-strong); }
+  .t.cards tr { transition: background-color .15s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .qs-backdrop, .modal-backdrop > .modal, .qs, .notif-panel, .toast, .nav-hover, .btn, .ib, .iconbtn, .fab, .chip, .switch span::after, .store-card, .stack-store-card, .side .nav-item .icon, .avatar { transition: none !important; }
+  .view.enter *, .fab, .ring *, .hop *, .notif-badge, .brand * { animation: none !important; }
+  .btn:active, .ib:active, .iconbtn:active, .fab:active, .chip:active, .side-tasks:active, .side .nav-item:hover .icon, .store-card:hover, .stack-store-card:hover, tr:hover > th .avatar { scale: 1 !important; translate: none !important; }
+}

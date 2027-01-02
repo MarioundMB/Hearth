@@ -15,6 +15,11 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
     Adresse (`#settings/backup`).
   - Zurück führt an die alte Stelle der Seite. Auf Android schließt es zuerst einen offenen Dialog.
   - Die Glocke mit Zähler sitzt jetzt oben im Kopf.
+- **Mehr Bewegung:** Am Handy gleitet die Pille zum neuen Tab, Seiten schieben sich in die passende Richtung,
+  Dialoge kommen von unten und lassen sich nach unten wegwischen. Am PC ziehen Knöpfe leicht zum Mauszeiger,
+  ein Licht folgt ihm im Hintergrund, und die Markierung in der Seitenleiste gleitet mit. Ist im System
+  „Bewegung reduzieren“ an, bleibt alles ruhig.
+- Handy: Die untere Leiste hat mehr Platz, Icon und Text sitzen nicht mehr gedrängt.
 - Handy: Größere Schalter, abgeschnittene Texte in den Einstellungen behoben, „+“ verdeckt keine Einträge mehr.
 
 ### Added

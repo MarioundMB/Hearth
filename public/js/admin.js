@@ -46,6 +46,7 @@ function moveNavMarker(nav, item, animate) {
   const marker = nav && nav.querySelector(':scope > .nav-marker');
   if (!marker) return;
   if (!item || !item.offsetParent) { marker.style.opacity = '0'; return; }
+  if (window.glideMarker) return window.glideMarker(marker, item, animate);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!animate || reduce || marker.style.opacity !== '1') {
     marker.style.transition = 'none';
@@ -59,6 +60,7 @@ function moveNavMarker(nav, item, animate) {
 function showView(name, { push = true } = {}) {
   if (!VIEWS.includes(name)) name = 'overview';
   const changed = name !== _currentView;
+  const before = _currentView;
   if (changed && _currentView === 'theme-editor') window.leaveThemeEditor?.();
   if (changed && _currentView) _scrollPos[_currentView] = window.scrollY;
   _currentView = name;
@@ -82,6 +84,10 @@ function showView(name, { push = true } = {}) {
   placeSysbar(name);
   if (push && hashView() !== name) history.pushState(null, '', '#' + name);
   if (changed) {
+    if (before) {
+      const order = Object.values(MOBILE_TABS).flat();
+      window.animateView?.(document.getElementById('view-' + name), isPhone() ? Math.sign(order.indexOf(name) - order.indexOf(before)) : 0);
+    }
     window.scrollTo(0, 0);
     // Ein Hash wie #containers trifft auch ein Element mit dieser ID; der
     // Browser springt sonst nach dem Laden dorthin.
@@ -1703,7 +1709,9 @@ document.getElementById('s-autoupdate-linux').addEventListener('change', syncAut
 function openSettingsCat(cat, { enter = true } = {}) {
   if (!document.getElementById('s-cat-' + cat)) cat = 'general';
   if (enter && isPhone()) {
-    document.getElementById('view-settings').classList.add('s-open');
+    const settingsView = document.getElementById('view-settings');
+    if (!settingsView.classList.contains('s-open')) window.slideIn?.(document.getElementById('settings-content'), 1);
+    settingsView.classList.add('s-open');
     if (_currentView === 'settings' && hashCat() !== cat) history.pushState({ fromList: !hashCat() }, '', '#settings/' + cat);
     window.scrollTo(0, 0);
   }
@@ -1730,7 +1738,9 @@ function openSettingsCat(cat, { enter = true } = {}) {
 }
 
 function showSettingsList() {
-  document.getElementById('view-settings').classList.remove('s-open');
+  const view = document.getElementById('view-settings');
+  if (view.classList.contains('s-open')) { window.slideIn?.(document.getElementById('s-overview'), -1); window.slideIn?.(view.querySelector('.settings-extra'), -1); }
+  view.classList.remove('s-open');
 }
 
 function closeSettingsCat() {
@@ -1980,7 +1990,10 @@ async function loadNotifications() {
 }
 
 // Zähler in der Seitenleiste und im Handy-Kopf
+let _notifCount = null;
 function setNotifBadge(n) {
+  if (_notifCount !== null && n > _notifCount) window.ringBell?.();
+  _notifCount = n;
   for (const id of ['notif-badge', 'notif-badge-m']) {
     const el = document.getElementById(id);
     el.textContent = n > 99 ? '99+' : n;

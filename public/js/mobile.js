@@ -113,9 +113,14 @@
     // Der Community-Hub gehört zum App-Store
     const active = view === 'community' ? 'store' : view;
     tabs.setAttribute('aria-label', document.querySelector(`#mtabs [data-mtab="${tab}"] span`).textContent);
-    tabs.innerHTML = views.map((v) => `<a href="#${v}" data-view="${v}"${v === active ? ' aria-current="page"' : ''}>${esc(document.querySelector(`#nav [data-view="${v}"] span`).textContent)}</a>`).join('');
+    // Nur neu zeichnen, wenn andere Reiter kommen: sonst kann die Pille nicht gleiten
+    const key = `${tab}|${document.documentElement.lang}`;
+    if (tabs.dataset.key === key) {
+      tabs.querySelectorAll('a').forEach((a) => { if (a.dataset.view === active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    } else tabs.innerHTML = views.map((v) => `<a href="#${v}" data-view="${v}"${v === active ? ' aria-current="page"' : ''}>${esc(document.querySelector(`#nav [data-view="${v}"] span`).textContent)}</a>`).join('');
+    tabs.dataset.key = key;
     const on = tabs.querySelector('[aria-current]');
-    if (on) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
+    if (on) tabs.scrollTo({ left: on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
   document.addEventListener('hearth:lang', () => { if (shown) window.renderSubtabs(...shown); });
 
@@ -133,15 +138,17 @@
     })();
   };
 
+  // Den Dialog so schließen, wie es sein eigener Knopf tut
+  window.dismissDialog = function (el) {
+    if (el.id === 'qs') return closeQuickSearch();
+    const btn = el.querySelector('[data-row-close], [data-hc=cancel], [data-close]');
+    if (btn && !btn.disabled) btn.click(); else if (!btn) el.classList.remove('open');
+  };
+
   // ── Zurück-Geste schließt den obersten Dialog statt die Seite zu wechseln ──
   // (Chrome auf Android; andere Browser kennen CloseWatcher noch nicht)
   if ('CloseWatcher' in window) {
     const watchers = new Map();
-    const dismiss = (el) => {
-      if (el.id === 'qs') return closeQuickSearch();
-      const btn = el.querySelector('[data-row-close], [data-hc=cancel], [data-close]');
-      if (btn && !btn.disabled) btn.click(); else el.classList.remove('open');
-    };
     const sync = () => {
       const open = new Set(phone.matches ? document.querySelectorAll('.modal-backdrop.open, .qs-backdrop.open') : []);
       for (const [el, w] of watchers) if (!open.has(el)) { watchers.delete(el); w.destroy(); }
@@ -149,7 +156,7 @@
         if (watchers.has(el)) continue;
         const w = new CloseWatcher();
         watchers.set(el, w);
-        w.onclose = () => { watchers.delete(el); if (el.isConnected && el.classList.contains('open')) dismiss(el); };
+        w.onclose = () => { watchers.delete(el); if (el.isConnected && el.classList.contains('open')) window.dismissDialog(el); };
       }
     };
     new MutationObserver(sync).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });

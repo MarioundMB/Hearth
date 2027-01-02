@@ -21,6 +21,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Übersicht",
     "nav.tabFiles": "Dateien",
+    "nav.tabSettings": "System",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Werbeblocker einrichten",
     "tasks.step.dnsConfigure": "DNS und Filterlisten einstellen",
@@ -1868,6 +1869,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Overview",
     "nav.tabFiles": "Files",
+    "nav.tabSettings": "Settings",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Set up ad blocker",
     "tasks.step.dnsConfigure": "Configuring DNS and filter lists",
@@ -3680,6 +3682,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Sumar",
     "nav.tabFiles": "Fișiere",
+    "nav.tabSettings": "Setări",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurează blocarea reclamelor",
     "tasks.step.dnsConfigure": "Se configurează DNS și listele de filtre",
@@ -5450,6 +5453,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Aperçu",
     "nav.tabFiles": "Fichiers",
+    "nav.tabSettings": "Réglages",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurer le bloqueur de pub",
     "tasks.step.dnsConfigure": "Configuration du DNS et des listes",
@@ -7220,6 +7224,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Resumen",
     "nav.tabFiles": "Archivos",
+    "nav.tabSettings": "Ajustes",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurar el bloqueador de anuncios",
     "tasks.step.dnsConfigure": "Configurando DNS y listas de filtros",
@@ -8990,6 +8995,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Panoramica",
     "nav.tabFiles": "File",
+    "nav.tabSettings": "Opzioni",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configura il blocco pubblicità",
     "tasks.step.dnsConfigure": "Configurazione di DNS e liste di filtri",
@@ -10761,6 +10767,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Przegląd",
     "nav.tabFiles": "Pliki",
+    "nav.tabSettings": "Opcje",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Konfiguracja blokady reklam",
     "tasks.step.dnsConfigure": "Ustawianie DNS i list filtrów",
@@ -12531,6 +12538,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Overzicht",
     "nav.tabFiles": "Bestanden",
+    "nav.tabSettings": "Opties",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Adblocker instellen",
     "tasks.step.dnsConfigure": "DNS en filterlijsten instellen",
@@ -14301,6 +14309,7 @@ const I18N = {
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Resumo",
     "nav.tabFiles": "Arquivos",
+    "nav.tabSettings": "Ajustes",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurar o bloqueador de anúncios",
     "tasks.step.dnsConfigure": "A configurar DNS e listas de filtros",

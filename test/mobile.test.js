@@ -44,3 +44,13 @@ test('mobile.css: kein :has() in :has(), das verwirft der Browser', () => {
     assert.ok(!css.slice(start, i).includes(':has('), css.slice(m.index, i));
   }
 });
+
+test('motion.css: lädt zuletzt, lässt die Tabs unten fixiert und achtet „Bewegung reduzieren“', () => {
+  const html = read('admin.html');
+  const css = read('css/motion.css');
+  assert.ok(html.indexOf('/css/mobile.css') < html.indexOf('/css/motion.css'));
+  assert.ok(html.indexOf('/js/motion.js') > 0 && html.indexOf('/js/motion.js') < html.indexOf('/js/admin.js'));
+  assert.doesNotMatch(css, /(^|\})\s*(\.mtabs|\.has-glide)\s*\{[^}]*position:\s*relative/m);
+  assert.match(css, /prefers-reduced-motion: reduce/);
+  assert.match(read('js/motion.js'), /prefers-reduced-motion: reduce/);
+});
