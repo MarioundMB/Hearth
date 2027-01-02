@@ -44,6 +44,8 @@
 .btn.danger.mag, .ib.danger.mag { --mag-light: var(--danger); }
 
 /* ── Drücken ── */
+/* Statt Chromes blauem Kästchen zeigen Pille und Skalierung den Tipp */
+.mtabs button, .subtabs a, .btn, .ib, .iconbtn, .fab, .chip, .switch input, .t.cards tr, .s-nav-item, .s-xitem { -webkit-tap-highlight-color: transparent; }
 .btn, .ib, .iconbtn, .fab, .chip, .seg button, .side-tasks, .mtabs button .icon { transition-property: background-color, border-color, color, opacity, scale; transition-duration: .15s; }
 .btn:active:not(:disabled), .chip:active, .side-tasks:active { scale: .96; }
 .ib:active, .iconbtn:active, .fab:active { scale: .88; }
