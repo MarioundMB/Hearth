@@ -5,6 +5,14 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+- **Handy-Ansicht überarbeitet:** Aus den großen Karten sind kompakte Listen geworden, zehn Container passen
+  auf knapp zwei statt gut vier Bildschirmlängen.
+  - Tippen auf eine Zeile oder „⋯“ öffnet alle Werte und Aktionen als Blatt von unten.
+  - Im Bereich Netzwerk wechselst du oben zwischen Reverse Proxy, Firewall, VPN, Werbeblocker und Docker-Netzen.
+  - „Mehr“ zeigt die Seiten mit Icons statt als lange Textliste.
+  - Größere Schalter, abgeschnittene Texte in den Einstellungen behoben, „+“ verdeckt keine Einträge mehr.
+
 ### Added
 - **Werbeblocker** (Netzwerk › Werbeblocker): eigener DNS-Server, der Werbung und Tracking für alle
   Geräte im Heimnetz blockiert. Hearth richtet dafür AdGuard Home als Container `hearth-dns` ein und

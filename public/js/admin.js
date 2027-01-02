@@ -57,6 +57,7 @@ function showView(name, { push = true } = {}) {
   const tab = NETWORK_VIEWS.includes(name) ? 'network' : ['overview', 'containers'].includes(name) ? name : 'more';
   document.querySelectorAll('#mtabs [data-mtab]').forEach((b) => b.classList.toggle('active', b.dataset.mtab === tab));
   updateFab(name);
+  renderNetTabs(name, NETWORK_VIEWS);
   placeSysbar(name);
   if (push && location.hash !== '#' + name) history.pushState(null, '', '#' + name);
   if (changed) {
@@ -94,21 +95,12 @@ document.getElementById('mtabs').addEventListener('click', (e) => {
 });
 
 function openMoreSheet() {
-  const items = [
-    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['dns', t('dns.title')], ['networks', t('net.tab')],
-    ['files', t('tab.files')], ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
-  ];
-  const list = document.getElementById('more-list');
-  list.innerHTML = items.map(([v, label]) => `<a class="nav-item${v === _currentView ? ' active' : ''}" href="#${v}" data-view="${v}">${esc(label)}</a>`).join('') +
-    `<button class="nav-item" type="button" onclick="closeModal('modal-more');openTasks()">${esc(t('tasks.title'))}</button>` +
-    `<button class="nav-item" type="button" onclick="closeModal('modal-more');toggleNotifPanel()">${esc(t('nav.notifications'))}</button>` +
-    `<a class="nav-item" href="/" target="_blank" rel="noopener">${esc(t('nav.guestView'))}</a>` +
-    `<button class="nav-item" type="button" onclick="document.getElementById('logout').click()">${esc(t('nav.logout'))}</button>`;
+  renderMoreList(document.getElementById('more-list'), _currentView);
   openModal('modal-more');
 }
 
 // "+" unten rechts (Handy): löst den Primärknopf der Seite aus
-const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn', networks: 'net-add-btn' };
+const FAB_TARGET = { containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn', networks: 'net-add-btn' };
 function updateFab(name) {
   const fab = document.getElementById('fab');
   const id = FAB_TARGET[name];
@@ -385,8 +377,8 @@ function containerRow(c) {
     if (seen.has(key)) return false;
     seen.add(key); return true;
   });
-  const portText = ports.slice(0, 3).map((p) => `${p.publicPort} → ${p.privatePort}`).join('<br>') +
-    (ports.length > 3 ? `<br><span class="faint">+${ports.length - 3}</span>` : '');
+  const portText = ports.slice(0, 3).map((p) => `${p.publicPort} → ${p.privatePort}`).join('<span class="m-sep">, </span><br>') +
+    (ports.length > 3 ? `<span class="m-sep"> </span><br><span class="faint">+${ports.length - 3}</span>` : '');
   const webUrl = getContainerWebUrl(c);
   const upd = _updateMap[c.id];
   const isSelf = String((c.labels || {})['hearth.self']).toLowerCase() === 'true';
@@ -418,7 +410,7 @@ function containerRow(c) {
         <div class="name-main"><div><span class="title">${esc(c.name)}</span> ${badges}${isSelf ? ` <span class="badge">${esc(t('containers.system'))}</span>` : ''}</div>
         <div class="sub mono" title="${esc(c.image)}">${esc(c.image)}</div></div></div></th>
       <td data-label="${esc(t('col.status'))}">${status}</td>
-      <td data-label="${esc(t('col.ports'))}" class="mono c-ports">${portText || '<span class="faint">–</span>'}</td>
+      <td data-label="${esc(t('col.ports'))}" class="mono c-ports${portText ? '' : ' none'}">${portText || '<span class="faint">–</span>'}</td>
       <td class="hide-sm">${esc(containerSince(c))}</td>
       <td><div class="actions">${actions}</div></td>
     </tr>`;
@@ -7394,7 +7386,7 @@ function renderOverview() {
 
   const reachable = list.filter((c) => c.state === 'running' && getContainerWebUrl(c));
   const reachHtml = reachable.length
-    ? `<table class="t cards"><thead><tr><th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('col.address'))}</th><th scope="col">${esc(t('col.status'))}</th></tr></thead><tbody>
+    ? `<table class="t cards ov-services"><thead><tr><th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('col.address'))}</th><th scope="col">${esc(t('col.status'))}</th></tr></thead><tbody>
         ${reachable.map((c) => {
           const url = getContainerWebUrl(c);
           return `<tr><th scope="row"><div class="name"><span class="avatar">${esc((c.name[0] || '?').toUpperCase())}</span><span class="title">${esc(c.name)}</span></div></th>
