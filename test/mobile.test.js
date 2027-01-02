@@ -70,3 +70,9 @@ test('Einstellungen: jede Kategorie steht in genau einer benannten Gruppe', () =
     assert.equal(i18n.split(`"${key}"`).length - 1, 9, key);
   }
 });
+
+test('Leiste unten bleibt stehen, Hintergrund scrollt hinter Dialogen nicht', () => {
+  const css = read('css/motion.css');
+  assert.match(css, /\.main \{ overflow-x: clip; \}/);
+  assert.match(css, /html:has\(\.modal-backdrop\.open, \.qs-backdrop\.open\)[^{]*\{ overflow: hidden; \}/);
+});

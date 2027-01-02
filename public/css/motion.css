@@ -75,6 +75,9 @@
 @supports (backdrop-filter: blur(1px)) {
   .modal-backdrop, .qs-backdrop { background: color-mix(in srgb, var(--backdrop) 72%, transparent); backdrop-filter: blur(6px) saturate(.8); }
 }
+/* Solange ein Dialog offen ist, bleibt die Seite dahinter stehen */
+html:has(.modal-backdrop.open, .qs-backdrop.open), html:has(.modal-backdrop.open, .qs-backdrop.open) body { overflow: hidden; }
+.modal-backdrop, .modal, .qs-backdrop, .qs, .notif-list-wrap { overscroll-behavior: contain; }
 /* Die Schnellsuche ist zum schnellen Tippen da: sie erscheint ohne Animation */
 .qs-backdrop, .qs-backdrop .qs { transition: none; }
 @starting-style { .qs-backdrop.open { opacity: 1; } .qs-backdrop.open .qs { translate: none; scale: 1; } }
@@ -145,7 +148,11 @@
   /* Unter dem Blatt geht es weiter, wenn man es nach oben zieht */
   .modal-backdrop > .modal { box-shadow: 0 80px 0 0 var(--surface-raised), var(--shadow-dialog); }
 
-  body { overscroll-behavior-y: contain; }
+  html, body { overscroll-behavior-y: contain; }
+  /* Seiten schieben sich von rechts herein. Ohne clip wird das Dokument dabei
+     kurz breiter als der Schirm und die Leiste unten rutscht hinaus. */
+  .main { overflow-x: clip; }
+  html:has(.notif-panel[style*="flex"]), html:has(.notif-panel[style*="flex"]) body { overflow: hidden; }
   .ptr { --p: 0; display: block; position: fixed; z-index: 40; left: 50%; top: calc(62px + env(safe-area-inset-top)); width: 32px; height: 32px; margin-left: -16px; opacity: 0; pointer-events: none; transition: opacity .2s; }
   .ptr.on { opacity: 1; }
   .ptr svg { width: 100%; height: 100%; fill: color-mix(in srgb, var(--accent) calc(25% + var(--p) * 75%), var(--border-strong)); scale: calc(.35 + var(--p) * .65); transform-origin: 50% 90%; }
