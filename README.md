@@ -85,6 +85,7 @@ One-click installs for 20+ self-hosted apps, plus ready-made stacks: Media (Jell
 | **Cloudflare** | Several zones, each with its own token. Hearth picks the right zone for every domain. Optional DynDNS keeps your records on your current public IP. |
 | **Firewall** | UFW rules with presets, rate limiting, drag-and-drop order, outbound rules and a live log of blocked and allowed connections. |
 | **VPN** | WireGuard with one dialog per client: rename it, show the QR code, download or copy the config, renew its keys. Hearth warns you when something can't work, for example when the VPN address sits behind the Cloudflare proxy or your line has no public IPv4 (DS-Lite/CGNAT). |
+| **Ad blocker** | Your own DNS server that blocks ads and tracking for every device at home (AdGuard Home, set up and run by Hearth). Filter lists, your own rules, pause, statistics and log in the panel. |
 | **Docker networks** | See every network with subnet and containers, create bridge or macvlan networks, connect containers with an alias or a fixed IP. |
 
 <img src="docs/screenshots/networks.png" alt="Docker networks with type, subnet and connected containers">
@@ -134,6 +135,7 @@ All three manage containers well. Hearth's difference is that networking (proxy,
 | Reverse proxy with SSL | ✅ | ❌ | ❌ |
 | Firewall (UFW) | ✅ | ❌ | ❌ |
 | WireGuard VPN | ✅ | ❌ | ❌ |
+| Ad blocker (DNS) | ✅ | ❌ | ➖ as an app |
 | Partitions, RAID, encrypted backup | ✅ | ❌ | ➖ |
 | Public guest view | ✅ | ❌ | ❌ |
 | App store | ✅ 20+ apps and stacks | ➖ templates | ✅ |

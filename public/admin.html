@@ -57,6 +57,7 @@
           <a class="nav-item" href="#proxy" data-view="proxy"><svg class="icon" viewBox="0 0 16 16"><path d="M2 8h9M8 4l4 4-4 4"/><path d="M14 3v10"/></svg><span data-i18n="proxy.tab">Reverse Proxy</span></a>
           <a class="nav-item" href="#firewall" data-view="firewall"><svg class="icon" viewBox="0 0 16 16"><path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/></svg><span data-i18n="firewall.tab">Firewall</span></a>
           <a class="nav-item" href="#vpn" data-view="vpn"><svg class="icon" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 016 0v2"/></svg><span>VPN</span></a>
+          <a class="nav-item" href="#dns" data-view="dns"><svg class="icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M3.8 3.8l8.4 8.4"/></svg><span data-i18n="dns.title">Werbeblocker</span></a>
           <a class="nav-item" href="#networks" data-view="networks"><svg class="icon" viewBox="0 0 16 16"><rect x="6" y="1.5" width="4" height="3.5" rx="1"/><rect x="1.5" y="11" width="4" height="3.5" rx="1"/><rect x="10.5" y="11" width="4" height="3.5" rx="1"/><path d="M8 5v3M3.5 11V8h9v3"/></svg><span data-i18n="net.tab">Docker-Netze</span></a>
         </div>
         <div class="nav-group">
@@ -542,6 +543,138 @@
                   <button class="btn primary sm" id="vpn-settings-save-btn" data-i18n="settings.save">Speichern</button>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- Werbeblocker (public/js/dns-blocker.js) -->
+          <section class="view" id="view-dns">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title" data-i18n="dns.title">Werbeblocker</h1>
+                <p class="page-sub" id="dns-sub"></p>
+              </div>
+              <div class="page-actions">
+                <span data-admin-only><button class="btn" id="dns-settings-btn" hidden data-i18n="nav.settings">Einstellungen</button></span>
+              </div>
+            </div>
+            <div class="note warn vpn-host-missing" id="dns-moved" role="status" hidden>
+              <div><strong data-i18n="dns.movedTitle">Der Server hat eine neue Adresse</strong><div id="dns-moved-text"></div></div>
+              <button class="btn sm" type="button" data-dns="rebind" data-admin-only data-i18n="dns.rebind">Adresse übernehmen</button>
+            </div>
+            <div id="dns-state"></div>
+
+            <div id="dns-ready" hidden>
+              <section class="vpn-facts dns-facts">
+                <div><div class="k" data-i18n="dns.fTotal">Anfragen (24 Std.)</div><div class="v" id="dns-f-total">–</div></div>
+                <div><div class="k" data-i18n="dns.fBlocked">Blockiert</div><div class="v" id="dns-f-blocked">–</div></div>
+                <div><div class="k" data-i18n="dns.fPercent">Anteil</div><div class="v" id="dns-f-percent">–</div></div>
+                <div><div class="k" data-i18n="dns.fIp">DNS-Adresse</div><div class="v mono" id="dns-f-ip">–</div></div>
+              </section>
+
+              <div class="dns-pausebar" data-admin-only>
+                <div id="dns-pause"><span class="muted" data-i18n="dns.pauseFor">Pausieren für</span>
+                  <button class="btn sm" type="button" data-dns-pause="5" data-i18n="dns.min5">5 Minuten</button>
+                  <button class="btn sm" type="button" data-dns-pause="30" data-i18n="dns.min30">30 Minuten</button>
+                  <button class="btn sm" type="button" data-dns-pause="60" data-i18n="dns.min60">1 Stunde</button>
+                  <button class="btn sm ghost" type="button" data-dns-pause="0" data-i18n="dns.pauseOpen">Bis ich einschalte</button></div>
+                <div id="dns-resume" hidden><button class="btn primary sm" type="button" data-dns="resume" data-i18n="dns.resume">Wieder einschalten</button></div>
+              </div>
+
+              <details class="dns-connect" id="dns-connect">
+                <summary data-i18n="dns.connect">Geräte verbinden</summary>
+                <div class="dns-connect-body">
+                  <p data-i18n="dns.connectText">Geräte nutzen den Werbeblocker erst, wenn sie ihn als DNS-Server bekommen. Teste ihn zuerst mit einem Gerät, dann stell den Router um.</p>
+                  <div class="dns-addr"><span class="mono" id="dns-c-ip"></span><button class="btn sm" type="button" data-dns-copy="dns-c-ip" data-i18n="dns.copy">Kopieren</button></div>
+                  <div class="dns-addr" id="dns-c-v6" hidden><span class="mono" id="dns-c-ip6"></span><button class="btn sm" type="button" data-dns-copy="dns-c-ip6" data-i18n="dns.copy">Kopieren</button></div>
+                  <h3 data-i18n="dns.fritz">FRITZ!Box</h3>
+                  <ol>
+                    <li data-i18n="dns.fritz1">Heimnetz › Netzwerk: beim Server „Immer die gleiche IPv4-Adresse zuweisen“ einschalten.</li>
+                    <li data-i18n="dns.fritz2">Heimnetz › Netzwerk › Netzwerkeinstellungen › IPv4-Einstellungen: die Adresse oben als „Lokaler DNS-Server“ eintragen.</li>
+                    <li data-i18n="dns.fritz3">Geräte kurz vom WLAN trennen und wieder verbinden.</li>
+                  </ol>
+                  <p class="caption" id="dns-c-nov6" data-i18n="dns.noV6">Kommt trotzdem Werbung, fragen die Geräte über IPv6 noch den Router. Schalte dann dort unter IPv6-Einstellungen aus, dass er sich als DNSv6-Server bekannt gibt.</p>
+                  <p class="caption" data-i18n="dns.vpnHint">Unterwegs: In der WireGuard-App die Adresse oben beim Tunnel als DNS-Server eintragen.</p>
+                  <div class="note warn"><div class="note-text" data-i18n="dns.offWarn">Ist der Server aus, finden Geräte mit dieser Einstellung keine Webseiten. Nimm die Adresse dann im Router wieder heraus.</div></div>
+                  <div class="dns-testrow" data-admin-only><button class="btn sm" type="button" id="dns-test" data-i18n="dns.test">Werbeblocker testen</button><span id="dns-test-result" role="status"></span></div>
+                </div>
+              </details>
+
+              <section class="page-section" id="dns-top" hidden>
+                <div class="section-head"><h2 class="section-title" data-i18n="dns.top">Am häufigsten blockiert</h2></div>
+                <ol class="dns-toplist" id="dns-top-list"></ol>
+              </section>
+
+              <section class="page-section">
+                <div class="section-head"><h2 class="section-title" data-i18n="dns.lists">Filterlisten</h2>
+                  <span data-admin-only><button class="btn sm ghost" type="button" id="dns-refresh" data-i18n="dns.refresh">Jetzt aktualisieren</button></span></div>
+                <div class="list" id="dns-lists"></div>
+                <form class="dns-form" id="dns-list-form" data-admin-only>
+                  <label class="sr-only" for="dns-list-url" data-i18n="dns.listUrl">Adresse einer Filterliste</label>
+                  <input class="input mono" id="dns-list-url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://…/liste.txt" />
+                  <button class="btn" type="submit" data-i18n="dns.listAdd">Liste hinzufügen</button>
+                </form>
+              </section>
+
+              <section class="page-section">
+                <div class="section-head"><h2 class="section-title" data-i18n="dns.rules">Eigene Regeln</h2></div>
+                <p class="caption page-caption" data-i18n="dns.rulesHint">Gelten auch für alle Unteradressen und gehen den Filterlisten vor.</p>
+                <form class="dns-form" id="dns-rule-form" data-admin-only>
+                  <label class="sr-only" for="dns-rule-input" data-i18n="dns.domain">Domain</label>
+                  <input class="input mono" id="dns-rule-input" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ads.example.com" />
+                  <button class="btn" type="submit" value="block" data-i18n="dns.block">Blockieren</button>
+                  <button class="btn" type="submit" value="allow" data-i18n="dns.allow">Erlauben</button>
+                </form>
+                <div id="dns-rules"></div>
+              </section>
+
+              <section class="page-section" id="dns-log-section">
+                <div class="section-head"><h2 class="section-title" data-i18n="dns.log">Protokoll</h2></div>
+                <p class="muted" id="dns-log-off" hidden data-i18n="dns.logOff">Das Protokoll ist aus. Einschalten kannst du es in den Einstellungen.</p>
+                <div id="dns-log-body">
+                  <div class="dns-logbar">
+                    <div class="seg"><button type="button" data-dns-log="all" aria-pressed="true" data-i18n="dns.all">Alle</button><button type="button" data-dns-log="blocked" aria-pressed="false" data-i18n="dns.blocked">Blockiert</button></div>
+                    <label class="sr-only" for="dns-log-search" data-i18n="dns.search">Domain suchen</label>
+                    <input class="input" id="dns-log-search" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="dns.search" placeholder="Domain suchen" />
+                    <button class="btn sm ghost" type="button" id="dns-log-reload" data-i18n="dns.reload">Neu laden</button>
+                  </div>
+                  <div class="list" id="dns-log"></div>
+                </div>
+              </section>
+            </div>
+            <div class="dns-remove" id="dns-remove-row" data-admin-only hidden><button class="btn danger sm" type="button" id="dns-remove-btn" data-i18n="dns.removeBtn">Werbeblocker entfernen</button></div>
+
+            <div class="modal-backdrop" id="modal-dns-settings">
+              <form class="modal" style="max-width:480px" id="dns-settings-form">
+                <div class="modal-head">
+                  <h3 data-i18n="dns.settings">Werbeblocker-Einstellungen</h3>
+                  <button class="iconbtn" type="button" data-close data-i18n-aria-label="misc.close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
+                </div>
+                <div class="modal-body">
+                  <div class="field">
+                    <label for="dns-s-upstream" data-i18n="dns.upstream">DNS-Anbieter</label>
+                    <select class="input" id="dns-s-upstream"><option value="quad9">Quad9</option><option value="cloudflare">Cloudflare</option><option value="custom" data-i18n="dns.custom">Eigene</option></select>
+                    <span class="hint" data-i18n="dns.upstreamHint">Beantwortet alles, was nicht blockiert wird. Die Verbindung zu Quad9 und Cloudflare ist verschlüsselt.</span>
+                  </div>
+                  <div class="field" id="dns-s-custom-field" hidden>
+                    <label for="dns-s-custom" data-i18n="dns.customLabel">Eigene DNS-Server, einer pro Zeile</label>
+                    <textarea class="input mono" id="dns-s-custom" rows="3" autocomplete="off" spellcheck="false" placeholder="https://dns.example.com/dns-query&#10;tls://dns.example.com&#10;9.9.9.9"></textarea>
+                  </div>
+                  <div class="s-row"><div class="dns-s-l"><div class="s-label" data-i18n="dns.safe">Schutz vor Phishing</div><div class="caption" data-i18n="dns.safeHint">Prüft Domains über den Dienst von AdGuard. Übertragen wird nur ein Teil des Hashwerts.</div></div>
+                    <label class="switch"><input type="checkbox" id="dns-s-safe" data-i18n-aria-label="dns.safe"><span></span></label></div>
+                  <div class="s-row"><div class="dns-s-l"><div class="s-label" data-i18n="dns.log">Protokoll</div><div class="caption" data-i18n="dns.logHint">Zeigt, welche Domains im Haus aufgerufen werden. Ausschalten löscht es.</div></div>
+                    <label class="switch"><input type="checkbox" id="dns-s-log" data-i18n-aria-label="dns.log"><span></span></label></div>
+                  <div id="dns-s-log-more">
+                    <div class="s-row"><div class="dns-s-l"><label class="s-label" for="dns-s-days" data-i18n="dns.keep">Aufbewahren</label></div>
+                      <select class="input dns-s-days" id="dns-s-days"><option value="1" data-i18n="dns.d1">1 Tag</option><option value="7" data-i18n="dns.d7">7 Tage</option><option value="30" data-i18n="dns.d30">30 Tage</option></select></div>
+                    <div class="s-row"><div class="dns-s-l"><div class="s-label" data-i18n="dns.anon">Geräte anonymisieren</div><div class="caption" data-i18n="dns.anonHint">Kürzt die IP-Adressen. So siehst du nicht, wer was aufgerufen hat, auch nicht bei Mitbewohnern.</div></div>
+                      <label class="switch"><input type="checkbox" id="dns-s-anon" data-i18n-aria-label="dns.anon"><span></span></label></div>
+                  </div>
+                </div>
+                <div class="modal-foot" style="justify-content:space-between">
+                  <button class="btn ghost" type="button" data-close data-i18n="modal.cancel">Abbrechen</button>
+                  <button class="btn primary sm" type="submit" data-i18n="settings.save">Speichern</button>
+                </div>
+              </form>
             </div>
           </section>
 
@@ -2958,6 +3091,7 @@
     <script src="/js/port-find.js"></script>
     <script src="/js/disk-manager.js"></script>
     <script src="/js/networks.js"></script>
+    <script src="/js/dns-blocker.js"></script>
     <script src="/js/backup.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>

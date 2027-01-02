@@ -85,6 +85,7 @@ Installation mit einem Klick für über 20 selbst gehostete Apps, dazu fertige S
 | **Cloudflare** | Mehrere Zonen, jede mit eigenem Token. Hearth wählt für jede Domain die richtige Zone. Optionales DynDNS hält deine Einträge auf deiner aktuellen öffentlichen IP. |
 | **Firewall** | UFW-Regeln mit Vorlagen, Rate-Limiting, Reihenfolge per Drag-and-drop, ausgehende Regeln und ein Live-Log blockierter und erlaubter Verbindungen. |
 | **VPN** | WireGuard mit einem Dialog pro Client: umbenennen, QR-Code zeigen, Konfiguration laden oder kopieren, Schlüssel erneuern. Hearth warnt, wenn etwas nicht funktionieren kann, etwa wenn die VPN-Adresse hinter dem Cloudflare-Proxy liegt oder dein Anschluss keine eigene öffentliche IPv4 hat (DS-Lite/CGNAT). |
+| **Werbeblocker** | Eigener DNS-Server, der Werbung und Tracking für alle Geräte im Heimnetz blockiert (AdGuard Home, von Hearth eingerichtet und bedient). Filterlisten, eigene Regeln, Pause, Statistik und Protokoll im Panel. |
 | **Docker-Netze** | Alle Netze mit Subnetz und Containern sehen, Bridge- oder Macvlan-Netze anlegen, Container mit Alias oder fester IP verbinden. |
 
 <img src="docs/screenshots/networks.png" alt="Docker-Netze mit Typ, Subnetz und verbundenen Containern">
@@ -134,6 +135,7 @@ Alle drei verwalten Container gut. Der Unterschied bei Hearth: Netzwerk (Proxy, 
 | Reverse Proxy mit SSL | ✅ | ❌ | ❌ |
 | Firewall (UFW) | ✅ | ❌ | ❌ |
 | WireGuard-VPN | ✅ | ❌ | ❌ |
+| Werbeblocker (DNS) | ✅ | ❌ | ➖ als App |
 | Partitionen, RAID, verschlüsseltes Backup | ✅ | ❌ | ➖ |
 | Öffentliche Gäste-Ansicht | ✅ | ❌ | ❌ |
 | App-Store | ✅ 20+ Apps und Stacks | ➖ Vorlagen | ✅ |
