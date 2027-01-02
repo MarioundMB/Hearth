@@ -203,7 +203,7 @@
   let drag = null;
   document.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || !phone.matches || e.target.closest('button, a, input, select')) return;
-    const head = e.target.closest('.modal-backdrop.open > .modal > .modal-head');
+    const head = e.target.closest('.modal-backdrop.open:not([data-locked]) > .modal > .modal-head');
     if (!head || !window.dismissDialog) return;
     drag = { sheet: head.parentNode, id: e.pointerId, y: e.clientY, t: e.timeStamp, dy: 0 };
     drag.sheet.style.transition = 'none';

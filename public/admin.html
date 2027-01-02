@@ -2876,13 +2876,14 @@
     </div>
 
     <!-- ── Update-Fortschritts-Modal ─────────────────────────────────── -->
-    <div class="modal-backdrop" id="modal-update-progress" style="display:none;align-items:center">
+    <div class="modal-backdrop" id="modal-update-progress" data-locked>
       <div class="modal" style="max-width:400px">
         <div class="modal-head">
           <h3 id="upd-head-title" style="display:flex;align-items:center;gap:10px">
             <span id="upd-head-icon"><svg class="hearth-spin" width="20" height="20" viewBox="0 0 32 32" aria-hidden="true"><polygon class="hs-bg" points="16,4 29,27 3,27"/><polygon class="hs-run" points="16,4 29,27 3,27"/></svg></span>
             <span data-i18n="update.inProgress">Hearth wird aktualisiert…</span>
           </h3>
+          <button hidden id="upd-close" class="iconbtn" data-close aria-label="Schließen" data-i18n-aria-label="vpn.close"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button>
         </div>
         <div class="modal-body" style="padding:22px 24px 24px">
           <div class="upd-bar-track">
@@ -3032,7 +3033,7 @@
     </div>
 
     <!-- Terminal Login Modal -->
-    <div class="modal-backdrop" id="modal-terminal-login" style="display:none">
+    <div class="modal-backdrop" id="modal-terminal-login">
       <div class="modal" style="max-width:360px">
         <div class="modal-head">
           <h3 data-i18n="settings.termLoginTitle">Terminal-Zugang</h3>

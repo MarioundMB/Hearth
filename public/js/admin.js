@@ -1500,7 +1500,7 @@ document.querySelectorAll('[data-close]').forEach((b) =>
 );
 document.querySelectorAll('.modal-backdrop').forEach((m) =>
   m.addEventListener('click', (e) => {
-    if (e.target === m) m.classList.remove('open');
+    if (e.target === m && !m.hasAttribute('data-locked')) m.classList.remove('open');
   })
 );
 
@@ -3451,7 +3451,12 @@ async function updateHearth() {
 }
 
 function showUpdateProgress() {
-  document.getElementById('modal-update-progress').style.display = 'flex';
+  // Gesperrt (data-locked), solange das Update läuft: weder Tippen daneben noch
+  // Wischen oder Zurück schließt es. Nach einem Fehler geht es wieder zu.
+  const modal = document.getElementById('modal-update-progress');
+  const lock = (on) => { modal.toggleAttribute('data-locked', on); document.getElementById('upd-close').hidden = on; };
+  lock(true);
+  openModal('modal-update-progress');
 
   const bar    = document.getElementById('upd-bar');
   const status = document.getElementById('upd-status');
@@ -3463,6 +3468,7 @@ function showUpdateProgress() {
   let isRestarting = false;
 
   bar.style.width = '5%';
+  bar.style.background = '';
   status.textContent = 'Verbindung wird hergestellt…';
   if (logEl) { logEl.textContent = ''; logEl.style.display = 'none'; }
 
@@ -3483,6 +3489,7 @@ function showUpdateProgress() {
       if (fakePct < 65) { fakePct = Math.min(65, fakePct + 13); bar.style.width = fakePct + '%'; }
     } else if (type === 'upToDate') {
       es.close();
+      lock(false);
       bar.style.width = '100%';
       icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--ok)">✓</span>';
       title.childNodes[title.childNodes.length - 1].textContent = ' Bereits aktuell';
@@ -3497,6 +3504,7 @@ function showUpdateProgress() {
       startPolling();
     } else if (type === 'error') {
       es.close();
+      lock(false);
       status.textContent = `Fehler: ${msg}`;
       addLog(`Fehler: ${msg}`);
       bar.style.background = 'var(--danger)';
@@ -3530,6 +3538,7 @@ function showUpdateProgress() {
       elapsed += 2500;
       if (elapsed > TIMEOUT) {
         clearInterval(fakeTimer);
+        lock(false);
         bar.style.background = 'var(--warn)';
         status.textContent = 'Timeout — bitte Seite manuell neu laden.';
         return;
@@ -6549,13 +6558,13 @@ let _term = null, _termWs = null, _termFit = null;
 function openTerminalLogin() {
   closeModal('modal-settings');
   const el = document.getElementById('modal-terminal-login');
-  el.style.display = 'flex';
+  openModal('modal-terminal-login');
   setTimeout(() => document.getElementById('terminal-username').focus(), 50);
   document.getElementById('terminal-username').onkeydown = e => { if (e.key === 'Enter') connectTerminal(); };
 }
 
 function closeTerminalLogin() {
-  document.getElementById('modal-terminal-login').style.display = 'none';
+  closeModal('modal-terminal-login');
 }
 
 async function connectTerminal() {

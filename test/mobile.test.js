@@ -76,3 +76,15 @@ test('Leiste unten bleibt stehen, Hintergrund scrollt hinter Dialogen nicht', ()
   assert.match(css, /\.main \{ overflow-x: clip; \}/);
   assert.match(css, /html:has\(\.modal-backdrop\.open, \.qs-backdrop\.open\)[^{]*\{ overflow: hidden; \}/);
 });
+
+test('Dialoge werden nur über die Klasse open gezeigt, sonst bleiben sie durchsichtig', () => {
+  const html = read('admin.html');
+  const ids = [...html.matchAll(/class="modal-backdrop" id="([\w-]+)"/g)].map((m) => m[1]);
+  assert.ok(ids.includes('modal-update-progress'));
+  for (const f of fs.readdirSync(path.join(pub, 'js')).filter((n) => n.endsWith('.js'))) {
+    const js = read(`js/${f}`);
+    for (const id of ids) assert.ok(!js.includes(`getElementById('${id}').style.display`), `${f}: ${id}`);
+  }
+  for (const id of ['modal-update-progress', 'modal-terminal-login']) assert.ok(read('js/admin.js').includes(`openModal('${id}')`), id);
+  assert.doesNotMatch(html, /class="modal-backdrop"[^>]*style="[^"]*display/);
+});

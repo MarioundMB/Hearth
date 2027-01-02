@@ -140,6 +140,7 @@
 
   // Den Dialog so schließen, wie es sein eigener Knopf tut
   window.dismissDialog = function (el) {
+    if (el.hasAttribute('data-locked')) return;
     if (el.id === 'qs') return closeQuickSearch();
     const btn = el.querySelector('[data-row-close], [data-hc=cancel], [data-close]');
     if (btn && !btn.disabled) btn.click(); else if (!btn) el.classList.remove('open');
@@ -150,7 +151,7 @@
   if ('CloseWatcher' in window) {
     const watchers = new Map();
     const sync = () => {
-      const open = new Set(phone.matches ? document.querySelectorAll('.modal-backdrop.open, .qs-backdrop.open') : []);
+      const open = new Set(phone.matches ? document.querySelectorAll('.modal-backdrop.open:not([data-locked]), .qs-backdrop.open') : []);
       for (const [el, w] of watchers) if (!open.has(el)) { watchers.delete(el); w.destroy(); }
       for (const el of open) {
         if (watchers.has(el)) continue;
