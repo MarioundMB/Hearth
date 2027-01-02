@@ -757,7 +757,11 @@ function asyncHandler(fn) {
       // Fehlerstatus (Muster `res.status(400); throw new Error(…)`), sonst 500.
       const preset = res.statusCode >= 400 && res.statusCode < 600 ? res.statusCode : 0;
       if (res.headersSent) { try { res.end(); } catch (_) { /* Verbindung weg */ } return; }
-      res.status(err.statusCode || preset || 500).json({ error: err.message || 'Serverfehler' });
+      // 401 heißt im Panel „Sitzung abgelaufen“. Ein 401 aus einem Fehler kommt
+      // aber von woanders, etwa von einer Registry, die Docker den Zugriff
+      // verweigert. Die Anmeldung prüfen nur requireAuth und requireAdmin.
+      const status = err.statusCode === 401 ? 400 : err.statusCode;
+      res.status(status || preset || 500).json({ error: err.message || 'Serverfehler' });
     });
 }
 
@@ -8370,16 +8374,34 @@ app.get(
   })
 );
 
+// Verständliche Meldung, wenn ein Image nicht geladen werden konnte.
+function _pullError(image, e) {
+  const err = _dockerErr(e);
+  // e.reason wäre bei 500 nur „server error“; der Grund steht in e.message.
+  const msg = String(e?.json?.message || e?.message || err.message).replace(/^\(HTTP code \d+\)\s*[^-]*-\s*/, '').trim();
+  let why = msg;
+  if (/toomanyrequests|rate limit/i.test(msg)) why = 'Das Download-Limit der Registry ist erreicht. Versuch es später noch einmal.';
+  else if (/unauthorized|denied|authentication required/i.test(msg) || [401, 403].includes(e?.statusCode)) why = 'Das Image gibt es nicht, oder es ist privat. Prüf den Namen.';
+  else if (/manifest unknown|not found/i.test(msg)) why = 'Dieses Image oder diesen Tag gibt es nicht. Prüf den Namen.';
+  err.message = `${image} ließ sich nicht laden: ${why}`;
+  console.error(`[pull] ${image}: ${msg}`);
+  return err;
+}
+
 // onProgress(percent) — summed over all layers that report a size.
 function pullImage(image, onProgress = null) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve, fail) => {
+    const reject = (e) => fail(_pullError(image, e));
     docker.pull(image, (err, stream) => {
       if (err) return reject(err);
       const layers = {};
+      let failed = null;
       docker.modem.followProgress(
         stream,
-        (doneErr) => (doneErr ? reject(doneErr) : resolve()),
+        (doneErr) => (doneErr || failed ? reject(doneErr || failed) : resolve()),
         (ev) => {
+          // Fehler mitten im Download stehen nur im Datenstrom, der Status bleibt 200.
+          if (ev?.error) failed = new Error(ev.errorDetail?.message || String(ev.error));
           if (!onProgress || !ev || !ev.id) return;
           const d = ev.progressDetail || {};
           if (d.total) layers[ev.id] = { current: d.current || 0, total: d.total };
