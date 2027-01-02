@@ -12,6 +12,11 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Anmeldung: „Einfügen“ neben dem Authenticator-Code übernimmt den kopierten Code mit einem Tipp (nur über HTTPS). Der Code steht mittig im Feld.
 
 ### Fixed
+- **Abgemeldet nach fehlgeschlagenem Download:** Verweigerte eine Registry den Zugriff (Image privat oder
+  Name falsch), landete man beim Laden eines Images oder Erstellen eines Containers auf der
+  Anmeldeseite. Jetzt bleibst du angemeldet und siehst, woran es lag. Dasselbe galt für ein falsches
+  Passwort beim Ändern des Passworts und beim Entwicklermodus.
+- Brach ein Image-Download mittendrin ab, etwa am Limit von Docker Hub, meldete Hearth trotzdem Erfolg.
 - Anmeldung: Das Feld für den Authenticator-Code nimmt nur noch Ziffern an und öffnet am Handy den
   Ziffernblock. Kopierte Codes mit Leerzeichen („123 456“) werden beim Einfügen nicht mehr abgeschnitten.
 - App Store: Apps, die nicht von Docker Hub kommen, behalten nach der Installation ihr Icon.

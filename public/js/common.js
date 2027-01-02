@@ -21,15 +21,16 @@ async function api(method, url, body, isForm) {
     if (res.status === 502 || res.status === 504) window.hearthConnection.lost();
     else window.hearthConnection.ok();
   }
-  if (res.status === 401) {
-    // Session abgelaufen -> zum Login
+  const ct = res.headers.get('content-type') || '';
+  const data = ct.includes('application/json') ? await res.json() : await res.text();
+  // Nur diese Antwort heißt „Sitzung abgelaufen“ (requireAuth in server.js).
+  // Ein falsches Passwort in einem Dialog ist auch 401, meldet aber niemanden ab.
+  if (res.status === 401 && (!data || !data.error || data.error === 'Not authenticated')) {
     if (!location.pathname.endsWith('/login') && location.pathname !== '/') {
       location.href = '/login';
     }
     throw new Error('Nicht angemeldet');
   }
-  const ct = res.headers.get('content-type') || '';
-  const data = ct.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {
     throw new Error((data && data.error) || data || `Fehler ${res.status}`);
   }
