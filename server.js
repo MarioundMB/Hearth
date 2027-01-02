@@ -65,6 +65,7 @@ const networksLib = require('./lib/networks');
 const backupLib = require('./lib/backup');
 const fileOwnerLib = require('./lib/file-owner');
 const dnsBlocker = require('./lib/dns-blocker');
+const jsonFile = require('./lib/json-file');
 
 // Modul-weite Zustandsvariablen (müssen vor jeder Nutzung deklariert sein)
 let _nginxProc  = null;
@@ -101,8 +102,15 @@ const NOTIF_ACTIVE_PATH  = process.env.NOTIF_ACTIVE_PATH  || path.join(path.dirn
 const TASKS_PATH         = process.env.HEARTH_TASKS_PATH  || path.join(path.dirname(CONFIG_PATH), 'hearth.tasks.json');
 
 // Early config read so saved port/files-root values can override defaults before server binds
-let _earlyConfig = {};
-try { if (fs.existsSync(CONFIG_PATH)) _earlyConfig = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch (_) {}
+let _configLoad = { data: null, status: 'missing' };
+try { _configLoad = jsonFile.load(CONFIG_PATH); }
+catch (e) { console.warn('[WARNUNG] Konfigurationsdatei konnte nicht geladen werden:', e.message); }
+const _earlyConfig = _configLoad.data || {};
+if (_configLoad.status === 'restored') {
+  console.warn(`[WARNUNG] Konfiguration war beschädigt, letzte Sicherung geladen. Beschädigte Datei: ${_configLoad.broken}`);
+} else if (_configLoad.status === 'broken') {
+  console.error(`[FEHLER] Konfiguration ist beschädigt, keine Sicherung gefunden. Hearth startet neu eingerichtet. Beschädigte Datei: ${_configLoad.broken}`);
+}
 
 // FILES_ROOT prefers the env var (an explicit operator override in .env)
 // but falls back to the durably-persisted config value rather than the
@@ -178,24 +186,12 @@ let runtimeConfig = {
 // still link to them when they go offline (survives across load() calls).
 const _tileUrlCache = {};
 
-function loadConfig() {
-  try {
-    if (fs.existsSync(CONFIG_PATH)) {
-      const saved = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-      Object.assign(runtimeConfig, saved);
-    }
-  } catch (e) {
-    console.warn('[WARNUNG] Konfigurationsdatei konnte nicht geladen werden:', e.message);
-  }
-}
-
 function saveConfig(updates) {
   Object.assign(runtimeConfig, updates, { setupDone: true });
-  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(runtimeConfig, null, 2), 'utf8');
+  jsonFile.write(CONFIG_PATH, runtimeConfig);
 }
 
-loadConfig();
+Object.assign(runtimeConfig, _earlyConfig);
 
 // Migrate single-user to users array (runs once on first start after upgrade)
 if (!runtimeConfig.users?.length) {
@@ -218,8 +214,7 @@ if (!runtimeConfig.users?.length) {
   }
   if (_migrated) {
     try {
-      fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
-      fs.writeFileSync(CONFIG_PATH, JSON.stringify(runtimeConfig, null, 2), 'utf8');
+      jsonFile.write(CONFIG_PATH, runtimeConfig);
       console.log('\x1b[32m[SECURITY] Passwörter zu bcrypt-Hashes migriert.\x1b[0m');
     } catch (e) {
       console.warn('[WARNUNG] Migration konnte nicht gespeichert werden:', e.message);
@@ -6203,6 +6198,11 @@ function addNotif(type, title, body, action = null, version = null) {
   if (_notifs.length > 30) _notifs.pop();
   _notifStore.save();
   try { _notifToEvent(type, title, body, action); } catch (_) { /* before start-up finished */ }
+}
+
+if (_configLoad.status === 'restored') {
+  addNotif('error', 'Einstellungen wiederhergestellt',
+    `Die Konfigurationsdatei war beschädigt. Hearth hat den letzten gesicherten Stand geladen, die jüngste Änderung kann fehlen. Die beschädigte Datei liegt daneben: ${path.basename(_configLoad.broken)}`);
 }
 
 // Only unread (active) notifications
