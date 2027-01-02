@@ -4455,10 +4455,12 @@ app.post('/api/passkey/register-options', requireAuthOrSetupAccess, asyncHandler
   const options = await generateRegistrationOptions({
     rpName: runtimeConfig.serverName || 'Hearth',
     rpID,
-    userID:      user.username,
+    // Feste, neutrale Kennung: so ersetzt ein neuer Passkey auf demselben Gerät
+    // den alten, statt sich daneben zu legen. Immer 32 Bytes (erlaubt sind 64).
+    userID:      new Uint8Array(crypto.createHash('sha256').update(`hearth:${user.username}`).digest()),
     userName:    user.username,
     attestationType: 'none',
-    excludeCredentials: (user.passkeys || []).map(pk => ({ id: pk.id, type: 'public-key', transports: pk.transports })),
+    excludeCredentials: (user.passkeys || []).map(pk => ({ id: pk.id, transports: pk.transports })),
     authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
   });
   req.session.webauthn_reg_challenge = options.challenge;
@@ -4479,14 +4481,14 @@ app.post('/api/passkey/register-verify', requireAuthOrSetupAccess, asyncHandler(
     return res.status(400).json({ error: err.message });
   }
   if (!verification.verified) return res.status(400).json({ error: 'Verification failed' });
-  const { credentialID, credentialPublicKey, counter, transports } = verification.registrationInfo;
+  const { id, publicKey, counter, transports } = verification.registrationInfo.credential;
   const users = runtimeConfig.users || [];
   const user  = users.find(u => u.username === effectiveUsername(req));
   if (!user) return res.status(404).json({ error: 'User not found' });
   if (!user.passkeys) user.passkeys = [];
   user.passkeys.push({
-    id:        Buffer.from(credentialID).toString('base64url'),
-    publicKey: Buffer.from(credentialPublicKey).toString('base64'),
+    id,
+    publicKey: Buffer.from(publicKey).toString('base64'),
     counter,
     transports: transports || [],
     name:      (name || 'Passkey').trim().slice(0, 50),
@@ -4505,7 +4507,7 @@ app.post('/api/passkey/auth-options', asyncHandler(async (req, res) => {
   if (username) {
     const user = (runtimeConfig.users || []).find(u => u.username === username);
     if (user?.passkeys?.length)
-      allowCredentials = user.passkeys.map(pk => ({ id: pk.id, type: 'public-key', transports: pk.transports }));
+      allowCredentials = user.passkeys.map(pk => ({ id: pk.id, transports: pk.transports }));
   }
   const options = await generateAuthenticationOptions({ rpID, userVerification: 'preferred', allowCredentials });
   req.session.webauthn_auth_challenge = options.challenge;
@@ -4532,11 +4534,11 @@ app.post('/api/passkey/auth-verify', asyncHandler(async (req, res) => {
       expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      authenticator: {
-        credentialID:        Buffer.from(matchedKey.id, 'base64url'),
-        credentialPublicKey: Buffer.from(matchedKey.publicKey, 'base64'),
-        counter:             matchedKey.counter,
-        transports:          matchedKey.transports,
+      credential: {
+        id:         matchedKey.id,
+        publicKey:  new Uint8Array(Buffer.from(matchedKey.publicKey, 'base64')),
+        counter:    matchedKey.counter,
+        transports: matchedKey.transports,
       },
     });
   } catch (err) {

@@ -34,6 +34,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Nach einem Update ohne neue Versionsnummer zeigten Browser und Cloudflare weiter die alte
   Oberfläche. Jetzt hat jeder Stand eigene Adressen für Skripte und Stile.
 - Übersicht: Fehlgeschlagene Aufgaben hießen „Image {subject} laden“. Jetzt steht dort der Name.
+- **Passkey anlegen** schlug bei manchen Benutzernamen fehl, zum Beispiel bei `admin`. Vorhandene Passkeys
+  gelten weiter.
+- Zwei Bibliotheken mit gemeldeten Sicherheitslücken aktualisiert (`@simplewebauthn/server`, `uuid` in
+  `dockerode`). Hearth nutzt die betroffenen Funktionen nicht.
 
 ## [1.7.2] - 2026-12-16
 
