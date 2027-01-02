@@ -4,7 +4,7 @@
  * unter dem Namen. Alles andere (übrige Werte, Bearbeiten, Löschen …) öffnet
  * „⋯“ oder ein Tipp auf die Zeile als Blatt von unten (public/js/mobile.js). */
 
-.row-more, .net-tabs, .m-sep { display: none; }
+.row-more, .subtabs, .m-sep, .settings-extra { display: none; }
 
 @media (max-width: 1023px) {
   .main { padding: 16px 16px 24px; }
@@ -90,7 +90,7 @@
 
   /* Stack-Vorschläge nebeneinander statt untereinander */
   #stack-groups:not(:empty) { display: flex; flex-direction: row; gap: 10px; margin: 0 -16px 20px; padding: 0 16px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
-  #stack-groups::-webkit-scrollbar, .net-tabs::-webkit-scrollbar, .proxy-subnav::-webkit-scrollbar { display: none; }
+  #stack-groups::-webkit-scrollbar, .subtabs::-webkit-scrollbar, .proxy-subnav::-webkit-scrollbar { display: none; }
   #stack-groups .stack-hint { flex: 0 0 min(88%, 420px); margin: 0; scroll-snap-align: start; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 10px; }
   #stack-groups .stack-hint:only-child { flex-basis: 100%; }
   #stack-groups .stack-hint .note-text { grid-column: 2 / -1; }
@@ -170,29 +170,48 @@
   .fm-list .fm-check { position: relative; }
   .fm-list .fm-check::after { content: ''; position: absolute; inset: -14px; }
 
-  /* ── Einstellungen ── */
-  .settings-menu { margin: 0 -16px; padding: 0 16px 4px; }
-  .settings-menu .s-nav-item { flex: none; height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-full); white-space: nowrap; }
-  .settings-menu .s-nav-item.active { background: var(--surface-hover); border-color: var(--border-strong); }
+  /* ── Einstellungen: erst die Liste, dann der Bereich ── */
+  .settings-page { display: block; }
+  #view-settings:not(.s-open) .settings-content, #view-settings.s-open .settings-menu, #view-settings.s-open .settings-extra, #view-settings.s-open .page-head { display: none; }
+  .settings-menu, .settings-extra { display: block; margin: 0 0 16px; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+  .settings-menu .s-nav-item, .s-xitem { display: flex; align-items: center; gap: 14px; width: 100%; height: auto; min-height: 58px; padding: 9px 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; text-align: left; text-decoration: none; cursor: pointer; }
+  .settings-menu .s-nav-item:last-child, .s-xitem:last-child { border-bottom: 0; }
+  .settings-menu .s-nav-item.active, .settings-menu .s-nav-item.active:hover { background: none; }
+  .settings-menu .s-nav-item:active, .s-xitem:active { background: var(--surface-hover); }
+  .settings-menu .s-nav-item .s-icon { display: inline-flex; color: var(--muted); }
+  .settings-menu .s-nav-item .s-sub { display: block; }
+  .settings-menu .s-nav-item .s-label { font-size: 15px; font-weight: 500; }
+  .settings-menu .s-nav-item .s-chevron { display: block; font-size: 20px; color: var(--faint); }
+  .s-xitem { min-height: 52px; font-weight: 500; }
+  .s-xitem .icon { width: 20px; height: 18px; color: var(--muted); flex: none; }
+  .s-back-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: -10px 0 2px -6px; padding: 0 10px 0 6px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-2); font: inherit; font-size: 15px; cursor: pointer; }
+  .s-back-btn::before { content: ''; width: 9px; height: 9px; margin-left: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg); }
   .s-sub { white-space: normal; max-width: none; line-height: 17px; }
   .s-input { width: 42%; max-width: 180px; }
   .s-input, .s-select { font-size: 16px !important; }
 
-  /* ── Netzwerk: Reiter zwischen den Seiten ── */
-  .net-tabs { display: flex; gap: 6px; margin: -4px -16px 16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
-  .net-tabs[hidden] { display: none; }
-  .net-tabs a { flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted); font-size: 14px; text-decoration: none; }
-  .net-tabs a[aria-current] { color: var(--ink); background: var(--surface-hover); border-color: var(--border-strong); }
+  /* ── Tabs unten und Reiter oben ── */
+  .mtabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .mtabs button { padding: 0 1px; white-space: nowrap; }
+  .mtabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .mtabs button { position: relative; }
+  .mtabs button .icon { position: relative; }
+  .mtabs button.active::before { content: ''; position: absolute; left: 50%; top: 5px; width: 52px; height: 28px; margin-left: -26px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .subtabs { display: flex; gap: 6px; margin: -4px -16px 14px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  .subtabs[hidden] { display: none; }
+  .subtabs a { flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-full); color: var(--muted); font-size: 14px; text-decoration: none; }
+  .subtabs a[aria-current] { color: var(--ink); background: var(--surface-hover); border-color: var(--border-strong); font-weight: 500; }
+  /* Der Reiter nennt die Seite schon; die Überschrift bleibt für Screenreader */
+  .subtabs:not([hidden]) ~ .view.active:not(#view-community) .page-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .subtabs:not([hidden]) ~ .view.active .page-head { align-items: center; }
+  .subtabs:not([hidden]) ~ .view.active .page-sub { margin: 0; }
 
-  /* ── „Mehr“ ── */
-  .more-list { display: block; padding: 4px 16px calc(16px + env(safe-area-inset-bottom)); }
-  .more-label { margin: 14px 0 8px; font-size: 13px; color: var(--faint); }
-  .more-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .more-grid .nav-item { position: relative; flex-direction: column; justify-content: center; gap: 8px; height: auto; min-height: 76px; padding: 10px 4px; border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: center; font-size: 13px; line-height: 16px; white-space: normal; color: var(--ink-2); }
-  .more-grid .nav-item .icon { width: 20px; height: 20px; }
-  .more-grid .nav-item.active .icon { color: var(--accent); }
-  .more-rows { margin-top: 14px; border-top: 1px solid var(--line); }
-  .more-rows .nav-item { width: 100%; min-height: 48px; padding: 0 4px; font-size: 15px; }
+  /* ── Kopfzeile ── */
+  .bell-mini { position: relative; }
+  .bell-mini .notif-badge { position: absolute; top: 4px; right: 2px; }
+  .notif-panel { left: 8px; right: 8px !important; width: auto !important; max-width: none !important; }
+  .notif-list-wrap { max-height: 60vh; }
+  .notif-item-msg { white-space: normal; }
 
   /* ── Blatt zu einer Zeile ── */
   #modal-row .modal-head h3 { overflow-wrap: anywhere; }

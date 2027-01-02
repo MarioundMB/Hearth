@@ -9,9 +9,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - **Handy-Ansicht überarbeitet:** Aus den großen Karten sind kompakte Listen geworden, zehn Container passen
   auf knapp zwei statt gut vier Bildschirmlängen.
   - Tippen auf eine Zeile oder „⋯“ öffnet alle Werte und Aktionen als Blatt von unten.
-  - Im Bereich Netzwerk wechselst du oben zwischen Reverse Proxy, Firewall, VPN, Werbeblocker und Docker-Netzen.
-  - „Mehr“ zeigt die Seiten mit Icons statt als lange Textliste.
-  - Größere Schalter, abgeschnittene Texte in den Einstellungen behoben, „+“ verdeckt keine Einträge mehr.
+- **Navigation am Handy neu geordnet:** Unten stehen Übersicht, Apps, Netzwerk, Dateien und Einstellungen,
+  „Mehr“ entfällt. Oben wechselst du zwischen den Seiten des Bereichs, Hearth merkt sich die letzte.
+  - Die Einstellungen öffnen als Liste statt als seitlich scrollende Leiste. Jeder Bereich hat eine eigene
+    Adresse (`#settings/backup`).
+  - Zurück führt an die alte Stelle der Seite. Auf Android schließt es zuerst einen offenen Dialog.
+  - Die Glocke mit Zähler sitzt jetzt oben im Kopf.
+- Handy: Größere Schalter, abgeschnittene Texte in den Einstellungen behoben, „+“ verdeckt keine Einträge mehr.
 
 ### Added
 - **Werbeblocker** (Netzwerk › Werbeblocker): eigener DNS-Server, der Werbung und Tracking für alle
@@ -27,6 +31,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Anmeldung: „Einfügen“ neben dem Authenticator-Code übernimmt den kopierten Code mit einem Tipp (nur über HTTPS). Der Code steht mittig im Feld.
 
 ### Fixed
+- **Benachrichtigungen am Handy** ließen sich nicht öffnen: Das Fenster ging sofort wieder zu.
 - **Einstellungen überstehen einen Stromausfall:** Fiel der Strom genau beim Speichern aus, konnte die
   Konfiguration leer sein. Hearth startete dann wie neu, samt Einrichtungsassistent. Jetzt bleibt immer
   ein vollständiger Stand erhalten. Ist die Datei trotzdem beschädigt, lädt Hearth den vorherigen Stand

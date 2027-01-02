@@ -12,18 +12,27 @@ test('Handy-Ansicht: Dateien sind in der richtigen Reihenfolge eingebunden', () 
   const html = read('admin.html');
   assert.ok(html.indexOf('/css/admin.css') < html.indexOf('/css/mobile.css'));
   assert.ok(html.indexOf('/css/mobile.css') < html.indexOf('/custom.css'));
-  // admin.js ruft renderNetTabs() beim ersten showView() auf
+  // admin.js ruft renderSubtabs() beim ersten showView() auf
   assert.ok(html.indexOf('/js/mobile.js') > 0 && html.indexOf('/js/mobile.js') < html.indexOf('/js/admin.js'));
 });
 
-test('„Mehr“ und die unteren Reiter erreichen jede Seite der Seitenleiste', () => {
+test('jede Seite gehört zu genau einem Tab und ist am Handy erreichbar', () => {
   const html = read('admin.html');
+  const admin = read('js/admin.js');
+  const list = (src) => [...src.matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
+  const views = list(admin.match(/const VIEWS = \[([^\]]+)\]/)[1]);
+  const block = admin.match(/const MOBILE_TABS = \{([\s\S]*?)\n\};/)[1];
+  assert.deepEqual(list(block).sort(), [...views].sort());
+
+  const tabIds = [...block.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]);
+  const buttons = [...html.matchAll(/data-mtab="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(buttons, tabIds);
+
+  // Was weder erste Seite eines Tabs noch Reiter ist, steht in der Liste unter den Einstellungen
   const nav = html.slice(html.indexOf('id="nav"'), html.indexOf('class="side-foot"'));
-  const pages = [...nav.matchAll(/data-view="([^"]+)"/g)].map((m) => m[1]);
-  const more = [...read('js/mobile.js').matchAll(/group\('[^']+', \[([^\]]+)\]/g)].flatMap((m) => m[1].match(/[\w-]+/g));
-  assert.ok(pages.length >= 11);
-  assert.deepEqual(pages.filter((p) => !['overview', 'containers', ...more].includes(p)), []);
-  assert.deepEqual(more.filter((p) => !pages.includes(p)), []);
+  const extra = html.slice(html.indexOf('class="settings-extra"'), html.indexOf('id="settings-content"'));
+  const reach = ['overview', 'files', 'settings', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'dns', 'networks', ...[...extra.matchAll(/data-view="([^"]+)"/g)].map((m) => m[1])];
+  assert.deepEqual([...nav.matchAll(/data-view="([^"]+)"/g)].map((m) => m[1]).filter((v) => !reach.includes(v)), []);
 });
 
 test('mobile.css: kein :has() in :has(), das verwirft der Browser', () => {

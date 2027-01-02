@@ -99,6 +99,7 @@
         <span>Hearth</span>
       </a>
       <button class="iconbtn" type="button" onclick="openQuickSearch()" data-i18n-title="search.open" title="Suchen" aria-label="Suchen"><svg class="icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg></button>
+      <button class="iconbtn bell-mini" type="button" id="btn-bell-m" onclick="toggleNotifPanel()" data-i18n-title="nav.notifications" title="Benachrichtigungen" data-i18n-aria-label="nav.notifications" aria-label="Benachrichtigungen"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11V7a4 4 0 018 0v4l1 1.5H3zM6.5 14h3"/></svg><span class="notif-badge" id="notif-badge-m" style="display:none">0</span></button>
       <button class="iconbtn tasks-mini" type="button" onclick="openTasks()" data-i18n-title="tasks.title" title="Aufgaben" aria-label="Aufgaben"><svg class="icon" viewBox="0 0 16 16"><path d="M3 4h10M3 8h10M3 12h6"/></svg><span class="tasks-fail-badge" id="tasks-fail-badge-m" hidden></span></button>
       <button data-orbit data-size="34" style="margin:0 5px"></button>
     </header>
@@ -919,6 +920,12 @@
 
           
               </nav>
+              <!-- Nur am Handy: was am PC in der Seitenleiste steht -->
+              <div class="settings-extra">
+                <a class="s-xitem" href="#setup-assistant" data-view="setup-assistant"><svg class="icon" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg><span data-i18n="setup.tab">Einrichtung</span></a>
+                <a class="s-xitem" href="/" target="_blank" rel="noopener"><svg class="icon" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 3h6v6M11 3L4 10"/></svg><span data-i18n="nav.guestView">Gäste-Ansicht öffnen</span></a>
+                <button class="s-xitem" type="button" onclick="document.getElementById('logout').click()"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3.5A1.5 1.5 0 002 4.5v7A1.5 1.5 0 003.5 13H6"/><path d="M10 11l3-3-3-3M13 8H6"/></svg><span data-i18n="nav.logout">Abmelden</span></button>
+              </div>
               <div class="settings-content settings-body" id="settings-content">
 <div class="s-detail" id="s-cat-general" style="display:none">
             <button class="s-back-btn" onclick="closeSettingsCat()" data-i18n="settings.back">Zurück</button>
@@ -1586,22 +1593,15 @@
      </div><!-- /.main-inner -->
     </main>
 
-    <!-- ── Handy: vier Tabs unten und "+" ──────────────────────────── -->
+    <!-- ── Handy: Tabs unten (wie die Gruppen der Seitenleiste) und "+" ── -->
     <nav class="mtabs" id="mtabs" aria-label="Navigation">
-      <button type="button" data-mtab="overview"><svg class="icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg><span data-i18n="nav.overview">Übersicht</span></button>
-      <button type="button" data-mtab="containers"><svg class="icon" viewBox="0 0 16 16"><path d="M2 5l6-3 6 3v6l-6 3-6-3z"/><path d="M2 5l6 3 6-3M8 8v6"/></svg><span data-i18n="tab.containers">Container</span></button>
+      <button type="button" data-mtab="overview"><svg class="icon" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg><span data-i18n="nav.tabOverview">Übersicht</span></button>
+      <button type="button" data-mtab="apps"><svg class="icon" viewBox="0 0 16 16"><path d="M2 5l6-3 6 3v6l-6 3-6-3z"/><path d="M2 5l6 3 6-3M8 8v6"/></svg><span data-i18n="nav.groupApps">Apps</span></button>
       <button type="button" data-mtab="network"><svg class="icon" viewBox="0 0 16 16"><path d="M2 8h9M8 4l4 4-4 4"/><path d="M14 3v10"/></svg><span data-i18n="nav.groupNetwork">Netzwerk</span></button>
-      <button type="button" data-mtab="more"><svg class="icon" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/></svg><span data-i18n="nav.more">Mehr</span></button>
+      <button type="button" data-mtab="files"><svg class="icon" viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 013.5 3H6l1.5 1.5h5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"/></svg><span data-i18n="nav.tabFiles">Dateien</span></button>
+      <button type="button" data-mtab="settings"><svg class="icon" viewBox="0 0 24 24" style="stroke-width:2.25"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="nav.settings">Einstellungen</span></button>
     </nav>
     <button class="fab" id="fab" type="button" hidden aria-label="Neu"><svg class="icon" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-
-    <!-- Handy: "Mehr" -->
-    <div class="modal-backdrop" id="modal-more">
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="more-title">
-        <div class="modal-head"><h3 id="more-title" data-i18n="nav.more">Mehr</h3><button class="iconbtn" data-close aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg></button></div>
-        <div class="modal-body more-list" id="more-list"></div>
-      </div>
-    </div>
 
     <!-- Schnellsuche (Strg K oder /) -->
     <div class="qs-backdrop" id="qs" role="dialog" aria-modal="true" aria-label="Suche">

@@ -4,11 +4,26 @@
 if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang') || 'de');
 
 // ---------- Navigation ----------
-// Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
+// Seitenleiste (ab 1024 px) und fünf Tabs unten (Handy). Jede Seite hat eine
 // Adresse (#containers …), damit Zurück und Neu laden funktionieren.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'dns', 'networks', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
-const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn', 'dns', 'networks'];
+// Tabs unten am Handy: dieselben Gruppen wie in der Seitenleiste. Jede Seite
+// gehört zu genau einem Tab; Reiter oben gibt es für die in SUBTABS.
+const MOBILE_TABS = {
+  overview: ['overview'],
+  apps:     ['containers', 'store', 'images', 'community'],
+  network:  ['proxy', 'firewall', 'vpn', 'dns', 'networks'],
+  files:    ['files'],
+  settings: ['settings', 'setup-assistant', 'theme-editor'],
+};
+const SUBTABS = { apps: ['containers', 'store', 'images'], network: MOBILE_TABS.network };
+const _lastInTab = {};
+const _scrollPos = {};
+// #settings/backup → Seite „settings“, Bereich „backup“
+const hashView = () => location.hash.slice(1).split('/')[0];
+const hashCat = () => (hashView() === 'settings' ? location.hash.split('/')[1] || '' : '');
+const isPhone = () => matchMedia('(max-width: 1023px)').matches;
 const VIEW_LOADERS = {
   overview:   () => { renderOverview(); loadVpnStale(); },
   containers: () => { loadContainers(); loadStackGroups(); },
@@ -45,6 +60,7 @@ function showView(name, { push = true } = {}) {
   if (!VIEWS.includes(name)) name = 'overview';
   const changed = name !== _currentView;
   if (changed && _currentView === 'theme-editor') window.leaveThemeEditor?.();
+  if (changed && _currentView) _scrollPos[_currentView] = window.scrollY;
   _currentView = name;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('#nav .nav-item').forEach((a) => {
@@ -54,18 +70,25 @@ function showView(name, { push = true } = {}) {
   });
   const nav = document.getElementById('nav');
   moveNavMarker(nav, nav.querySelector('.nav-item.active'), true);
-  const tab = NETWORK_VIEWS.includes(name) ? 'network' : ['overview', 'containers'].includes(name) ? name : 'more';
-  document.querySelectorAll('#mtabs [data-mtab]').forEach((b) => b.classList.toggle('active', b.dataset.mtab === tab));
+  const tab = Object.keys(MOBILE_TABS).find((k) => MOBILE_TABS[k].includes(name));
+  if (SUBTABS[tab]?.includes(name)) _lastInTab[tab] = name;
+  document.querySelectorAll('#mtabs [data-mtab]').forEach((b) => {
+    const on = b.dataset.mtab === tab;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   updateFab(name);
-  renderNetTabs(name, NETWORK_VIEWS);
+  renderSubtabs(name, SUBTABS[tab], tab);
   placeSysbar(name);
-  if (push && location.hash !== '#' + name) history.pushState(null, '', '#' + name);
+  if (push && hashView() !== name) history.pushState(null, '', '#' + name);
   if (changed) {
     window.scrollTo(0, 0);
     // Ein Hash wie #containers trifft auch ein Element mit dieser ID; der
     // Browser springt sonst nach dem Laden dorthin.
     requestAnimationFrame(() => window.scrollTo(0, 0));
     try { VIEW_LOADERS[name]?.(); } catch (e) { console.error(e); }
+    // Zurück: dorthin, wo man auf der Seite war
+    if (!push) window.restoreScroll?.(name, _scrollPos[name]);
   }
 }
 
@@ -73,10 +96,13 @@ document.addEventListener('click', (e) => {
   const link = e.target.closest('a[data-view], button[data-view]');
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
   e.preventDefault();
-  closeModal('modal-more');
   showView(link.dataset.view);
 });
-window.addEventListener('popstate', () => showView(location.hash.slice(1), { push: false }));
+window.addEventListener('popstate', () => {
+  const same = _currentView === 'settings' && hashView() === 'settings';
+  showView(hashView(), { push: false });
+  if (same) { if (hashCat()) openSettingsCat(hashCat()); else showSettingsList(); }
+});
 window.addEventListener('resize', () => {
   const nav = document.getElementById('nav');
   moveNavMarker(nav, nav.querySelector('.nav-item.active'), false);
@@ -84,20 +110,18 @@ window.addEventListener('resize', () => {
   moveNavMarker(sm, sm?.querySelector('.s-nav-item.active'), false);
 });
 
-// Handy: Übersicht, Container, Netzwerk, Mehr
+// Handy: Der Tab führt zur zuletzt besuchten Seite seiner Gruppe. Ist er schon
+// aktiv, geht es erst nach oben, dann zur ersten Seite der Gruppe.
 document.getElementById('mtabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-mtab]');
   if (!b) return;
   const tab = b.dataset.mtab;
-  if (tab === 'network') showView(NETWORK_VIEWS.includes(_currentView) ? _currentView : 'proxy');
-  else if (tab === 'more') openMoreSheet();
-  else showView(tab);
+  const first = MOBILE_TABS[tab][0];
+  if (!b.classList.contains('active')) return showView(_lastInTab[tab] || first);
+  if (window.scrollY > 40) return window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  if (tab === 'settings' && _currentView === 'settings') return closeSettingsCat();
+  showView(first);
 });
-
-function openMoreSheet() {
-  renderMoreList(document.getElementById('more-list'), _currentView);
-  openModal('modal-more');
-}
 
 // "+" unten rechts (Handy): löst den Primärknopf der Seite aus
 const FAB_TARGET = { containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn', networks: 'net-add-btn' };
@@ -1650,11 +1674,16 @@ document.getElementById('c-submit').addEventListener('click', async () => {
 let _currentRole = null;
 
 let _settingsCat = 'general';
+let _settingsGoto = '';
 function openSettings(cat) {
-  if (_currentView !== 'settings') { if (cat) _settingsCat = cat; showView('settings'); return; }
+  if (_currentView !== 'settings') { _settingsGoto = cat || ''; showView('settings'); return; }
+  cat = cat || _settingsGoto;
+  _settingsGoto = '';
   setUpdateRowState(null);
   loadSettings();
-  openSettingsCat(cat || _settingsCat);
+  if (cat || hashCat()) return openSettingsCat(cat || hashCat());
+  openSettingsCat(_settingsCat, { enter: false });
+  showSettingsList();
 }
 document.getElementById('s-lang').addEventListener('change', function () { applyLang(this.value); });
 
@@ -1669,8 +1698,15 @@ document.getElementById('s-autoupdate-enabled').addEventListener('change', syncA
 document.getElementById('s-autoupdate-linux').addEventListener('change', syncAutoUpdateTimeVisibility);
 
 // Ein Abschnitt zur Zeit; die Markierung im Menü gleitet mit.
-function openSettingsCat(cat) {
+// Am Handy ist das Menü eine eigene Liste; ein Bereich öffnet sich darüber und
+// hat eine Adresse (#settings/backup), damit Zurück zur Liste führt.
+function openSettingsCat(cat, { enter = true } = {}) {
   if (!document.getElementById('s-cat-' + cat)) cat = 'general';
+  if (enter && isPhone()) {
+    document.getElementById('view-settings').classList.add('s-open');
+    if (_currentView === 'settings' && hashCat() !== cat) history.pushState({ fromList: !hashCat() }, '', '#settings/' + cat);
+    window.scrollTo(0, 0);
+  }
   _settingsCat = cat;
   document.querySelectorAll('.s-detail').forEach(el => el.style.display = 'none');
   const panel = document.getElementById('s-cat-' + cat);
@@ -1693,7 +1729,15 @@ function openSettingsCat(cat) {
   if (cat === 'containerUpdates') loadContainerAutoUpdateSettings();
 }
 
-function closeSettingsCat() { /* Menü steht immer links; nichts zu schließen */ }
+function showSettingsList() {
+  document.getElementById('view-settings').classList.remove('s-open');
+}
+
+function closeSettingsCat() {
+  if (history.state?.fromList) return history.back();
+  if (hashCat()) history.replaceState(null, '', '#settings');
+  showSettingsList();
+}
 
 async function loadSettings() {
   try {
@@ -1907,7 +1951,8 @@ function toggleNotifPanel() {
     return;
   }
   // Position the panel below the bell button
-  const btn  = document.getElementById('btn-bell');
+  const phoneBell = document.getElementById('btn-bell-m');
+  const btn  = phoneBell.offsetParent ? phoneBell : document.getElementById('btn-bell');
   const rect = btn.getBoundingClientRect();
   panel.style.top   = (rect.bottom + 8) + 'px';
   panel.style.right = (window.innerWidth - rect.right) + 'px';
@@ -1921,6 +1966,7 @@ document.addEventListener('click', (e) => {
   const panel = document.getElementById('notif-panel');
   if (panel && panel.style.display !== 'none' &&
       wrap  && !wrap.contains(e.target) &&
+      !document.getElementById('btn-bell-m').contains(e.target) &&
       !panel.contains(e.target)) {
     panel.style.display = 'none';
   }
@@ -1933,12 +1979,19 @@ async function loadNotifications() {
   } catch (_) {}
 }
 
+// Zähler in der Seitenleiste und im Handy-Kopf
+function setNotifBadge(n) {
+  for (const id of ['notif-badge', 'notif-badge-m']) {
+    const el = document.getElementById(id);
+    el.textContent = n > 99 ? '99+' : n;
+    el.style.display = n ? '' : 'none';
+  }
+}
+
 function renderNotifications(list) {
-  const badge = document.getElementById('notif-badge');
   const el    = document.getElementById('notif-list');
 
-  badge.textContent   = list.length;
-  badge.style.display = list.length ? '' : 'none';
+  setNotifBadge(list.length);
 
   if (!list.length) {
     el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
@@ -1976,9 +2029,7 @@ function renderNotifications(list) {
       setTimeout(() => {
         item.remove();
         const remaining = el.querySelectorAll('.notif-item').length;
-        const badge = document.getElementById('notif-badge');
-        badge.textContent = remaining;
-        badge.style.display = remaining ? '' : 'none';
+        setNotifBadge(remaining);
         if (!remaining) el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
       }, 220);
 
@@ -1994,8 +2045,7 @@ async function markAllRead() {
   await api('POST', '/api/notifications/read-all').catch(() => {});
   const el = document.getElementById('notif-list');
   el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
-  const badge = document.getElementById('notif-badge');
-  badge.style.display = 'none';
+  setNotifBadge(0);
 }
 
 function _notifAction(action) {
@@ -7580,4 +7630,4 @@ if (window.hearthMode) {
   document.addEventListener('hearth:lang', () => window.hearthMode.relabel());
 }
 
-showView(location.hash.slice(1) || 'overview', { push: false });
+showView(hashView() || 'overview', { push: false });

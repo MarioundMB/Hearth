@@ -1,5 +1,5 @@
 /* Hearth – Handy-Ansicht: Blatt mit allen Werten und Aktionen einer Zeile,
- * Reiter im Netzwerk-Bereich, „Mehr“ als Raster. Aussehen: css/mobile.css.
+ * Reiter für die Seiten eines Tabs, Zurück-Geste. Aussehen: css/mobile.css.
  *
  * Die Zeilen selbst zeichnen die einzelnen Seiten. Hier kommt nur „⋯“ dazu;
  * die Aktionen im Blatt klicken die echten Knöpfe der Zeile. */
@@ -100,37 +100,58 @@
     if (row?.querySelector('.row-more')) openRow(row);
   });
 
-  // ── Netzwerk-Reiter ──
+  // ── Reiter oben: die Seiten des aktiven Tabs ──
   const tabs = document.createElement('nav');
-  tabs.className = 'net-tabs';
+  tabs.className = 'subtabs';
   tabs.hidden = true;
   main.querySelector('.main-inner').prepend(tabs);
-  window.renderNetTabs = function (view, views) {
-    tabs.hidden = !views.includes(view);
-    if (tabs.hidden) return;
-    tabs.setAttribute('aria-label', t('nav.groupNetwork'));
-    tabs.innerHTML = views.map((v) => `<a href="#${v}" data-view="${v}"${v === view ? ' aria-current="page"' : ''}>${esc(document.querySelector(`#nav [data-view="${v}"] span`).textContent)}</a>`).join('');
+  let shown = null;
+  window.renderSubtabs = function (view, views, tab) {
+    shown = [view, views, tab];
+    tabs.hidden = !views;
+    if (!views) return;
+    // Der Community-Hub gehört zum App-Store
+    const active = view === 'community' ? 'store' : view;
+    tabs.setAttribute('aria-label', document.querySelector(`#mtabs [data-mtab="${tab}"] span`).textContent);
+    tabs.innerHTML = views.map((v) => `<a href="#${v}" data-view="${v}"${v === active ? ' aria-current="page"' : ''}>${esc(document.querySelector(`#nav [data-view="${v}"] span`).textContent)}</a>`).join('');
     const on = tabs.querySelector('[aria-current]');
-    tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
+    if (on) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
   };
-  document.addEventListener('hearth:lang', () => {
-    const cur = tabs.querySelector('[aria-current]');
-    if (cur && !tabs.hidden) window.renderNetTabs(cur.dataset.view, [...tabs.children].map((a) => a.dataset.view));
-  });
+  document.addEventListener('hearth:lang', () => { if (shown) window.renderSubtabs(...shown); });
 
-  // ── „Mehr“: Seiten als Raster mit den Icons der Seitenleiste ──
-  window.renderMoreList = function (list, current) {
-    const tile = (v) => {
-      const src = document.querySelector(`#nav [data-view="${v}"]`);
-      return `<a class="nav-item${v === current ? ' active' : ''}" href="#${v}" data-view="${v}">${src.querySelector('svg').outerHTML}<span>${esc(src.querySelector('span').textContent)}</span></a>`;
-    };
-    const group = (key, views) => `<div class="more-label">${esc(t(key))}</div><div class="more-grid">${views.map(tile).join('')}</div>`;
-    const row = (label, attrs) => `<button class="nav-item" type="button" ${attrs}>${esc(label)}</button>`;
-    list.innerHTML = group('nav.groupApps', ['store', 'images', 'files'])
-      + group('nav.groupNetwork', ['proxy', 'firewall', 'vpn', 'dns', 'networks'])
-      + group('nav.groupSystem', ['setup-assistant', 'settings'])
-      + `<div class="more-rows">${row(t('nav.notifications'), 'onclick="closeModal(\'modal-more\');toggleNotifPanel()"')}
-        <a class="nav-item" href="/" target="_blank" rel="noopener">${esc(t('nav.guestView'))}</a>
-        ${row(t('nav.logout'), 'onclick="document.getElementById(\'logout\').click()"')}</div>`;
+  // ── Zurück: alte Scrollposition, sobald die Seite lang genug geladen ist ──
+  window.restoreScroll = function (view, y) {
+    if (!y || !phone.matches) return;
+    const end = Date.now() + 1500;
+    let stop = false;
+    addEventListener('touchstart', () => { stop = true; }, { once: true, passive: true });
+    (function step() {
+      if (stop || !document.getElementById('view-' + view).classList.contains('active')) return;
+      const ready = document.documentElement.scrollHeight - innerHeight >= y;
+      if (ready || Date.now() > end) { requestAnimationFrame(() => scrollTo(0, y)); return; }
+      setTimeout(step, 60);
+    })();
   };
+
+  // ── Zurück-Geste schließt den obersten Dialog statt die Seite zu wechseln ──
+  // (Chrome auf Android; andere Browser kennen CloseWatcher noch nicht)
+  if ('CloseWatcher' in window) {
+    const watchers = new Map();
+    const dismiss = (el) => {
+      if (el.id === 'qs') return closeQuickSearch();
+      const btn = el.querySelector('[data-row-close], [data-hc=cancel], [data-close]');
+      if (btn && !btn.disabled) btn.click(); else el.classList.remove('open');
+    };
+    const sync = () => {
+      const open = new Set(phone.matches ? document.querySelectorAll('.modal-backdrop.open, .qs-backdrop.open') : []);
+      for (const [el, w] of watchers) if (!open.has(el)) { watchers.delete(el); w.destroy(); }
+      for (const el of open) {
+        if (watchers.has(el)) continue;
+        const w = new CloseWatcher();
+        watchers.set(el, w);
+        w.onclose = () => { watchers.delete(el); if (el.isConnected && el.classList.contains('open')) dismiss(el); };
+      }
+    };
+    new MutationObserver(sync).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  }
 })();

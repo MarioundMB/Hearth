@@ -1031,8 +1031,6 @@ pre.logs {
 #stack-groups:not(:empty) { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; }
 .stack-hint { align-items: center; }
 .stack-hint .icon { color: var(--accent); margin-top: 0; }
-.more-list { display: flex; flex-direction: column; gap: 2px; padding: 8px; }
-.more-list .nav-item.active { background: var(--surface-hover); }
 .notif-wrap { position: relative; }
 .notif-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
 #containers .page-section:last-child { margin-bottom: 0; }

@@ -18,6 +18,9 @@
 
 const I18N = {
   de: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Übersicht",
+    "nav.tabFiles": "Dateien",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Werbeblocker einrichten",
     "tasks.step.dnsConfigure": "DNS und Filterlisten einstellen",
@@ -1140,7 +1143,6 @@ const I18N = {
     "nav.groupApps": "Apps",
     "nav.groupNetwork": "Netzwerk",
     "nav.groupSystem": "System",
-    "nav.more": "Mehr",
     "nav.notifications": "Benachrichtigungen",
     "nav.overview": "Übersicht",
     "overview.active": "{n} von {total} Containern aktiv",
@@ -1863,6 +1865,9 @@ const I18N = {
   },
 
   en: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Overview",
+    "nav.tabFiles": "Files",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Set up ad blocker",
     "tasks.step.dnsConfigure": "Configuring DNS and filter lists",
@@ -2985,7 +2990,6 @@ const I18N = {
     "nav.groupApps": "Apps",
     "nav.groupNetwork": "Network",
     "nav.groupSystem": "System",
-    "nav.more": "More",
     "nav.notifications": "Notifications",
     "nav.overview": "Overview",
     "overview.active": "{n} of {total} containers active",
@@ -3673,6 +3677,9 @@ const I18N = {
   },
 
   ro: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Sumar",
+    "nav.tabFiles": "Fișiere",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurează blocarea reclamelor",
     "tasks.step.dnsConfigure": "Se configurează DNS și listele de filtre",
@@ -4795,7 +4802,6 @@ const I18N = {
     "nav.groupApps": "Aplicații",
     "nav.groupNetwork": "Rețea",
     "nav.groupSystem": "Sistem",
-    "nav.more": "Mai mult",
     "nav.notifications": "Notificări",
     "nav.overview": "Prezentare",
     "overview.active": "{n} din {total} containere active",
@@ -5441,6 +5447,9 @@ const I18N = {
   },
 
   fr: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Aperçu",
+    "nav.tabFiles": "Fichiers",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurer le bloqueur de pub",
     "tasks.step.dnsConfigure": "Configuration du DNS et des listes",
@@ -6563,7 +6572,6 @@ const I18N = {
     "nav.groupApps": "Apps",
     "nav.groupNetwork": "Réseau",
     "nav.groupSystem": "Système",
-    "nav.more": "Plus",
     "nav.notifications": "Notifications",
     "nav.overview": "Vue d'ensemble",
     "overview.active": "{n} conteneurs actifs sur {total}",
@@ -7209,6 +7217,9 @@ const I18N = {
   },
 
   es: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Resumen",
+    "nav.tabFiles": "Archivos",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurar el bloqueador de anuncios",
     "tasks.step.dnsConfigure": "Configurando DNS y listas de filtros",
@@ -8331,7 +8342,6 @@ const I18N = {
     "nav.groupApps": "Apps",
     "nav.groupNetwork": "Red",
     "nav.groupSystem": "Sistema",
-    "nav.more": "Más",
     "nav.notifications": "Notificaciones",
     "nav.overview": "Resumen",
     "overview.active": "{n} de {total} contenedores activos",
@@ -8977,6 +8987,9 @@ const I18N = {
   },
 
   it: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Panoramica",
+    "nav.tabFiles": "File",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configura il blocco pubblicità",
     "tasks.step.dnsConfigure": "Configurazione di DNS e liste di filtri",
@@ -10099,7 +10112,6 @@ const I18N = {
     "nav.groupApps": "App",
     "nav.groupNetwork": "Rete",
     "nav.groupSystem": "Sistema",
-    "nav.more": "Altro",
     "nav.notifications": "Notifiche",
     "nav.overview": "Panoramica",
     "overview.active": "{n} di {total} container attivi",
@@ -10746,6 +10758,9 @@ const I18N = {
   },
 
   pl: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Przegląd",
+    "nav.tabFiles": "Pliki",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Konfiguracja blokady reklam",
     "tasks.step.dnsConfigure": "Ustawianie DNS i list filtrów",
@@ -11868,7 +11883,6 @@ const I18N = {
     "nav.groupApps": "Aplikacje",
     "nav.groupNetwork": "Sieć",
     "nav.groupSystem": "System",
-    "nav.more": "Więcej",
     "nav.notifications": "Powiadomienia",
     "nav.overview": "Przegląd",
     "overview.active": "{n} z {total} kontenerów aktywnych",
@@ -12514,6 +12528,9 @@ const I18N = {
   },
 
   nl: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Overzicht",
+    "nav.tabFiles": "Bestanden",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Adblocker instellen",
     "tasks.step.dnsConfigure": "DNS en filterlijsten instellen",
@@ -13636,7 +13653,6 @@ const I18N = {
     "nav.groupApps": "Apps",
     "nav.groupNetwork": "Netwerk",
     "nav.groupSystem": "Systeem",
-    "nav.more": "Meer",
     "nav.notifications": "Meldingen",
     "nav.overview": "Overzicht",
     "overview.active": "{n} van {total} containers actief",
@@ -14282,6 +14298,9 @@ const I18N = {
   },
 
   pt: {
+    // Kurze Namen für die Tabs am Handy
+    "nav.tabOverview": "Resumo",
+    "nav.tabFiles": "Arquivos",
     // Werbeblocker (#dns)
     "tasks.kind.dns-setup": "Configurar o bloqueador de anúncios",
     "tasks.step.dnsConfigure": "A configurar DNS e listas de filtros",
@@ -15404,7 +15423,6 @@ const I18N = {
     "nav.groupApps": "Apps",
     "nav.groupNetwork": "Rede",
     "nav.groupSystem": "Sistema",
-    "nav.more": "Mais",
     "nav.notifications": "Notificações",
     "nav.overview": "Visão geral",
     "overview.active": "{n} de {total} contentores ativos",
