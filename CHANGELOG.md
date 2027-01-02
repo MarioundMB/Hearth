@@ -19,6 +19,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Anmeldung: „Einfügen“ neben dem Authenticator-Code übernimmt den kopierten Code mit einem Tipp (nur über HTTPS). Der Code steht mittig im Feld.
 
 ### Fixed
+- **Einstellungen überstehen einen Stromausfall:** Fiel der Strom genau beim Speichern aus, konnte die
+  Konfiguration leer sein. Hearth startete dann wie neu, samt Einrichtungsassistent. Jetzt bleibt immer
+  ein vollständiger Stand erhalten. Ist die Datei trotzdem beschädigt, lädt Hearth den vorherigen Stand
+  (`hearth.config.json.bak`), hebt die beschädigte Datei auf und meldet es.
 - **Abgemeldet nach fehlgeschlagenem Download:** Verweigerte eine Registry den Zugriff (Image privat oder
   Name falsch), landete man beim Laden eines Images oder Erstellen eines Containers auf der
   Anmeldeseite. Jetzt bleibst du angemeldet und siehst, woran es lag. Dasselbe galt für ein falsches
