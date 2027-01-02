@@ -19,6 +19,12 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
   Dialoge kommen von unten und lassen sich nach unten wegwischen. Am PC ziehen Knöpfe leicht zum Mauszeiger,
   ein Licht folgt ihm im Hintergrund, und die Markierung in der Seitenleiste gleitet mit. Ist im System
   „Bewegung reduzieren“ an, bleibt alles ruhig.
+- **Rückmeldung am Knopf:** Hat etwas geklappt, zeichnet sich auf dem gedrückten Knopf ein Haken. Dauert es
+  länger, dreht sich dort ein Ring.
+- Dialoge wachsen am PC aus der angeklickten Zeile, der Hintergrund wird unscharf. Die Schnellsuche erscheint
+  ohne Animation, und Zeilen bauen sich nur beim ersten Besuch einer Seite nacheinander auf.
+- **Einstellungen in vier Gruppen:** Oberfläche, Updates, Schutz und Daten, Server.
+- Handy: Nach unten ziehen lädt die Seite neu. Die Knöpfe in Dialogen sind größer.
 - Handy: Die untere Leiste hat mehr Platz, Icon und Text sitzen nicht mehr gedrängt.
 - Handy: Größere Schalter, abgeschnittene Texte in den Einstellungen behoben, „+“ verdeckt keine Einträge mehr.
 

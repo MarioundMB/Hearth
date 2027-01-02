@@ -841,86 +841,84 @@
                 <span class="nav-marker" aria-hidden="true"></span>
 
 
+            <div class="s-nav-group">
+            <div class="s-nav-label" data-i18n="settings.group.look">Oberfläche</div>
             <div class="s-nav-item" onclick="openSettingsCat('general')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-server"/></svg></span>
               <div><div class="s-label" data-i18n="settings.general">Allgemein</div><div class="s-sub" data-i18n="settings.nav.generalSub">Server-Name · Sprache</div></div>
               <span class="s-chevron">›</span>
             </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('ports')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-wifi"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.ports">Ports</div><div class="s-sub" id="s-ports-sub">Admin · Gäste-Ansicht</div></div>
-              <span class="s-chevron">›</span>
-            </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('guest')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-external"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.guestView">Gäste-Ansicht</div><div class="s-sub" data-i18n="settings.nav.guestSub">Öffentlich zugängliche Apps</div></div>
-              <span class="s-chevron">›</span>
-            </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('behavior')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-clock"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.behavior">Verhalten</div><div class="s-sub" data-i18n="settings.nav.behaviorSub">Auto-Refresh Intervall</div></div>
-              <span class="s-chevron">›</span>
-            </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('updates')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-rotate"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.checkUpdates">Updates</div><div class="s-sub" data-i18n="settings.nav.updatesSub">Hearth · Linux · Auto-Update</div></div>
-              <span class="s-chevron">›</span>
-            </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('containerUpdates')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-package"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.containerUpdates">Container-Updates</div><div class="s-sub" data-i18n="settings.nav.containerUpdatesSub">Automatische Container-Aktualisierungen</div></div>
-              <span class="s-chevron">›</span>
-            </div>
-
             <div class="s-nav-item" onclick="openSettingsCat('appearance')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-layers"/></svg></span>
               <div><div class="s-label" data-i18n="settings.appearance">Erscheinungsbild</div><div class="s-sub" id="s-theme-overview-sub">Theme · Custom CSS</div></div>
               <span class="s-chevron">›</span>
             </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('security')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-lock"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.security">Sicherheit</div><div class="s-sub" data-i18n="settings.nav.securitySub">Passwort · 2FA · WebAuthn</div></div>
+            <div class="s-nav-item" onclick="openSettingsCat('behavior')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-clock"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.behavior">Verhalten</div><div class="s-sub" data-i18n="settings.nav.behaviorSub">Auto-Refresh Intervall</div></div>
               <span class="s-chevron">›</span>
             </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('notifications')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-bell"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.notifications">Benachrichtigungen</div><div class="s-sub" id="s-notif-overview-sub" data-i18n="settings.nav.notificationsSub">Handy, PC, ntfy, Telegram, Webhook</div></div>
+            <div class="s-nav-item" onclick="openSettingsCat('guest')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-external"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.guestView">Gäste-Ansicht</div><div class="s-sub" data-i18n="settings.nav.guestSub">Öffentlich zugängliche Apps</div></div>
               <span class="s-chevron">›</span>
             </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('backup')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-upload"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.backup">Backup</div><div class="s-sub" data-i18n="settings.nav.backupSub">Google Drive, iCloud, NAS · Zeitplan</div></div>
+            </div>
+            <div class="s-nav-group">
+            <div class="s-nav-label" data-i18n="settings.group.updates">Updates</div>
+            <div class="s-nav-item" onclick="openSettingsCat('updates')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-rotate"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.checkUpdates">Updates</div><div class="s-sub" data-i18n="settings.nav.updatesSub">Hearth · Linux · Auto-Update</div></div>
               <span class="s-chevron">›</span>
             </div>
-
-            <div class="s-nav-item" onclick="openSettingsCat('storage')">
-              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-hdd"/></svg></span>
-              <div><div class="s-label" data-i18n="settings.storage">Speicher</div><div class="s-sub" data-i18n="settings.nav.storageSub">Laufwerke, Partitionen, RAID</div></div>
+            <div class="s-nav-item" onclick="openSettingsCat('containerUpdates')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-package"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.containerUpdates">Container-Updates</div><div class="s-sub" data-i18n="settings.nav.containerUpdatesSub">Automatische Container-Aktualisierungen</div></div>
               <span class="s-chevron">›</span>
             </div>
-
             <div class="s-nav-item" onclick="openSettingsCat('news')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-book"/></svg></span>
               <div><div class="s-label" data-i18n="settings.news">Neuigkeiten</div><div class="s-sub" data-i18n="settings.nav.newsSub">Changelog</div></div>
               <span class="s-chevron">›</span>
             </div>
-
+            </div>
+            <div class="s-nav-group">
+            <div class="s-nav-label" data-i18n="settings.group.data">Schutz und Daten</div>
+            <div class="s-nav-item" onclick="openSettingsCat('security')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-lock"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.security">Sicherheit</div><div class="s-sub" data-i18n="settings.nav.securitySub">Passwort · 2FA · WebAuthn</div></div>
+              <span class="s-chevron">›</span>
+            </div>
+            <div class="s-nav-item" onclick="openSettingsCat('backup')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-upload"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.backup">Backup</div><div class="s-sub" data-i18n="settings.nav.backupSub">Google Drive, iCloud, NAS · Zeitplan</div></div>
+              <span class="s-chevron">›</span>
+            </div>
+            <div class="s-nav-item" onclick="openSettingsCat('storage')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-hdd"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.storage">Speicher</div><div class="s-sub" data-i18n="settings.nav.storageSub">Laufwerke, Partitionen, RAID</div></div>
+              <span class="s-chevron">›</span>
+            </div>
+            </div>
+            <div class="s-nav-group">
+            <div class="s-nav-label" data-i18n="settings.group.server">Server</div>
+            <div class="s-nav-item" onclick="openSettingsCat('notifications')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-bell"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.notifications">Benachrichtigungen</div><div class="s-sub" id="s-notif-overview-sub" data-i18n="settings.nav.notificationsSub">Handy, PC, ntfy, Telegram, Webhook</div></div>
+              <span class="s-chevron">›</span>
+            </div>
+            <div class="s-nav-item" onclick="openSettingsCat('ports')">
+              <span class="s-icon"><svg class="icon icon-md"><use href="#icon-wifi"/></svg></span>
+              <div><div class="s-label" data-i18n="settings.ports">Ports</div><div class="s-sub" id="s-ports-sub">Admin · Gäste-Ansicht</div></div>
+              <span class="s-chevron">›</span>
+            </div>
             <div class="s-nav-item" onclick="openSettingsCat('system')">
               <span class="s-icon"><svg class="icon icon-md"><use href="#icon-settings"/></svg></span>
               <div><div class="s-label" data-i18n="settings.system">System</div><div class="s-sub" id="s-version-sub">Info · Neustart · Terminal</div></div>
               <span class="s-chevron">›</span>
             </div>
-
-          
-              </nav>
+            </div>
+            </nav>
               <!-- Nur am Handy: was am PC in der Seitenleiste steht -->
               <div class="settings-extra">
                 <a class="s-xitem" href="#setup-assistant" data-view="setup-assistant"><svg class="icon" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg><span data-i18n="setup.tab">Einrichtung</span></a>

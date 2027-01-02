@@ -40,6 +40,8 @@ const VIEW_LOADERS = {
   community:  () => loadHub(),
 };
 let _currentView = null;
+// Am Handy nach unten ziehen: lädt die offene Seite neu (js/motion.js)
+window.reloadView = () => { if (_currentView === 'overview') loadContainers(); return VIEW_LOADERS[_currentView]?.(); };
 
 // Aktive Markierung gleitet zum Eintrag (0,38 s); ohne Bewegung springt sie.
 function moveNavMarker(nav, item, animate) {

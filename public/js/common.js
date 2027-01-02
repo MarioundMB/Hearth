@@ -44,6 +44,7 @@ function toast(msg, type = 'ok') {
   el.className = 'toast ' + (type === 'error' ? 'error' : type === 'info' ? '' : 'ok');
   el.textContent = msg;
   box.appendChild(el);
+  document.dispatchEvent(new CustomEvent('hearth:toast', { detail: { type } }));
   setTimeout(() => {
     el.style.transition = 'opacity .3s, transform .3s';
     el.style.opacity = '0';

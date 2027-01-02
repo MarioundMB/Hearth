@@ -18,6 +18,10 @@
 
 const I18N = {
   de: {
+    "settings.group.look": "Oberfläche",
+    "settings.group.updates": "Updates",
+    "settings.group.data": "Schutz und Daten",
+    "settings.group.server": "Server",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Übersicht",
     "nav.tabFiles": "Dateien",
@@ -1866,6 +1870,10 @@ const I18N = {
   },
 
   en: {
+    "settings.group.look": "Interface",
+    "settings.group.updates": "Updates",
+    "settings.group.data": "Security and data",
+    "settings.group.server": "Server",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Overview",
     "nav.tabFiles": "Files",
@@ -3679,6 +3687,10 @@ const I18N = {
   },
 
   ro: {
+    "settings.group.look": "Interfață",
+    "settings.group.updates": "Actualizări",
+    "settings.group.data": "Securitate și date",
+    "settings.group.server": "Server",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Sumar",
     "nav.tabFiles": "Fișiere",
@@ -5450,6 +5462,10 @@ const I18N = {
   },
 
   fr: {
+    "settings.group.look": "Interface",
+    "settings.group.updates": "Mises à jour",
+    "settings.group.data": "Sécurité et données",
+    "settings.group.server": "Serveur",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Aperçu",
     "nav.tabFiles": "Fichiers",
@@ -7221,6 +7237,10 @@ const I18N = {
   },
 
   es: {
+    "settings.group.look": "Interfaz",
+    "settings.group.updates": "Actualizaciones",
+    "settings.group.data": "Seguridad y datos",
+    "settings.group.server": "Servidor",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Resumen",
     "nav.tabFiles": "Archivos",
@@ -8992,6 +9012,10 @@ const I18N = {
   },
 
   it: {
+    "settings.group.look": "Interfaccia",
+    "settings.group.updates": "Aggiornamenti",
+    "settings.group.data": "Sicurezza e dati",
+    "settings.group.server": "Server",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Panoramica",
     "nav.tabFiles": "File",
@@ -10764,6 +10788,10 @@ const I18N = {
   },
 
   pl: {
+    "settings.group.look": "Wygląd",
+    "settings.group.updates": "Aktualizacje",
+    "settings.group.data": "Bezpieczeństwo i dane",
+    "settings.group.server": "Serwer",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Przegląd",
     "nav.tabFiles": "Pliki",
@@ -12535,6 +12563,10 @@ const I18N = {
   },
 
   nl: {
+    "settings.group.look": "Weergave",
+    "settings.group.updates": "Updates",
+    "settings.group.data": "Beveiliging en gegevens",
+    "settings.group.server": "Server",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Overzicht",
     "nav.tabFiles": "Bestanden",
@@ -14306,6 +14338,10 @@ const I18N = {
   },
 
   pt: {
+    "settings.group.look": "Interface",
+    "settings.group.updates": "Atualizações",
+    "settings.group.data": "Segurança e dados",
+    "settings.group.server": "Servidor",
     // Kurze Namen für die Tabs am Handy
     "nav.tabOverview": "Resumo",
     "nav.tabFiles": "Arquivos",

@@ -71,7 +71,45 @@
   .toast { opacity: 0; translate: 0 16px; }
 }
 
-/* ── Neue Seite: Zeilen und Kacheln kommen nacheinander (nur beim Öffnen) ─ */
+/* Hintergrund tritt zurück: abgedunkelt und unscharf, der Dialog steht vorn */
+@supports (backdrop-filter: blur(1px)) {
+  .modal-backdrop, .qs-backdrop { background: color-mix(in srgb, var(--backdrop) 72%, transparent); backdrop-filter: blur(6px) saturate(.8); }
+}
+/* Die Schnellsuche ist zum schnellen Tippen da: sie erscheint ohne Animation */
+.qs-backdrop, .qs-backdrop .qs { transition: none; }
+@starting-style { .qs-backdrop.open { opacity: 1; } .qs-backdrop.open .qs { translate: none; scale: 1; } }
+
+/* ── Knopf bestätigt: Haken wird gezeichnet, einmal pulsieren ──────────── */
+/* :where: eigene position-Regeln einzelner Knöpfe (absolute, fixed) gehen vor */
+:where(.btn, .ib, .iconbtn) { position: relative; }
+.btn.is-done::after, .ib.is-done::after, .iconbtn.is-done::after, .btn.is-busy::after, .ib.is-busy::after, .iconbtn.is-busy::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; }
+.btn.is-done::after, .ib.is-done::after, .iconbtn.is-done::after {
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5'/%3E%3C/svg%3E");
+  background: var(--check) center / 18px no-repeat, #1f7a4d; animation: done-fill 1.45s ease both;
+}
+.btn.is-done { animation: done-pulse .5s var(--glide); }
+@keyframes done-fill { 0% { opacity: 0; clip-path: inset(0 100% 0 0 round 6px); } 6% { opacity: 1; } 24% { clip-path: inset(0 0 0 0 round 6px); } 84% { opacity: 1; clip-path: inset(0 0 0 0 round 6px); } 100% { opacity: 0; clip-path: inset(0 0 0 0 round 6px); } }
+@keyframes done-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, #1f7a4d 60%, transparent); } 35% { scale: 1.05; } 100% { scale: 1; box-shadow: 0 0 0 12px transparent; } }
+/* Nur-Icon-Knöpfe: das Icon wird unscharf und kleiner, der Haken kommt scharf */
+.ib.is-done > .icon, .iconbtn.is-done > .icon { animation: icon-away 1.45s ease both; }
+.ib.is-done::after, .iconbtn.is-done::after { inset: 0; background: var(--ok); mask: var(--check) center / 20px no-repeat; animation: icon-in 1.45s ease both; }
+@keyframes icon-away { 0%, 100% { opacity: 1; scale: 1; filter: blur(0); } 14%, 82% { opacity: 0; scale: .5; filter: blur(4px); } }
+@keyframes icon-in { 0%, 100% { opacity: 0; scale: .5; filter: blur(4px); } 16%, 80% { opacity: 1; scale: 1; filter: blur(0); } }
+/* Noch beschäftigt */
+.is-busy.is-busy { opacity: 1; }
+.btn.is-busy { color: transparent !important; }
+.btn.is-busy > *, .ib.is-busy > *, .iconbtn.is-busy > * { opacity: 0; }
+.btn.is-busy::after, .ib.is-busy::after, .iconbtn.is-busy::after { inset: 0; margin: auto; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--muted); border-right-color: transparent; animation: pm-spin .7s linear infinite; }
+.btn.primary.is-busy::after { border-color: var(--on-accent); border-right-color: transparent; }
+
+/* ── Bilder werden freigelegt statt eingeblendet ───────────────────────── */
+@keyframes unveil { from { clip-path: circle(0% at 50% 60%); scale: 1.25; } to { clip-path: circle(75% at 50% 50%); scale: 1; } }
+.store-icon img, .view.enter .avatar.has-img img { animation: unveil .5s var(--glide) backwards; }
+
+/* ── Ziehen zum Neuladen: die Flamme wächst mit ────────────────────────── */
+.ptr { display: none; }
+
+/* ── Neue Seite: Zeilen und Kacheln kommen nacheinander (nur beim ersten Besuch) ─ */
 @keyframes rise { from { opacity: .2; translate: 0 8px; } }
 .view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .sysbar > div, .vpn-facts > div, .stack-hint, .s-nav-item) { animation: rise .32s var(--glide) backwards; }
 .view.enter :is(.t tbody tr, .store-card, .stack-store-card, .fm-file-row, .sysbar > div, .vpn-facts > div, .stack-hint, .s-nav-item):nth-child(2) { animation-delay: 30ms; }
@@ -104,10 +142,23 @@
   /* Griff: nach unten wischen schließt */
   .modal-backdrop > .modal > .modal-head::before { content: ''; position: absolute; left: 50%; top: 7px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--border-strong); }
   .t.cards tr { transition: background-color .15s; }
+  /* Unter dem Blatt geht es weiter, wenn man es nach oben zieht */
+  .modal-backdrop > .modal { box-shadow: 0 80px 0 0 var(--surface-raised), var(--shadow-dialog); }
+
+  body { overscroll-behavior-y: contain; }
+  .ptr { --p: 0; display: block; position: fixed; z-index: 40; left: 50%; top: calc(62px + env(safe-area-inset-top)); width: 32px; height: 32px; margin-left: -16px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+  .ptr.on { opacity: 1; }
+  .ptr svg { width: 100%; height: 100%; fill: color-mix(in srgb, var(--accent) calc(25% + var(--p) * 75%), var(--border-strong)); scale: calc(.35 + var(--p) * .65); transform-origin: 50% 90%; }
+  .ptr.ready svg { animation: ready .3s var(--spring); }
+  .ptr.run svg { animation: blaze .5s ease-in-out infinite alternate; }
+  @keyframes ready { 50% { scale: 1.25; } }
+  @keyframes blaze { from { scale: .92 1.06; rotate: -4deg; } to { scale: 1.08 .94; rotate: 4deg; } }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop, .qs-backdrop, .modal-backdrop > .modal, .qs, .notif-panel, .toast, .nav-hover, .btn, .ib, .iconbtn, .fab, .chip, .switch span::after, .store-card, .stack-store-card, .side .nav-item .icon, .avatar { transition: none !important; }
-  .view.enter *, .fab, .ring *, .hop *, .notif-badge, .brand * { animation: none !important; }
+  .store-icon img, .is-done, .is-done > .icon, .ptr svg, .view.enter *, .fab, .ring *, .hop *, .notif-badge, .brand * { animation: none !important; }
+  .is-done.is-done::after { animation: none !important; }
+  .ib.is-done > .icon, .iconbtn.is-done > .icon { opacity: 0; }
   .btn:active, .ib:active, .iconbtn:active, .fab:active, .chip:active, .side-tasks:active, .side .nav-item:hover .icon, .store-card:hover, .stack-store-card:hover, tr:hover > th .avatar { scale: 1 !important; translate: none !important; }
 }

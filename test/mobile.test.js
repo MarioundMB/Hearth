@@ -54,3 +54,19 @@ test('motion.css: lädt zuletzt, lässt die Tabs unten fixiert und achtet „Bew
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(read('js/motion.js'), /prefers-reduced-motion: reduce/);
 });
+
+test('Einstellungen: jede Kategorie steht in genau einer benannten Gruppe', () => {
+  const html = read('admin.html');
+  const menu = html.slice(html.indexOf('id="s-overview"'), html.indexOf('class="settings-extra"'));
+  const groups = menu.split('class="s-nav-group"').slice(1);
+  assert.equal(groups.length, 4);
+  const cats = groups.flatMap((g) => [...g.matchAll(/openSettingsCat\('(\w+)'\)/g)].map((m) => m[1]));
+  assert.equal(new Set(cats).size, cats.length);
+  const panels = [...html.matchAll(/id="s-cat-(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...cats].sort(), panels.sort());
+  const i18n = read('js/i18n.js');
+  for (const g of groups) {
+    const key = g.match(/data-i18n="(settings\.group\.\w+)"/)[1];
+    assert.equal(i18n.split(`"${key}"`).length - 1, 9, key);
+  }
+});

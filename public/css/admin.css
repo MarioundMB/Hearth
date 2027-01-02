@@ -753,6 +753,9 @@ pre.logs {
 .settings-menu .s-nav-item .s-icon, .settings-menu .s-nav-item .s-sub, .settings-menu .s-nav-item .s-chevron { display: none; }
 .settings-menu .s-nav-item .s-label { font-size: 14px; font-weight: inherit; }
 .settings-menu .s-nav-item > div { flex: 1; min-width: 0; }
+.s-nav-group { display: flex; flex-direction: column; gap: 2px; }
+.s-nav-group + .s-nav-group { margin-top: 14px; }
+.s-nav-label { padding: 0 10px 4px; font-size: 12px; color: var(--faint); }
 .s-back-btn { display: none; }
 .s-cat-title { font-size: 18px; line-height: 24px; font-weight: 600; color: var(--ink); margin-bottom: 12px; }
 .settings-content .s-group { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 0 16px; margin-bottom: 24px; }
