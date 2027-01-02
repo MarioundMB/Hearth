@@ -10,9 +10,9 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@simplewebauthn/server": "^9.0.3",
+    "@simplewebauthn/server": "^13.3.3",
     "bcryptjs": "^2.4.3",
-    "dockerode": "^4.0.2",
+    "dockerode": "^5.0.1",
     "express": "^4.22.3",
     "express-session": "^1.18.0",
     "multer": "^2.5.0",

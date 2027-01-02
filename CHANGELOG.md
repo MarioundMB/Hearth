@@ -19,6 +19,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Anmeldung: „Einfügen“ neben dem Authenticator-Code übernimmt den kopierten Code mit einem Tipp (nur über HTTPS). Der Code steht mittig im Feld.
 
 ### Fixed
+- **Passkey anlegen** schlug bei manchen Benutzernamen fehl, zum Beispiel bei `admin`. Vorhandene Passkeys
+  gelten weiter.
+- Zwei Bibliotheken mit gemeldeten Sicherheitslücken aktualisiert (`@simplewebauthn/server`, `uuid` in
+  `dockerode`). Hearth nutzt die betroffenen Funktionen nicht.
 - **Einstellungen überstehen einen Stromausfall:** Fiel der Strom genau beim Speichern aus, konnte die
   Konfiguration leer sein. Hearth startete dann wie neu, samt Einrichtungsassistent. Jetzt bleibt immer
   ein vollständiger Stand erhalten. Ist die Datei trotzdem beschädigt, lädt Hearth den vorherigen Stand
