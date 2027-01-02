@@ -4,11 +4,26 @@
 if (typeof applyLang === 'function') applyLang(localStorage.getItem('hearth-lang') || 'de');
 
 // ---------- Navigation ----------
-// Seitenleiste (ab 1024 px) und vier Tabs unten (Handy). Jede Seite hat eine
+// Seitenleiste (ab 1024 px) und fünf Tabs unten (Handy). Jede Seite hat eine
 // Adresse (#containers …), damit Zurück und Neu laden funktionieren.
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 const VIEWS = ['overview', 'containers', 'store', 'images', 'proxy', 'firewall', 'vpn', 'dns', 'networks', 'files', 'setup-assistant', 'settings', 'theme-editor', 'community'];
-const NETWORK_VIEWS = ['proxy', 'firewall', 'vpn', 'dns', 'networks'];
+// Tabs unten am Handy: dieselben Gruppen wie in der Seitenleiste. Jede Seite
+// gehört zu genau einem Tab; Reiter oben gibt es für die in SUBTABS.
+const MOBILE_TABS = {
+  overview: ['overview'],
+  apps:     ['containers', 'store', 'images', 'community'],
+  network:  ['proxy', 'firewall', 'vpn', 'dns', 'networks'],
+  files:    ['files'],
+  settings: ['settings', 'setup-assistant', 'theme-editor'],
+};
+const SUBTABS = { apps: ['containers', 'store', 'images'], network: MOBILE_TABS.network };
+const _lastInTab = {};
+const _scrollPos = {};
+// #settings/backup → Seite „settings“, Bereich „backup“
+const hashView = () => location.hash.slice(1).split('/')[0];
+const hashCat = () => (hashView() === 'settings' ? location.hash.split('/')[1] || '' : '');
+const isPhone = () => matchMedia('(max-width: 1023px)').matches;
 const VIEW_LOADERS = {
   overview:   () => { renderOverview(); loadVpnStale(); },
   containers: () => { loadContainers(); loadStackGroups(); },
@@ -25,12 +40,15 @@ const VIEW_LOADERS = {
   community:  () => loadHub(),
 };
 let _currentView = null;
+// Am Handy nach unten ziehen: lädt die offene Seite neu (js/motion.js)
+window.reloadView = () => { if (_currentView === 'overview') loadContainers(); return VIEW_LOADERS[_currentView]?.(); };
 
 // Aktive Markierung gleitet zum Eintrag (0,38 s); ohne Bewegung springt sie.
 function moveNavMarker(nav, item, animate) {
   const marker = nav && nav.querySelector(':scope > .nav-marker');
   if (!marker) return;
   if (!item || !item.offsetParent) { marker.style.opacity = '0'; return; }
+  if (window.glideMarker) return window.glideMarker(marker, item, animate);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!animate || reduce || marker.style.opacity !== '1') {
     marker.style.transition = 'none';
@@ -44,7 +62,9 @@ function moveNavMarker(nav, item, animate) {
 function showView(name, { push = true } = {}) {
   if (!VIEWS.includes(name)) name = 'overview';
   const changed = name !== _currentView;
+  const before = _currentView;
   if (changed && _currentView === 'theme-editor') window.leaveThemeEditor?.();
+  if (changed && _currentView) _scrollPos[_currentView] = window.scrollY;
   _currentView = name;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + name));
   document.querySelectorAll('#nav .nav-item').forEach((a) => {
@@ -54,17 +74,29 @@ function showView(name, { push = true } = {}) {
   });
   const nav = document.getElementById('nav');
   moveNavMarker(nav, nav.querySelector('.nav-item.active'), true);
-  const tab = NETWORK_VIEWS.includes(name) ? 'network' : ['overview', 'containers'].includes(name) ? name : 'more';
-  document.querySelectorAll('#mtabs [data-mtab]').forEach((b) => b.classList.toggle('active', b.dataset.mtab === tab));
+  const tab = Object.keys(MOBILE_TABS).find((k) => MOBILE_TABS[k].includes(name));
+  if (SUBTABS[tab]?.includes(name)) _lastInTab[tab] = name;
+  document.querySelectorAll('#mtabs [data-mtab]').forEach((b) => {
+    const on = b.dataset.mtab === tab;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   updateFab(name);
+  renderSubtabs(name, SUBTABS[tab], tab);
   placeSysbar(name);
-  if (push && location.hash !== '#' + name) history.pushState(null, '', '#' + name);
+  if (push && hashView() !== name) history.pushState(null, '', '#' + name);
   if (changed) {
+    if (before) {
+      const order = Object.values(MOBILE_TABS).flat();
+      window.animateView?.(document.getElementById('view-' + name), isPhone() ? Math.sign(order.indexOf(name) - order.indexOf(before)) : 0);
+    }
     window.scrollTo(0, 0);
     // Ein Hash wie #containers trifft auch ein Element mit dieser ID; der
     // Browser springt sonst nach dem Laden dorthin.
     requestAnimationFrame(() => window.scrollTo(0, 0));
     try { VIEW_LOADERS[name]?.(); } catch (e) { console.error(e); }
+    // Zurück: dorthin, wo man auf der Seite war
+    if (!push) window.restoreScroll?.(name, _scrollPos[name]);
   }
 }
 
@@ -72,10 +104,13 @@ document.addEventListener('click', (e) => {
   const link = e.target.closest('a[data-view], button[data-view]');
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
   e.preventDefault();
-  closeModal('modal-more');
   showView(link.dataset.view);
 });
-window.addEventListener('popstate', () => showView(location.hash.slice(1), { push: false }));
+window.addEventListener('popstate', () => {
+  const same = _currentView === 'settings' && hashView() === 'settings';
+  showView(hashView(), { push: false });
+  if (same) { if (hashCat()) openSettingsCat(hashCat()); else showSettingsList(); }
+});
 window.addEventListener('resize', () => {
   const nav = document.getElementById('nav');
   moveNavMarker(nav, nav.querySelector('.nav-item.active'), false);
@@ -83,32 +118,21 @@ window.addEventListener('resize', () => {
   moveNavMarker(sm, sm?.querySelector('.s-nav-item.active'), false);
 });
 
-// Handy: Übersicht, Container, Netzwerk, Mehr
+// Handy: Der Tab führt zur zuletzt besuchten Seite seiner Gruppe. Ist er schon
+// aktiv, geht es erst nach oben, dann zur ersten Seite der Gruppe.
 document.getElementById('mtabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-mtab]');
   if (!b) return;
   const tab = b.dataset.mtab;
-  if (tab === 'network') showView(NETWORK_VIEWS.includes(_currentView) ? _currentView : 'proxy');
-  else if (tab === 'more') openMoreSheet();
-  else showView(tab);
+  const first = MOBILE_TABS[tab][0];
+  if (!b.classList.contains('active')) return showView(_lastInTab[tab] || first);
+  if (window.scrollY > 40) return window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  if (tab === 'settings' && _currentView === 'settings') return closeSettingsCat();
+  showView(first);
 });
 
-function openMoreSheet() {
-  const items = [
-    ['store', t('tab.store')], ['images', t('tab.images')], ['proxy', t('proxy.tab')], ['firewall', t('firewall.tab')], ['vpn', 'VPN'], ['dns', t('dns.title')], ['networks', t('net.tab')],
-    ['files', t('tab.files')], ['setup-assistant', t('setup.tab')], ['settings', t('nav.settings')],
-  ];
-  const list = document.getElementById('more-list');
-  list.innerHTML = items.map(([v, label]) => `<a class="nav-item${v === _currentView ? ' active' : ''}" href="#${v}" data-view="${v}">${esc(label)}</a>`).join('') +
-    `<button class="nav-item" type="button" onclick="closeModal('modal-more');openTasks()">${esc(t('tasks.title'))}</button>` +
-    `<button class="nav-item" type="button" onclick="closeModal('modal-more');toggleNotifPanel()">${esc(t('nav.notifications'))}</button>` +
-    `<a class="nav-item" href="/" target="_blank" rel="noopener">${esc(t('nav.guestView'))}</a>` +
-    `<button class="nav-item" type="button" onclick="document.getElementById('logout').click()">${esc(t('nav.logout'))}</button>`;
-  openModal('modal-more');
-}
-
 // "+" unten rechts (Handy): löst den Primärknopf der Seite aus
-const FAB_TARGET = { overview: 'new-container', containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn', networks: 'net-add-btn' };
+const FAB_TARGET = { containers: 'new-container', images: 'pull-image', files: 'fm-upload-btn', proxy: 'add-proxy-btn', firewall: 'fw-add-rule-btn', vpn: 'vpn-add-peer-btn', networks: 'net-add-btn' };
 function updateFab(name) {
   const fab = document.getElementById('fab');
   const id = FAB_TARGET[name];
@@ -385,8 +409,8 @@ function containerRow(c) {
     if (seen.has(key)) return false;
     seen.add(key); return true;
   });
-  const portText = ports.slice(0, 3).map((p) => `${p.publicPort} → ${p.privatePort}`).join('<br>') +
-    (ports.length > 3 ? `<br><span class="faint">+${ports.length - 3}</span>` : '');
+  const portText = ports.slice(0, 3).map((p) => `${p.publicPort} → ${p.privatePort}`).join('<span class="m-sep">, </span><br>') +
+    (ports.length > 3 ? `<span class="m-sep"> </span><br><span class="faint">+${ports.length - 3}</span>` : '');
   const webUrl = getContainerWebUrl(c);
   const upd = _updateMap[c.id];
   const isSelf = String((c.labels || {})['hearth.self']).toLowerCase() === 'true';
@@ -418,7 +442,7 @@ function containerRow(c) {
         <div class="name-main"><div><span class="title">${esc(c.name)}</span> ${badges}${isSelf ? ` <span class="badge">${esc(t('containers.system'))}</span>` : ''}</div>
         <div class="sub mono" title="${esc(c.image)}">${esc(c.image)}</div></div></div></th>
       <td data-label="${esc(t('col.status'))}">${status}</td>
-      <td data-label="${esc(t('col.ports'))}" class="mono c-ports">${portText || '<span class="faint">–</span>'}</td>
+      <td data-label="${esc(t('col.ports'))}" class="mono c-ports${portText ? '' : ' none'}">${portText || '<span class="faint">–</span>'}</td>
       <td class="hide-sm">${esc(containerSince(c))}</td>
       <td><div class="actions">${actions}</div></td>
     </tr>`;
@@ -1476,7 +1500,7 @@ document.querySelectorAll('[data-close]').forEach((b) =>
 );
 document.querySelectorAll('.modal-backdrop').forEach((m) =>
   m.addEventListener('click', (e) => {
-    if (e.target === m) m.classList.remove('open');
+    if (e.target === m && !m.hasAttribute('data-locked')) m.classList.remove('open');
   })
 );
 
@@ -1658,11 +1682,16 @@ document.getElementById('c-submit').addEventListener('click', async () => {
 let _currentRole = null;
 
 let _settingsCat = 'general';
+let _settingsGoto = '';
 function openSettings(cat) {
-  if (_currentView !== 'settings') { if (cat) _settingsCat = cat; showView('settings'); return; }
+  if (_currentView !== 'settings') { _settingsGoto = cat || ''; showView('settings'); return; }
+  cat = cat || _settingsGoto;
+  _settingsGoto = '';
   setUpdateRowState(null);
   loadSettings();
-  openSettingsCat(cat || _settingsCat);
+  if (cat || hashCat()) return openSettingsCat(cat || hashCat());
+  openSettingsCat(_settingsCat, { enter: false });
+  showSettingsList();
 }
 document.getElementById('s-lang').addEventListener('change', function () { applyLang(this.value); });
 
@@ -1677,8 +1706,17 @@ document.getElementById('s-autoupdate-enabled').addEventListener('change', syncA
 document.getElementById('s-autoupdate-linux').addEventListener('change', syncAutoUpdateTimeVisibility);
 
 // Ein Abschnitt zur Zeit; die Markierung im Menü gleitet mit.
-function openSettingsCat(cat) {
+// Am Handy ist das Menü eine eigene Liste; ein Bereich öffnet sich darüber und
+// hat eine Adresse (#settings/backup), damit Zurück zur Liste führt.
+function openSettingsCat(cat, { enter = true } = {}) {
   if (!document.getElementById('s-cat-' + cat)) cat = 'general';
+  if (enter && isPhone()) {
+    const settingsView = document.getElementById('view-settings');
+    if (!settingsView.classList.contains('s-open')) window.slideIn?.(document.getElementById('settings-content'), 1);
+    settingsView.classList.add('s-open');
+    if (_currentView === 'settings' && hashCat() !== cat) history.pushState({ fromList: !hashCat() }, '', '#settings/' + cat);
+    window.scrollTo(0, 0);
+  }
   _settingsCat = cat;
   document.querySelectorAll('.s-detail').forEach(el => el.style.display = 'none');
   const panel = document.getElementById('s-cat-' + cat);
@@ -1701,7 +1739,17 @@ function openSettingsCat(cat) {
   if (cat === 'containerUpdates') loadContainerAutoUpdateSettings();
 }
 
-function closeSettingsCat() { /* Menü steht immer links; nichts zu schließen */ }
+function showSettingsList() {
+  const view = document.getElementById('view-settings');
+  if (view.classList.contains('s-open')) { window.slideIn?.(document.getElementById('s-overview'), -1); window.slideIn?.(view.querySelector('.settings-extra'), -1); }
+  view.classList.remove('s-open');
+}
+
+function closeSettingsCat() {
+  if (history.state?.fromList) return history.back();
+  if (hashCat()) history.replaceState(null, '', '#settings');
+  showSettingsList();
+}
 
 async function loadSettings() {
   try {
@@ -1915,7 +1963,8 @@ function toggleNotifPanel() {
     return;
   }
   // Position the panel below the bell button
-  const btn  = document.getElementById('btn-bell');
+  const phoneBell = document.getElementById('btn-bell-m');
+  const btn  = phoneBell.offsetParent ? phoneBell : document.getElementById('btn-bell');
   const rect = btn.getBoundingClientRect();
   panel.style.top   = (rect.bottom + 8) + 'px';
   panel.style.right = (window.innerWidth - rect.right) + 'px';
@@ -1929,6 +1978,7 @@ document.addEventListener('click', (e) => {
   const panel = document.getElementById('notif-panel');
   if (panel && panel.style.display !== 'none' &&
       wrap  && !wrap.contains(e.target) &&
+      !document.getElementById('btn-bell-m').contains(e.target) &&
       !panel.contains(e.target)) {
     panel.style.display = 'none';
   }
@@ -1941,12 +1991,22 @@ async function loadNotifications() {
   } catch (_) {}
 }
 
+// Zähler in der Seitenleiste und im Handy-Kopf
+let _notifCount = null;
+function setNotifBadge(n) {
+  if (_notifCount !== null && n > _notifCount) window.ringBell?.();
+  _notifCount = n;
+  for (const id of ['notif-badge', 'notif-badge-m']) {
+    const el = document.getElementById(id);
+    el.textContent = n > 99 ? '99+' : n;
+    el.style.display = n ? '' : 'none';
+  }
+}
+
 function renderNotifications(list) {
-  const badge = document.getElementById('notif-badge');
   const el    = document.getElementById('notif-list');
 
-  badge.textContent   = list.length;
-  badge.style.display = list.length ? '' : 'none';
+  setNotifBadge(list.length);
 
   if (!list.length) {
     el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
@@ -1984,9 +2044,7 @@ function renderNotifications(list) {
       setTimeout(() => {
         item.remove();
         const remaining = el.querySelectorAll('.notif-item').length;
-        const badge = document.getElementById('notif-badge');
-        badge.textContent = remaining;
-        badge.style.display = remaining ? '' : 'none';
+        setNotifBadge(remaining);
         if (!remaining) el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
       }, 220);
 
@@ -2002,8 +2060,7 @@ async function markAllRead() {
   await api('POST', '/api/notifications/read-all').catch(() => {});
   const el = document.getElementById('notif-list');
   el.innerHTML = `<div class="notif-empty">${t('notif.empty')}</div>`;
-  const badge = document.getElementById('notif-badge');
-  badge.style.display = 'none';
+  setNotifBadge(0);
 }
 
 function _notifAction(action) {
@@ -3394,7 +3451,12 @@ async function updateHearth() {
 }
 
 function showUpdateProgress() {
-  document.getElementById('modal-update-progress').style.display = 'flex';
+  // Gesperrt (data-locked), solange das Update läuft: weder Tippen daneben noch
+  // Wischen oder Zurück schließt es. Nach einem Fehler geht es wieder zu.
+  const modal = document.getElementById('modal-update-progress');
+  const lock = (on) => { modal.toggleAttribute('data-locked', on); document.getElementById('upd-close').hidden = on; };
+  lock(true);
+  openModal('modal-update-progress');
 
   const bar    = document.getElementById('upd-bar');
   const status = document.getElementById('upd-status');
@@ -3406,6 +3468,7 @@ function showUpdateProgress() {
   let isRestarting = false;
 
   bar.style.width = '5%';
+  bar.style.background = '';
   status.textContent = 'Verbindung wird hergestellt…';
   if (logEl) { logEl.textContent = ''; logEl.style.display = 'none'; }
 
@@ -3426,6 +3489,7 @@ function showUpdateProgress() {
       if (fakePct < 65) { fakePct = Math.min(65, fakePct + 13); bar.style.width = fakePct + '%'; }
     } else if (type === 'upToDate') {
       es.close();
+      lock(false);
       bar.style.width = '100%';
       icon.innerHTML = '<span style="font-size:18px;line-height:1;color:var(--ok)">✓</span>';
       title.childNodes[title.childNodes.length - 1].textContent = ' Bereits aktuell';
@@ -3440,6 +3504,7 @@ function showUpdateProgress() {
       startPolling();
     } else if (type === 'error') {
       es.close();
+      lock(false);
       status.textContent = `Fehler: ${msg}`;
       addLog(`Fehler: ${msg}`);
       bar.style.background = 'var(--danger)';
@@ -3473,6 +3538,7 @@ function showUpdateProgress() {
       elapsed += 2500;
       if (elapsed > TIMEOUT) {
         clearInterval(fakeTimer);
+        lock(false);
         bar.style.background = 'var(--warn)';
         status.textContent = 'Timeout — bitte Seite manuell neu laden.';
         return;
@@ -6492,13 +6558,13 @@ let _term = null, _termWs = null, _termFit = null;
 function openTerminalLogin() {
   closeModal('modal-settings');
   const el = document.getElementById('modal-terminal-login');
-  el.style.display = 'flex';
+  openModal('modal-terminal-login');
   setTimeout(() => document.getElementById('terminal-username').focus(), 50);
   document.getElementById('terminal-username').onkeydown = e => { if (e.key === 'Enter') connectTerminal(); };
 }
 
 function closeTerminalLogin() {
-  document.getElementById('modal-terminal-login').style.display = 'none';
+  closeModal('modal-terminal-login');
 }
 
 async function connectTerminal() {
@@ -7394,7 +7460,7 @@ function renderOverview() {
 
   const reachable = list.filter((c) => c.state === 'running' && getContainerWebUrl(c));
   const reachHtml = reachable.length
-    ? `<table class="t cards"><thead><tr><th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('col.address'))}</th><th scope="col">${esc(t('col.status'))}</th></tr></thead><tbody>
+    ? `<table class="t cards ov-services"><thead><tr><th scope="col">${esc(t('col.name'))}</th><th scope="col">${esc(t('col.address'))}</th><th scope="col">${esc(t('col.status'))}</th></tr></thead><tbody>
         ${reachable.map((c) => {
           const url = getContainerWebUrl(c);
           return `<tr><th scope="row"><div class="name"><span class="avatar">${esc((c.name[0] || '?').toUpperCase())}</span><span class="title">${esc(c.name)}</span></div></th>
@@ -7588,4 +7654,4 @@ if (window.hearthMode) {
   document.addEventListener('hearth:lang', () => window.hearthMode.relabel());
 }
 
-showView(location.hash.slice(1) || 'overview', { push: false });
+showView(hashView() || 'overview', { push: false });

@@ -5,6 +5,30 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+- **Handy-Ansicht überarbeitet:** Aus den großen Karten sind kompakte Listen geworden, zehn Container passen
+  auf knapp zwei statt gut vier Bildschirmlängen.
+  - Tippen auf eine Zeile oder „⋯“ öffnet alle Werte und Aktionen als Blatt von unten.
+- **Navigation am Handy neu geordnet:** Unten stehen Übersicht, Apps, Netzwerk, Dateien und Einstellungen,
+  „Mehr“ entfällt. Oben wechselst du zwischen den Seiten des Bereichs, Hearth merkt sich die letzte.
+  - Die Einstellungen öffnen als Liste statt als seitlich scrollende Leiste. Jeder Bereich hat eine eigene
+    Adresse (`#settings/backup`).
+  - Zurück führt an die alte Stelle der Seite. Auf Android schließt es zuerst einen offenen Dialog.
+  - Die Glocke mit Zähler sitzt jetzt oben im Kopf.
+- **Mehr Bewegung:** Am Handy gleitet die Pille zum neuen Tab, Seiten schieben sich in die passende Richtung,
+  Dialoge kommen von unten und lassen sich nach unten wegwischen. Am PC ziehen Knöpfe leicht zum Mauszeiger,
+  ein Licht folgt ihm im Hintergrund, und die Markierung in der Seitenleiste gleitet mit. Ist im System
+  „Bewegung reduzieren“ an, bleibt alles ruhig.
+- **Rückmeldung am Knopf:** Hat etwas geklappt, zeichnet sich auf dem gedrückten Knopf ein Haken. Dauert es
+  länger, dreht sich dort ein Ring.
+- Dialoge wachsen am PC aus der angeklickten Zeile, der Hintergrund wird unscharf. Die Schnellsuche erscheint
+  ohne Animation, und Zeilen bauen sich nur beim ersten Besuch einer Seite nacheinander auf.
+- Hinter einem offenen Dialog bleibt die Seite stehen.
+- **Einstellungen in vier Gruppen:** Oberfläche, Updates, Schutz und Daten, Server.
+- Handy: Nach unten ziehen lädt die Seite neu. Die Knöpfe in Dialogen sind größer.
+- Handy: Die untere Leiste hat mehr Platz, Icon und Text sitzen nicht mehr gedrängt.
+- Handy: Größere Schalter, abgeschnittene Texte in den Einstellungen behoben, „+“ verdeckt keine Einträge mehr.
+
 ### Added
 - **Werbeblocker** (Netzwerk › Werbeblocker): eigener DNS-Server, der Werbung und Tracking für alle
   Geräte im Heimnetz blockiert. Hearth richtet dafür AdGuard Home als Container `hearth-dns` ein und
@@ -19,6 +43,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Anmeldung: „Einfügen“ neben dem Authenticator-Code übernimmt den kopierten Code mit einem Tipp (nur über HTTPS). Der Code steht mittig im Feld.
 
 ### Fixed
+- **Benachrichtigungen am Handy** ließen sich nicht öffnen: Das Fenster ging sofort wieder zu.
 - **Einstellungen überstehen einen Stromausfall:** Fiel der Strom genau beim Speichern aus, konnte die
   Konfiguration leer sein. Hearth startete dann wie neu, samt Einrichtungsassistent. Jetzt bleibt immer
   ein vollständiger Stand erhalten. Ist die Datei trotzdem beschädigt, lädt Hearth den vorherigen Stand
